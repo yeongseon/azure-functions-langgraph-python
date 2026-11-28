@@ -212,7 +212,7 @@ target-version = "py311"
 # `noqa` with a reason.
 # SIM108 removes redundant assignment branches without evaluating the unused arm.
 # RUF100 deletes inactive suppressions; RUF023 keeps literal slots consistently ordered.
-select = ["B904", "C4", "C901", "E", "F", "G", "I", "RUF023", "RUF100", "SIM108", "UP"]
+select = ["B904", "C4", "C901", "E", "F", "G", "I", "RUF023", "RUF100", "SIM102", "SIM108", "UP"]
 fixable = ["ALL"]
 
 [tool.ruff.lint.mccabe]
