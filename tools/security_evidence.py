@@ -27,6 +27,7 @@ from tools.security_report import (
     text,
     write_report,
 )
+from tools.security_source import SourceIdentity, SourceInventory, source_inventory
 
 SCOPE = ("src", "examples", "scripts", "tools", "tests/host_smoke")
 FILE_FLOOR = 100
@@ -96,23 +97,33 @@ def run_bandit() -> Check:
         ):
             return replace(result, status=Status.INCOMPLETE, message="Inventory mismatch.")
         policy = load(Path("security/bandit-policy.json").read_text(encoding="utf-8"))
+        if integer(policy["schema_version"]) != 2:
+            raise EvidenceError("unsupported static policy schema")
         rules = parse_exceptions(json.dumps(policy["exceptions"]), date.today())
         inline = parse_exceptions(json.dumps(policy["inline_suppressions"]), date.today())
-        observed: set[tuple[str, str, int]] = set()
+        if any(r.comment for r in rules) or any(not r.comment for r in inline):
+            raise EvidenceError("invalid inline comment identity")
+        sources: dict[str, SourceInventory] = {}
+        observed: list[tuple[str, str, SourceIdentity, str]] = []
         for filename in expected:
             with tokenize.open(filename) as stream:
-                for token in tokenize.generate_tokens(stream.readline):
-                    if token.type == tokenize.COMMENT and "nosec" in token.string:
-                        ids = re.findall(r"B\d{3}", token.string) or ["blanket"]
-                        observed.update((rule, filename, token.start[0]) for rule in ids)
-        if observed != {(r.id, r.file, r.line) for r in inline}:
+                sources[filename] = source_inventory(stream.read())
+            for comment, identity in sources[filename].suppressions:
+                ids = re.findall(r"B\d{3}", comment) or ["blanket"]
+                observed.extend((rule, filename, identity, comment) for rule in ids)
+        if len(observed) != len(inline) or set(observed) != {
+            (r.id, r.file, r.identity, r.comment) for r in inline
+        }:
             return replace(result, status=Status.INCOMPLETE, message="Inline policy mismatch.")
-        allowed = {(r.id, r.file, r.line) for r in (*rules, *inline)}
-        blocking = [f for f in result.findings if (f.id, f.file, f.line) not in allowed]
+        allowed = {(r.id, r.file, r.identity) for r in (*rules, *inline)}
+        if len(allowed) != len(rules) + len(inline):
+            raise EvidenceError("duplicate static approval")
+        identities = {f: (f.id, f.file, sources[f.file].at_line(f.line)) for f in result.findings}
+        if allowed - set(identities.values()):
+            return replace(result, status=Status.INCOMPLETE, message="Stale static approval.")
+        blocking = [f for f in result.findings if identities[f] not in allowed]
         applied = tuple(
-            f"{f.id}:{f.file}:{f.line}"
-            for f in result.findings
-            if (f.id, f.file, f.line) in allowed
+            f"{f.id}:{f.file}:{f.line}" for f in result.findings if identities[f] in allowed
         )
         return replace(
             result,

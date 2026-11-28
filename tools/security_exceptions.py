@@ -3,15 +3,18 @@
 from dataclasses import dataclass
 from datetime import date
 import json
+import re
 
 from tools.security_report import JSON, EvidenceError, identifier, integer, mapping, sequence, text
+from tools.security_source import SourceIdentity
 
 
 @dataclass(frozen=True, slots=True)
 class ExceptionRule:
     id: str
     file: str
-    line: int
+    identity: SourceIdentity
+    comment: str = ""
 
 
 def parse_exceptions(raw: str, today: date) -> tuple[ExceptionRule, ...]:
@@ -27,10 +30,18 @@ def parse_exceptions(raw: str, today: date) -> tuple[ExceptionRule, ...]:
             raise EvidenceError("invalid exception validity window")
         if item["kind"] != "reviewed-static":
             raise EvidenceError("invalid exception kind")
+        if "line" in item or not re.fullmatch(r"B\d{3}", text(item["id"])):
+            raise EvidenceError("invalid static identity")
         rule = ExceptionRule(
-            identifier(item["id"]), identifier(item["file"]), integer(item["line"])
+            identifier(item["id"]),
+            identifier(item["file"]),
+            SourceIdentity(text(item["source"]), integer(item["occurrence"])),
+            text(item["comment"]) if "comment" in item else "",
         )
-        if rule in rules or rule.line == 0:
+        if (
+            any((r.id, r.file, r.identity) == (rule.id, rule.file, rule.identity) for r in rules)
+            or rule.identity.occurrence == 0
+        ):
             raise EvidenceError("duplicate or invalid exception")
         rules.append(rule)
     return tuple(rules)
