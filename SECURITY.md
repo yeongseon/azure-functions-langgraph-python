@@ -114,14 +114,58 @@ Expired, malformed, duplicate, ownerless or overlong entries fail validation.
 The older parser enforced expiry but had no maximum or owner requirement; this
 policy adds both. Renewals require a fresh review, not an automatic date bump.
 
-Static exceptions in `security/bandit-policy.json` additionally pin exact
-file/line/rule, added date and reviewed-static classification. Existing inline
+Static exceptions in `security/bandit-policy.json` (schema version 2) pin exact
+file/rule/normalized statement/occurrence, added date and reviewed-static classification. Existing inline
 `nosec` comments are inventoried exactly and scanned with `--ignore-nosec`;
 runtime source is not changed. Blanket/new/unlisted suppressions fail closed.
 Reviewed subprocess findings rely on controlled developer/CI PATH and explicit
 argv, not shell execution. The local SQLite `/tmp` sample is a code/config review
 finding until runtime impact is independently demonstrated: use a private path
 on shared machines; its local-only exception is not a production endorsement.
+
+### Adding or updating a Bandit approval
+
+Prefer removing the unsafe behavior over approving it. Each approval requires
+careful maintainer review of the actual statement and its surrounding trust
+boundary. Never generate blanket approvals from scanner output or renew dates
+automatically. Changes to this gate require explicit human maintainer review.
+
+1. Run `make security-bandit-evidence` with the candidate interpreter. The redacted
+   summary identifies the rule, relative file and current diagnostic line. Scan
+   scope, inventory floors and enabled rules must not be reduced to obtain a pass.
+2. Inspect that statement locally. Obtain its identity with the same interpreter:
+   ```bash
+   python - relative/file.py LINE <<'PY'
+   from dataclasses import asdict
+   import json, sys, tokenize
+   from tools.security_source import source_inventory
+   with tokenize.open(sys.argv[1]) as stream:
+       identity = source_inventory(stream.read()).at_line(int(sys.argv[2]))
+   print(json.dumps(asdict(identity)))
+   PY
+   ```
+   `source` is a JSON-encoded sequence of exact Python token strings, ignoring
+   layout and comments but preserving literal contents (including whitespace).
+   It covers the smallest enclosing statement; exception handlers include their
+   body. `occurrence` is one-based among **all** identical statements in that file,
+   not just findings. Ambiguous same-line statements fail closed; put them on
+   separate lines before requesting review. Identity output contains source:
+   inspect locally and never upload it as scanner evidence or include secrets.
+3. Add the exact `id`, `file`, `source`, `occurrence`, `kind: reviewed-static`,
+   substantive `reason`, accountable `owner`, `added` and future `expires` fields
+   to `exceptions`. Expiry must be within 90 days of `added`. No wildcards,
+   file-wide approval or legacy `line` selector is accepted. For an individually
+   reviewed inline `# nosec BNNN`, use `inline_suppressions` instead and additionally
+   copy its complete exact comment into `comment`. Blanket comments are forbidden.
+4. Run `make security` and the security-evidence tests. A statement edit, added
+   finding, stale/removed statement, expired approval or inline comment change
+   must still fail. Unrelated preceding line shifts need no policy edit. A changed
+   statement or occurrence requires fresh review, not automatic rematching.
+   Remove approvals for findings that no longer exist; stale approvals block.
+
+Generated summaries continue to show current diagnostic lines, not source
+identities or exception prose. The source-bearing policy is checked-in reviewed
+configuration, not a redacted evidence artifact.
 
 ## Local emulators
 
