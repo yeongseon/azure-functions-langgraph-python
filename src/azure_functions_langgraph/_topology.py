@@ -308,9 +308,8 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
         )
 
     # R3 declared distributed deployment with the per-instance Platform store.
-    if plan.platform_compat and plan.thread_store_kind == "in_memory":
-        if env.distributed_declared:
-            findings.append(Finding("thread-store-declared", "error", _STORE_DECLARED_MESSAGE))
+    if plan.platform_compat and plan.thread_store_kind == "in_memory" and env.distributed_declared:
+        findings.append(Finding("thread-store-declared", "error", _STORE_DECLARED_MESSAGE))
 
     # R4 declared distributed deployment with a process-local checkpointer.
     local = _process_local_names(plan)
