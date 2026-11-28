@@ -332,13 +332,13 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
     if not env.azure_hosted:
         return findings
 
-    # W1 hosted Platform run on the per-instance store (unchanged text).
+    # Hosted Platform run on the per-instance store (unchanged warning text).
     if plan.platform_compat and plan.thread_store_kind == "in_memory":
         findings.append(Finding("thread-store-hosted", "warning", _STORE_HOSTED_MESSAGE))
     if env.single_instance_declared:
         return findings
 
-    # W2 hosted + process-local checkpointer (instance count cannot be proven).
+    # Hosted process-local checkpointer (instance count cannot be proven).
     if local:
         findings.append(
             Finding(
@@ -352,7 +352,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
             )
         )
 
-    # W3 hosted + stateful graphs serialized only by the process-local lock.
+    # Hosted stateful graphs serialized only by the process-local lock.
     if plan.lock_kind == "in_process":
         stateful = [g for g in plan.graphs if g.stateful and not g.process_local_checkpointer]
         if stateful:
