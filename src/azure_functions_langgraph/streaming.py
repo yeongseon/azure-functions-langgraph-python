@@ -430,13 +430,14 @@ async def _sse_event_stream(
                     try:
                         await release_thread_lock(thread_lock, graph_name, thread_id, lock_token)
                     except BaseException as exc:
-                        if isinstance(exc, (asyncio.CancelledError, GeneratorExit)):
-                            if cleanup_cancellation is None and not isinstance(
+                        if isinstance(exc, (asyncio.CancelledError, GeneratorExit)) and (
+                            cleanup_cancellation is None
+                            and not isinstance(
                                 primary_error, (asyncio.CancelledError, GeneratorExit)
-                            ):
-                                if stream_error is None:
-                                    stream_error = exc
-                                raise
+                            )
+                        ):
+                            stream_error = exc if stream_error is None else stream_error
+                            raise
                         if primary_error is None and stream_error is None:
                             stream_error = exc
                             raise
