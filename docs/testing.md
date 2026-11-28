@@ -484,8 +484,8 @@ and 1277** sends including seeding/admin/cleanup; not the entire session count.
 
 **Timeout findings.** The 100k scale cell reached its **900 s** subprocess limit,
 and the four-process sustained-writer cell reached **550 s**. Both captured
-empty stdout/stderr, so no phase, completed cycles, consistency result, U2
-comparison boundary or hot-partition rate can be inferred. The writer driver
+empty stdout/stderr, so no phase, completed cycles, consistency result, Table
+filter comparison boundary or hot-partition rate can be inferred. The writer driver
 prints only after quiescent comparisons/repair, which loses intermediate work
 on timeout; it is not evidence that the service rejected writes or a proven
 adapter hang. No further deployment was made. Group deletion removed any
@@ -552,16 +552,16 @@ repetitions on one burstable-sized ACI are not a general latency guarantee.
 
 **Acceptance audit (issue checkboxes unchanged):**
 
-| Issue / acceptance items | This attempt adds | Remaining boundary |
+| Issue / requirement | This attempt adds | Remaining boundary |
 | --- | --- | --- |
-| #801 item 1, write-cost/consistency decision | Nothing; the maintainer's 2026-11-24 acceptance remains recorded in the issue | Experimental/default-off only, no support promotion |
-| #801 items 2–4, defaults/order/bounded reads | 1k/10k seeded oracle, measured requests/rows and limit=0 | Exhaustive offsets/concurrent snapshots not established |
-| #801 items 5–6, writers/failures and rollout/repair/rollback | Rebuild/audit/disable both scales, 1k repair; existing controlled races unchanged | Sustained-writer timeout, 10k/100k repair/admin/TTL unproven |
-| #801 items 7–8, scan compatibility and repository gates | Sampled equal off/on scan/count results and I/O | Final-head required GitHub CI authoritative |
-| #801 item 9 and U2/U4, amplification/latency and limits | In-region 1k/10k read/write samples and regressions | 100k timeout, comparison boundary/hot-partition rate unproven |
-| #860 items 1 and 7, realistic baseline/before-after | Three live in-region pairs per size/API; raw 168 observations | Large byte payloads/production realism untested |
-| #860 items 2–4, bounded reads/cleanup, early limits/write semantics | Sampled peak-eight calls, zero completed in-flight calls, limit=0, slot race/mapped overwrite | Read cancellation, complete concurrency/ordering and native race matrix unproven |
-| #860 items 5–6, publication/ownership/conflict/faults | SDK retry on client-substituted 503; prior cancellation/lease-loss probes remain scoped | No service-generated transient fault or complete conflict/publication invariant; lost-owner duplicate decision remains open |
+| #801 write-cost and consistency decision | Nothing; the maintainer's 2026-11-24 acceptance remains recorded in the issue | Experimental/default-off only, no support promotion |
+| #801 default-off behavior, ordering and bounded reads | 1k/10k seeded oracle, measured requests/rows and limit=0 | Exhaustive offsets/concurrent snapshots not established |
+| #801 concurrent writers, failures, rollout, repair and rollback | Rebuild/audit/disable both scales, 1k repair; existing controlled races unchanged | Sustained-writer timeout, 10k/100k repair/admin/TTL unproven |
+| #801 scan compatibility and repository gates | Sampled equal off/on scan/count results and I/O | Final-head required GitHub CI authoritative |
+| #801 write amplification, latency, filter comparison limit and hot-partition throughput | In-region 1k/10k read/write samples and regressions | 100k timeout, comparison boundary/hot-partition rate unproven |
+| #860 realistic baseline and before/after measurements | Three live in-region pairs per size/API; raw 168 observations | Large byte payloads/production realism untested |
+| #860 bounded reads, cleanup, early limits and write semantics | Sampled peak-eight calls, zero completed in-flight calls, limit=0, slot race/mapped overwrite | Read cancellation, complete concurrency/ordering and native race matrix unproven |
+| #860 publication, ownership, conflicts and faults | SDK retry on client-substituted 503; prior cancellation/lease-loss probes remain scoped | No service-generated transient fault or complete conflict/publication invariant; lost-owner duplicate decision remains open |
 | #860 additional memory/connection/rolling | Small-pool completion, fixture-to-current-reader real Azure replay | Socket occupancy/RSS, old/new writer fleet, downgrade/continuation unproven |
 
 **Cleanup evidence, saved locally.** Only the uniquely named

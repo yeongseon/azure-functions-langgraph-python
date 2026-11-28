@@ -297,6 +297,11 @@ criteria, and explain why any external repository reference is relevant.
 
 ## Title Convention
 
+Describe checklist items, acceptance items, work items and rows in plain words,
+not by number or unexplained code, in PR/issue titles, bodies, comments, commit
+messages, docs and code comments; link the issue only for context.
+Bad: "acceptance item 3"; good: "identical upserts change the ETag" (entity tag).
+
 This section is the single source of truth for issue, pull request, and commit titles in this repository. `AGENTS.md`, the pull request template, the issue forms, and the documentation site point here instead of restating the rules.
 
 Issues, pull requests, and the final squash commit on the default branch all use:

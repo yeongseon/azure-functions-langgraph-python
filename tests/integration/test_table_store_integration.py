@@ -917,7 +917,7 @@ def _raw(table_client: _TableClientProtocol) -> Any:
 def test_u1_an_identical_upsert_changes_the_etag_and_timestamp_on_azurite(
     azurite_table_client: _TableClientProtocol,
 ) -> None:
-    # U1 (design proposal): does insert-or-replace of identical content change the ETag? The index
+    # Identical-upsert probe (#801): does insert-or-replace change the ETag? The index
     # does not depend on the answer (every hint upsert carries a fresh ``u``), but it is recorded.
     table = _raw(azurite_table_client)
     key = {"PartitionKey": "idx:idle", "RowKey": "same"}
@@ -937,7 +937,7 @@ def test_u1_an_identical_upsert_changes_the_etag_and_timestamp_on_azurite(
 def test_u2_the_verification_filter_with_fourteen_row_keys_runs_on_azurite(
     azurite_table_client: _TableClientProtocol,
 ) -> None:
-    # U2: whether the 15-comparison limit counts the PartitionKey clause is NOT decidable here;
+    # Whether the 15-comparison limit counts the PartitionKey clause is NOT decidable here;
     # Azurite does not enforce the limit (see the PR), so 14 stays the conservative batch size.
     table = _raw(azurite_table_client)
     for position in range(20):
@@ -997,7 +997,7 @@ def test_u3_azurite_orders_filters_and_transacts_the_way_the_index_needs(
 def test_u5_a_write_is_visible_to_the_next_read_on_azurite(
     azurite_table_client: _TableClientProtocol,
 ) -> None:
-    # U5 on the emulator only: read-your-writes for point reads and queries after an upsert.
+    # Emulator-only read-your-writes probe: point reads and queries after an upsert.
     store = _new_store(azurite_table_client)
     thread = store.create()
     assert store.get(thread.thread_id) is not None

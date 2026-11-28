@@ -110,6 +110,13 @@ Follow these conventions when opening or editing issues in this repository.
 
 Titles for issues, pull requests, and commits follow the **Title Convention** in [`CONTRIBUTING.md`](CONTRIBUTING.md#title-convention), the single source of truth for the format and the allowed types.
 
+### Readable issue references
+
+Do not identify checklist items, acceptance items, work items or rows by number
+or unexplained code in issue titles, bodies or comments. Write what the item is
+in plain words; link the issue by number only for context. The same rule applies
+to pull requests, commit messages, documentation and code comments.
+
 ### Body
 
 Use the following sections, in order, omitting any that do not apply:
@@ -264,6 +271,14 @@ Write PR titles and descriptions for maintainers and contributors rather than fo
 - Retain significant findings, migration risks, and stacked PR dependencies; omit routine agent transcripts, review-round counters, empty SHA/risk fields, and redundant policy commentary.
 - Apply these rules across Codex, Claude, OpenCode, Copilot, and human contributions. Check the saved PR title and body after editing.
 - See `docs/review-evidence-policy.md` for security, release and other high-risk review requirements. Do not weaken required CI or maintainer decisions.
+
+### Readable checklist references
+
+In PR/issue titles, bodies and comments, commit messages, docs and code comments,
+describe checklist items, acceptance items, work items and rows in plain words,
+not by number or unexplained code. Link the issue only for context. Define any
+necessary code at first use; real code/test identifiers may remain unchanged.
+`tests/test_readable_references.py` guards tracked text in the existing unit lanes.
 
 ## Agent Rules
 
