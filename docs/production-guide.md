@@ -282,7 +282,7 @@ connection open for the duration of the run:
 
 The graph executes inside a Durable **activity**, never the orchestrator, so
 replay determinism is preserved. Durable history is not a replacement for
-LangGraph checkpoints. See the [support-scope decision draft](architecture.md#durable-support-scope-current-behavior-and-proposed-direction) and
+LangGraph checkpoints. See the [support-scope decision](architecture.md#durable-support-scope-current-behavior-and-accepted-direction) and
 [`examples/durable_async_agent/`](../examples/durable_async_agent/).
 
 Durable removes the **HTTP request-response** ceiling, not the Function execution
@@ -346,9 +346,9 @@ violations return a value-free `400 {"error": "..."}` without scheduling a run.
 Oversized bodies still return `413`, before JSON parsing. These checks do not add
 application authorization, submission deduplication or an Activity retry policy.
 
-#### App-owned DFApp migration (decision draft)
+#### App-owned DFApp migration
 
-**Optional migration design, pending the maintainer decisions in
+**Optional migration design, following the support direction the maintainer accepted in
 [#984](https://github.com/yeongseon/azure-functions-langgraph-python/issues/984).**
 Existing `async_runs="durable"` callers can keep the current API; this is not a
 removal notice or a requirement to migrate now. The proposed integrated example
@@ -360,7 +360,7 @@ The current built-in routes use the app-level host authentication and **do not
 invoke `LangGraphApp(authorize=...)`**. Function keys are not principal-to-run
 ownership. Do not expose the built-in routes to mutually untrusted principals
 on the assumption that the native callback protects them. See the
-[app-wide boundary and proposals](architecture.md#durable-support-scope-current-behavior-and-proposed-direction).
+[app-wide boundary and proposals](architecture.md#durable-support-scope-current-behavior-and-accepted-direction).
 
 1. **Own the Functions entry point.** Create an application-owned
    `azure.durable_functions.DFApp(http_auth_level=func.AuthLevel.FUNCTION)` and

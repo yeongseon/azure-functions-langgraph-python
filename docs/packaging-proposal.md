@@ -177,17 +177,18 @@ threshold or split deadline is accepted by this proposal.
 
 ## Durable is a separate support decision
 
-The [#984 acceptance audit](architecture.md#acceptance-audit-after-pr-1002) records
-that publication of PR #1002 adopted none of its support proposals. Current
+The [#984 decision](architecture.md#how-the-checklist-was-audited) records
+that the maintainer accepted the Durable support direction on 2026-11-28: existing
+callers keep working and no deprecation is decided. Current
 Durable create/poll/cancel routes use app-wide host authentication, not the native
 `authorize` callback; Activity redelivery, cancellation and checkpoints retain
 their documented limitations. Packaging cannot repair ownership, deduplication,
 recovery or checkpoint fencing guarantees.
 
-This recommendation does not select Durable maintenance expectations,
-deprecation/investment conditions or future authorization requirements. Preserve
-existing callers and compatible in-flight history pending the explicit #984
-decision and [app-owned migration design](production-guide.md#app-owned-dfapp-migration-decision-draft).
+This recommendation does not change the accepted Durable direction (maintenance
+expectations, deprecation and investment conditions, future authorization
+requirements). Preserve existing callers and compatible in-flight history, following
+that decision and the [app-owned migration design](production-guide.md#app-owned-dfapp-migration).
 
 **Decision requested:** the maintainer should explicitly accept or amend option A
 and the revisit conditions on #1006. Record Durable policy separately on #984.
