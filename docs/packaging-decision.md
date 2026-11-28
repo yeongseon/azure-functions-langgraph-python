@@ -1,14 +1,14 @@
-# Deployment distribution boundaries — proposal
+# Deployment distribution boundaries — decision
 
-**Status: proposal for maintainer decision, not accepted packaging or support policy.**
+**Status: accepted by the maintainer on 2026-11-28. Keep one distribution.**
 Refs [#1006](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1006).
-Publishing or merging this memo does not select a distribution boundary, announce
-deprecation, promote a stability tier or approve the Durable proposals in
+This decision does not announce deprecation or promote a stability tier. Durable
+support direction is a separate decision, recorded for
 [#984](https://github.com/yeongseon/azure-functions-langgraph-python/issues/984).
 
 ## Recommendation and acceptance audit
 
-**Propose option A: retain one `azure-functions-langgraph` distribution, existing
+**Decision: option A. Retain one `azure-functions-langgraph` distribution, existing
 extras, lazy imports and public paths.** Optional SDK dependencies are already
 isolated, while the integration adapters share execution, locking and registration
 seams. The available evidence does not establish savings that justify new package
@@ -17,12 +17,12 @@ ownership, compatibility matrices and publishing/certification paths today.
 | Issue checklist area | Evidence available | Remaining work or decision |
 | --- | --- | --- |
 | Clean core/extra installs, import cost, dependency overlap and release coupling; compare boundaries | The owner's [measurement comment](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1006#issuecomment-7167709498) reports these measurements; this memo preserves their provenance and compares A/B/C against current code. | Historical measurements were not repeated on the current revision. Prototype split-wheel savings, combined-extra satisfiability and controlled cold-start comparisons remain unmeasured; do not infer them from the existing installs. |
-| Decision, migration cost, public imports, version compatibility, official examples, revisit conditions and Durable relationship | The proposal and trade-offs below cover these documentation topics. | The maintainer must explicitly accept or amend the packaging choice and revisit conditions. Durable maintenance/deprecation/investment and future authorization policy remain separate decisions under #984. |
+| Decision, migration cost, public imports, version compatibility, official examples, revisit conditions and Durable relationship | The decision, trade-offs and revisit conditions below cover these topics. | Accepted on 2026-11-28. Durable maintenance, deprecation, investment and future authorization are decided separately under #984. |
 
-Neither checklist item is marked complete here: the reported measurement work can
-inform the audit, but documenting a recommendation is not a binding decision.
-No matching packaging memo was tracked at the reviewed `origin/main` snapshot;
-PR #1026 delivered SDK adoption guidance, not a distribution decision.
+Both checklist items are now covered: the reported measurements informed the audit,
+and the maintainer accepted option A on 2026-11-28. When this memo was first written no
+packaging memo was tracked; PR #1026 delivered SDK adoption guidance, not a
+distribution decision.
 
 ## Evidence provenance and limits
 
@@ -134,7 +134,7 @@ older measurement revision:
 
 ## Options and migration implications
 
-| Concern | A: current distribution + extras (recommended proposal) | B: Experimental companion distribution(s) | C: core / Platform / Azure distributions |
+| Concern | A: current distribution + extras (accepted) | B: Experimental companion distribution(s) | C: core / Platform / Azure distributions |
 | --- | --- | --- | --- |
 | Benefit supported by evidence | Existing optional dependencies and lazy imports provide isolation without new package seams. | Potential cadence separation; selected file savings are small and actual split-wheel savings unmeasured. | Potential reuse by a host-neutral consumer; no such independent consumer is demonstrated here. |
 | Migration cost | None for current imports, requirements or app registration. | Moderate-to-high: extract shared interfaces and optional registration, retain a facade/shims, update requirements and absent-feature errors. | Highest: establish a genuinely host-neutral, acyclic core plus Azure/Platform adapters and an existing-import facade. Functions users still install Azure + core. |
@@ -149,13 +149,13 @@ preserves upstream graph snippets. Its
 check verbatim snippets, native result parity and registered HTTP-handler parity.
 The owner reported all three passing against an installed package. The graph's
 `langchain` dependency is example-specific; it needs neither Platform nor Durable.
-Any split proposal must preserve the graph verbatim and exercise registration
+Any split design must preserve the graph verbatim and exercise registration
 against installed candidate wheels, not just source imports. Optional SDK,
 streaming, Durable and storage examples also need their composed-candidate tests.
 Existing cloud evidence does not certify hypothetical split packages; this memo
 adds no Azure deployment, cold-start measurement or certification.
 
-## Conditions to revisit the proposal
+## Conditions to revisit the decision
 
 Reconsider **B for a named integration** when repeatable deployment-budget or
 resolver evidence shows material cost **unavoidable with extras/laziness**, or
@@ -173,7 +173,7 @@ Before selecting it, require:
 
 Consider **C only after** demonstrating independent host-neutral consumers and
 an acyclic reusable core, in addition to the B requirements. No automatic numeric
-threshold or split deadline is accepted by this proposal.
+threshold or split deadline is set by this decision.
 
 ## Durable is a separate support decision
 
@@ -190,6 +190,5 @@ expectations, deprecation and investment conditions, future authorization
 requirements). Preserve existing callers and compatible in-flight history, following
 that decision and the [app-owned migration design](production-guide.md#app-owned-dfapp-migration).
 
-**Decision requested:** the maintainer should explicitly accept or amend option A
-and the revisit conditions on #1006. Record Durable policy separately on #984.
-Until then, both remain proposals and existing packaging/support contracts stand.
+**Accepted:** option A and the revisit conditions above, on 2026-11-28. Packaging and
+support contracts stay as they are. Durable policy is recorded separately on #984.
