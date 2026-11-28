@@ -133,9 +133,14 @@ def collect(lines: tuple[int, ...]) -> Status:
             ],
         }
     )
-    with patch(
-        "tools.security_evidence.subprocess.run",
-        return_value=subprocess.CompletedProcess([], int(bool(lines)), raw),
+    # Bandit's own output is replaced above, so its installed version is fixed here too:
+    # the lane that runs only minimum dependencies does not install Bandit.
+    with (
+        patch(
+            "tools.security_evidence.subprocess.run",
+            return_value=subprocess.CompletedProcess([], int(bool(lines)), raw),
+        ),
+        patch("tools.security_evidence.version", return_value="0.0.0"),
     ):
         return run_bandit().status
 
