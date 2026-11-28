@@ -120,16 +120,16 @@ class NoOpRunObserver:
     the observer unconditionally without ``None`` checks.
     """
 
-    def on_run_started(self, ctx: RunContext) -> None:  # noqa: D102
+    def on_run_started(self, ctx: RunContext) -> None:
         return None
 
-    def on_run_completed(self, ctx: RunContext) -> None:  # noqa: D102
+    def on_run_completed(self, ctx: RunContext) -> None:
         return None
 
-    def on_run_failed(self, ctx: RunContext, exc: BaseException) -> None:  # noqa: D102
+    def on_run_failed(self, ctx: RunContext, exc: BaseException) -> None:
         return None
 
-    def on_run_rejected(self, ctx: RunContext, reason: RunRejectedReason) -> None:  # noqa: D102
+    def on_run_rejected(self, ctx: RunContext, reason: RunRejectedReason) -> None:
         return None
 
 
@@ -209,7 +209,7 @@ def safe_observer_call(observer: RunObserver, method: str, *args: object) -> Non
     """
     try:
         getattr(observer, method)(*args)
-    except Exception:  # noqa: BLE001 - observer isolation is intentional
+    except Exception:
         logger.exception("RunObserver.%s raised; ignoring", method)
 
 

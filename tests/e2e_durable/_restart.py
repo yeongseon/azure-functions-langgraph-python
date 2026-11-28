@@ -42,7 +42,7 @@ def classify(ev: dict[str, Any], terminal: bool) -> str:
 def command_observation(command: str) -> dict[str, Any]:
     started = time.monotonic()
     try:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(
             shlex.split(command), capture_output=True, text=True, timeout=90, check=False
         )
         return {
@@ -99,7 +99,7 @@ def restart_probe(
             data["app_states"] = []
             while time.monotonic() < deadline:
                 try:
-                    result = subprocess.run(  # noqa: S603
+                    result = subprocess.run(
                         shlex.split(commands["state"]),
                         capture_output=True,
                         text=True,

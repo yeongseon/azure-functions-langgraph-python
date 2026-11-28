@@ -399,7 +399,7 @@ async def _sse_event_stream(
     except GeneratorExit as exc:
         stream_error = exc
         raise
-    except Exception as exc:  # noqa: BLE001 - surfaced as an SSE error frame
+    except Exception as exc:
         logger.exception("Graph %s stream failed", graph_name)
         stream_error = exc
         payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
