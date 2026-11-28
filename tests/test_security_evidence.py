@@ -128,7 +128,8 @@ def test_expired_static_exception_blocks() -> None:
         {
             "id": "B105",
             "file": "src/a.py",
-            "line": 1,
+            "source": '["token","=","None"]',
+            "occurrence": 1,
             "kind": "reviewed-static",
             "reason": "non-secret",
             "owner": "maintainer",
@@ -139,3 +140,66 @@ def test_expired_static_exception_blocks() -> None:
     # When / Then: expired review cannot bypass a finding.
     with pytest.raises(ValueError):
         parse_exceptions(json.dumps(policy), date(2026, 10, 23))
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        'value = call("changed", safe=True)\n',
+        'value = call("reviewed", safe=False)\n',
+        'value = call(" reviewed", safe=True)\n',
+    ],
+)
+def test_source_identity_changes_when_any_statement_token_changes(changed: str) -> None:
+    from tools.security_source import source_inventory
+
+    # Given: the complete reviewed statement, not just the scanner's first line.
+    reviewed = source_inventory('value = call(\n    "reviewed",\n    safe=True,\n)\n').at_line(1)
+    # When: a literal, argument or literal whitespace changes.
+    edited = source_inventory(changed).at_line(1)
+    # Then: the approval identity changes.
+    assert edited != reviewed
+
+
+def test_source_identity_preserves_multiline_literal_indentation() -> None:
+    from tools.security_source import source_inventory
+
+    # Given: a string literal containing indentation significant to its value.
+    reviewed = source_inventory('value = """first\n    second"""\n').at_line(1)
+    # When: only literal indentation changes.
+    edited = source_inventory('value = """first\nsecond"""\n').at_line(1)
+    # Then: normalization must not dedent literal contents.
+    assert edited != reviewed
+
+
+def test_source_identity_counts_unflagged_identical_statements() -> None:
+    from tools.security_source import source_inventory
+
+    # Given: identical statements, irrespective of scanner decisions.
+    inventory = source_inventory("value = call()\nvalue = call()\n")
+    # When: the second occurrence is identified.
+    identity = inventory.at_line(2)
+    # Then: an approval for the first occurrence cannot match the second.
+    assert identity.occurrence == 2
+    assert identity != inventory.at_line(1)
+
+
+def test_source_identity_rejects_ambiguous_same_line_statements() -> None:
+    from tools.security_source import source_inventory
+
+    # Given: line-only scanner metadata cannot disambiguate two statements.
+    inventory = source_inventory("value = call(); value = call()\n")
+    # When / Then: ambiguity fails closed rather than reusing one approval.
+    with pytest.raises(ValueError):
+        inventory.at_line(1)
+
+
+def test_source_identity_passes_when_only_layout_changes() -> None:
+    from tools.security_source import source_inventory
+
+    # Given: token-equivalent multiline source with a non-ASCII literal.
+    reviewed = source_inventory('value = call(\n    "한국어",\n    safe=True,\n)\n').at_line(1)
+    # When: layout and a non-suppression comment change, but token text does not.
+    formatted = source_inventory('value=call("한국어",safe = True,) # layout\n').at_line(1)
+    # Then: the identity is stable without dropping literal bytes.
+    assert formatted == reviewed
