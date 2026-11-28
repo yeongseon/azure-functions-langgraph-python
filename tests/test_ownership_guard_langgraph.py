@@ -684,7 +684,7 @@ def test_concurrent_runs_on_one_saver_are_guarded_independently(
     def run(thread_id: str, guard: ScriptedGuard) -> None:
         try:
             outcomes[thread_id] = graph.invoke({"log": ["in"]}, run_config(thread_id, guard))
-        except BaseException as exc:  # noqa: BLE001 - captured for the assertions below
+        except BaseException as exc:
             outcomes[thread_id] = exc
 
     workers = [

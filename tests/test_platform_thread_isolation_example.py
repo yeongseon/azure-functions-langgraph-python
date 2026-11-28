@@ -12,7 +12,7 @@ from tests.example_imports import load_example_file
 
 pytest.importorskip("langgraph_sdk")
 
-from tests.test_sdk_compat import _make_sdk_client  # noqa: E402
+from tests.test_sdk_compat import _make_sdk_client
 
 EXAMPLE_DIR = Path(__file__).resolve().parent.parent / "examples" / "platform_thread_isolation"
 

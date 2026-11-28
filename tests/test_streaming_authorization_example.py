@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("azurefunctions.extensions.http.fastapi")
 pytest.importorskip("starlette")
 
-from tests.example_imports import load_example_file  # noqa: E402
+from tests.example_imports import load_example_file
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "streaming_authorization"
 DENIED_BODY = {"error": "error", "detail": "Access denied", "request_id": "demo"}

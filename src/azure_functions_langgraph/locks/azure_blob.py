@@ -681,7 +681,7 @@ class AzureBlobLeaseThreadLock:
             for key, state in snapshot:
                 try:
                     state.lease.renew()
-                except Exception as exc:  # noqa: BLE001 - classified below
+                except Exception as exc:
                     self._handle_renew_failure(key, state, exc)
                 else:
                     self._record_renew_success(key, state)
