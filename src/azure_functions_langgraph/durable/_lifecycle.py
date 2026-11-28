@@ -161,7 +161,7 @@ async def create_run_impl(
         await client.start_new(
             orchestrator_name, instance_id=run_id, client_input=payload.to_dict()
         )
-    except Exception:  # noqa: BLE001 - HTTP backend boundary, logged and answered generically
+    except Exception:
         logger.exception("Durable submission outcome unknown for run %r", run_id)
         return 502, {
             "run_id": run_id,
@@ -185,7 +185,7 @@ async def get_run_impl(client: DurableClientLike, run_id: str) -> tuple[int, dic
 
     try:
         status = await client.get_status(run_id)
-    except Exception:  # noqa: BLE001 - HTTP backend boundary, logged and answered generically
+    except Exception:
         logger.exception("Durable status lookup failed for run %r", run_id)
         return 502, {
             "run_id": run_id,
@@ -198,18 +198,20 @@ async def get_run_impl(client: DurableClientLike, run_id: str) -> tuple[int, dic
     output = getattr(status, "output", None)
     output_mapping = output if isinstance(output, Mapping) else None
     normalized: DurableRunStatus = normalize_status(runtime, output_mapping)
-    if normalized == "error" and output_mapping is not None:
-        error = output_mapping.get("error")
+    if normalized == "error":
+        error = output_mapping.get("error") if output_mapping is not None else None
         if isinstance(error, Mapping):
             logger.error(
                 "Durable run failed: type=%s message=%s",
                 error.get("type", "unknown"),
                 error.get("message", "unknown"),
             )
-            output = {
-                **output_mapping,
-                "error": {"code": "run_failed", "message": "The run failed."},
-            }
+        else:
+            logger.error("Durable run failed: run_id=%r runtime_status=%s", run_id, runtime)
+        output = {
+            "activity_status": "error",
+            "error": {"code": "run_failed", "message": "The run failed."},
+        }
     return 200, {"run_id": run_id, "status": normalized, "output": output}
 
 
@@ -237,7 +239,7 @@ async def cancel_run_impl(
 
     try:
         status = await client.get_status(run_id)
-    except Exception:  # noqa: BLE001 - backend failure at the HTTP boundary: logged, answered generically
+    except Exception:
         logger.exception("Durable status lookup failed while cancelling run %r", run_id)
         return 502, _cancel_failed(run_id)
 
@@ -252,7 +254,7 @@ async def cancel_run_impl(
 
     try:
         await client.terminate(run_id, reason)
-    except Exception:  # noqa: BLE001 - backend failure at the HTTP boundary: logged, answered generically
+    except Exception:
         logger.exception("Durable terminate failed for run %r", run_id)
         return 502, _cancel_failed(run_id)
     return 202, {"run_id": run_id, "status": CANCEL_REQUESTED}

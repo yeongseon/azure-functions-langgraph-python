@@ -64,7 +64,7 @@ def reads_differ_once_the_shared_lock_is_taken(
         return token
 
     h.store.get = get
-    setattr(h.lock, "acquire", acquire)  # noqa: B010 - replace the recording method on one lock
+    setattr(h.lock, "acquire", acquire)
     return real_get
 
 

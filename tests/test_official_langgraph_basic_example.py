@@ -61,7 +61,7 @@ def _pristine_upstream_graph() -> Any:
     # A real module is needed: LangGraph resolves State's annotations via sys.modules.
     module = types.ModuleType("_official_langgraph_pristine_baseline")
     sys.modules[module.__name__] = module
-    exec("\n".join(UPSTREAM_SNIPPETS), module.__dict__)  # noqa: S102 - pinned, trusted snippets
+    exec("\n".join(UPSTREAM_SNIPPETS), module.__dict__)
     return module.graph
 
 

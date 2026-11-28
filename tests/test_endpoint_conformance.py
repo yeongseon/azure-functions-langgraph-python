@@ -126,10 +126,9 @@ def _validate(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path}: {value!r} not in enum {schema['enum']!r}")
 
-    if "type" in schema:
-        if not _matches_type(value, schema["type"]):
-            errors.append(f"{path}: expected type {schema['type']!r}, got {type(value).__name__}")
-            return errors  # further checks assume the type matched
+    if "type" in schema and not _matches_type(value, schema["type"]):
+        errors.append(f"{path}: expected type {schema['type']!r}, got {type(value).__name__}")
+        return errors  # further checks assume the type matched
 
     if isinstance(value, dict) and (schema.get("type") == "object" or "properties" in schema):
         for req in schema.get("required", []):

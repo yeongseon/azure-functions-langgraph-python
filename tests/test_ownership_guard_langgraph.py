@@ -157,16 +157,26 @@ class Uploads:
         async_upload = saver._aupload_blob
 
         def record_sync(
-            path: str, data: bytes, metadata: dict[str, str], overwrite: bool = True
-        ) -> None:
+            path: str,
+            data: bytes,
+            metadata: dict[str, str],
+            overwrite: bool = True,
+            *,
+            etag: str | None = None,
+        ) -> str:
             self.paths.append(path)
-            sync_upload(path, data, metadata, overwrite)
+            return sync_upload(path, data, metadata, overwrite, etag=etag)
 
         async def record_async(
-            path: str, data: bytes, metadata: dict[str, str], overwrite: bool = True
-        ) -> None:
+            path: str,
+            data: bytes,
+            metadata: dict[str, str],
+            overwrite: bool = True,
+            *,
+            etag: str | None = None,
+        ) -> str:
             self.paths.append(path)
-            await async_upload(path, data, metadata, overwrite)
+            return await async_upload(path, data, metadata, overwrite, etag=etag)
 
         monkeypatch.setattr(saver, "_upload_blob", record_sync)
         monkeypatch.setattr(saver, "_aupload_blob", record_async)
@@ -674,7 +684,7 @@ def test_concurrent_runs_on_one_saver_are_guarded_independently(
     def run(thread_id: str, guard: ScriptedGuard) -> None:
         try:
             outcomes[thread_id] = graph.invoke({"log": ["in"]}, run_config(thread_id, guard))
-        except BaseException as exc:  # noqa: BLE001 - captured for the assertions below
+        except BaseException as exc:
             outcomes[thread_id] = exc
 
     workers = [

@@ -71,6 +71,102 @@ This package provides a focused adapter for serving LangGraph graphs on Azure Fu
 
 > See [COMPATIBILITY.md](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md) for the per-feature SDK support matrix, including which `RunCreate` fields, thread filters, and SDK calls return `501 Not Implemented`.
 
+### SDK adoption checklist
+
+Choose the [Platform SDK example](../examples/platform_compat_sdk/) only when you
+need SDK request/response shapes. Native `LangGraphApp()` remains the default
+for new clients. This optional surface is **Experimental**, not Platform parity.
+Start with the exact [SDK feature support matrix](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md#sdk-feature-support-matrix):
+assistant discovery, thread metadata CRUD/search/count, blocking wait, buffered
+stream and state read/update/history each have their own limits. The example's
+client demonstrates discovery, thread creation, `runs.wait` and state retrieval;
+it is not evidence that every SDK call is available.
+
+#### Persistence and hosting topology
+
+The SDK example uses an in-memory checkpointer; Platform thread records default
+to `InMemoryThreadStore`, and `thread_lock` defaults to `InProcessThreadLock`.
+These are process-local: checkpoints and thread records disappear on process
+restart, and one Azure instance can run multiple Python workers. Choose three
+things independently before deployment:
+
+1. A persistent checkpointer compiled into the graph for conversation state.
+2. A shared Platform `ThreadStore`, assigned to `app.thread_store` **before**
+   exporting `app.function_app`, for thread metadata, status and Platform run locks.
+   The [Managed Identity storage recipe](../examples/managed_identity_storage/)
+   wires Blob checkpoints and Azure Table records explicitly.
+3. A distributed `ThreadLock` for shared checkpoint writers, including mixed
+   native/Platform writers. A Table run lock alone is not mixed-surface exclusion.
+   Use the [distributed deployment decision table](production-guide.md#distributed-deployment)
+   and [lock limitations](production-guide.md#distributed-thread-locking), rather
+   than treating persistent storage as a concurrency guarantee.
+
+No backend is selected automatically. Build-time
+[topology validation](production-guide.md#topology-validation-880) rejects declared
+distributed configurations that retain incompatible process-local defaults:
+`AZFUNC_LANGGRAPH_LOCK_BACKEND=distributed` requires a supplied distributed lock;
+either that declaration or `AZFUNC_LANGGRAPH_THREAD_STORE=distributed` rejects an
+in-memory Platform store or detected `InMemorySaver` checkpointer. Without an
+explicit distributed declaration, Azure-host detection can warn instead of
+rejecting local defaults. These checks do not prove the actual instance/worker
+count or certify a deployment's scale-out safety (the remaining verification
+scope is tracked in [#880](https://github.com/yeongseon/azure-functions-langgraph-python/issues/880)).
+
+#### Checkpoint retention and thread deletion
+
+`threads.delete` deletes only the `ThreadStore` record (metadata, status and
+Platform lock state); it does **not** delete graph checkpoints. Select an explicit,
+application-owned retention policy for the checkpointer independently of thread
+record retention. For Blob storage, `AzureBlobCheckpointSaver.delete_thread(thread_id)`
+removes a whole thread's checkpoint data; `delete_old_checkpoints` and
+`delete_checkpoints_before` support partial pruning. See the
+[checkpoint retention recipe and orphan-value cleanup](production-guide.md#checkpoint-retention)
+for the helpers' limits and scheduling.
+
+Keep the IDs needed for cleanup before removing thread records, or schedule
+checkpoint cleanup separately: a job that enumerates only surviving thread
+records will miss deleted threads. Coordinate cleanup with writers; deleting a
+metadata record is neither cancellation of graph execution nor a data-erasure
+workflow for the checkpoint store.
+
+#### Search and scale
+
+Thread metadata filters run **in-process**, for both `InMemoryThreadStore` and
+`AzureTableThreadStore`. Table scan candidates can be narrowed by status, but
+metadata is matched after fetching candidates, with sorting and pagination
+after filtering. A small `limit` is not a storage-read budget.
+
+The Table status index is opt-in and off by default. Only an explicit `idle`,
+`interrupted` or `error` search with **no metadata filter**, a `ready` marker and
+an offset within `status_index_offset_cap` can use it. Unfiltered search,
+metadata-filtered search, `status="busy"` and **all counts** still scan; deep
+offsets and unavailable/not-ready index state also fall back to scanning.
+Review [index rollout, mixed-writer hazards and costs](#table-status-index-opt-in-experimental)
+and the remaining measurement/operational work in
+[#801](https://github.com/yeongseon/azure-functions-langgraph-python/issues/801)
+before relying on it for scale. This is not a general metadata or global search index.
+
+#### SDK lifecycle and transport
+
+`runs.wait` executes while the HTTP request is open; `runs.stream` returns
+**buffered SSE** after graph execution, not incremental tokens. Threadless calls
+require a graph that can disable checkpointing per call, and streaming requires
+the graph's streaming capability; the matrix specifies their `501` boundaries.
+
+The Platform routes do not expose `runs.create` (fire-and-forget), `runs.get`,
+`runs.list`, `runs.cancel`, `runs.delete`, `runs.join` or `runs.join_stream`.
+SDK requests to those unregistered paths receive HTTP **404 Not Found**, not a
+run handle, persisted run status or the explicit `501` JSON feature errors
+returned for unsupported fields on **registered** routes. SDK error/exception
+wrapping depends on the client version and request method; do not interpret a
+404 as successful cancellation or as proof that no graph work happened.
+
+True incremental SSE uses the separate native
+[`StreamingLangGraphApp` transport](#streaming-behavior), not the Platform SDK
+stream routes. Enabling the separate native Durable lifecycle likewise does not
+implement SDK lifecycle calls; see the
+[non-SDK distinction in the compatibility matrix](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md#durable-async-run-lifecycle-experimental-non-sdk).
+
 ## Scope
 
 - Azure Functions Python **v2 programming model**
@@ -90,6 +186,226 @@ This package does not own:
 - Generic graph-serving abstractions beyond LangGraph
 
 > **Note:** For OpenAPI spec generation, use the [`azure-functions-openapi-python`](https://github.com/yeongseon/azure-functions-openapi-python) package with the bridge module (`azure_functions_langgraph.openapi.register_with_openapi`).
+
+### OpenAPI companion compatibility policy
+
+The optional `openapi` extra permits `azure-functions-openapi>=0.30,<1`.
+The distribution name is `azure-functions-openapi`; the import name is
+`azure_functions_openapi`. The bridge remains deprecated and retained for
+documentation metadata; this policy covers `register_with_openapi(app)`, not
+every companion feature or automatic endpoint-metadata scanning.
+
+#### Published-range evidence (2026-11-25)
+
+The [PyPI JSON index](https://pypi.org/pypi/azure-functions-openapi/json) listed
+exactly these non-yanked stable releases in the advertised range. `>=0.30`
+means the actual floor is **0.30.0**, not the newest 0.30 patch. Each release
+declares Python `>=3.11,<3.15`.
+
+| Companion | First upload (UTC) | Python 3.11 focused checks |
+| --- | --- | --- |
+| 0.30.0 (floor) | 2026-10-11 08:49:06 | 57 passed, 0 failed, 0 skipped |
+| 0.30.1 (intermediate patch) | 2026-10-14 00:21:03 | 57 passed, 0 failed, 0 skipped |
+| 0.31.0 (latest eligible) | 2026-11-01 08:05:18 | 57 passed, 0 failed, 0 skipped |
+
+Each throwaway environment installed the candidate package from the checkout
+plus an exact companion pin from PyPI, without modifying shared Hatch
+environments. Floor and latest used separate fresh virtualenvs; the intermediate
+patch was also checked in the floor environment before restoring its floor pin.
+All three used the same focused selection: `test_openapi_bridge.py`,
+`test_openapi_real_companion_interop.py`, `test_endpoint_metadata.py`, and
+`test_endpoint_conformance.py` under `tests/`. The eight real-companion cases
+executed, rather than silently skipping. These are local in-process integration
+checks, not Functions-host or Azure certification, and not a Python 3.12–3.14
+or minimum-transitive-dependency matrix.
+
+All three resolved the companion's runtime dependencies to `azure-functions
+1.26.0`, `pydantic 2.14.4`, `pydantic-core 2.50.5`, and `PyYAML 6.0.4`;
+the graph stack resolved to `langgraph 1.2.24`, `langchain-core 1.8.4`,
+`langgraph-checkpoint 4.3.2`, and `langgraph-sdk 0.4.14`. The companion metadata
+requires `pydantic>=2,<3`, unbounded `pyyaml`, and `azure-functions>=1.21,<2`
+below Python 3.13 (`>=1.21,<3` on Python 3.13+).
+
+For comparison, the shared Table test environment had **no companion**:
+49 checks passed and the real-companion module skipped explicitly. Its versions
+were `azure-functions 1.26.0`, `pydantic 2.14.3`, `pydantic-core 2.50.4`,
+`PyYAML 6.0.4`, `langgraph 1.2.22`, `langchain-core 1.8.1`,
+`langgraph-checkpoint 4.3.2`, and `langgraph-sdk 0.4.14`. That comparison proves
+the independent absent-package lane remains usable; a skip is not companion
+certification. `TestImportGuard` and the optional-package-absent example test
+remain independent of real-companion installation.
+
+#### Emitted native-route semantics and known limitations
+
+After registering one default stateful graph named `agent`, calling
+`register_with_openapi(app)` and then the companion's `generate_openapi_spec()`
+emitted the following **same** OpenAPI 3.1 document semantics on all three
+releases (bridge-only generation, without `app=` scanning):
+
+| Emitted path | Method | Emitted successful response |
+| --- | --- | --- |
+| `/api/graphs/agent/invoke` | POST | `200 application/json`, component schema with required `output` object envelope |
+| `/api/graphs/agent/stream` | POST | `200 application/json`, generic object schema |
+| `/api/graphs/agent/threads/{thread_id}/state` | GET | `200 application/json`, generic object schema; required string `thread_id` path parameter |
+| `/api/health` | GET | `200 application/json`, generic object schema |
+| `/api/health/details` | GET | `200 application/json`, generic object schema |
+
+The generated paths preserve a matching custom `v1` or empty route prefix
+without doubling it. The tests assert exact paths/methods, the state parameter,
+and the invoke response's component reference and `output` envelope.
+
+**Findings, not wire-fidelity certification:** the bridge-only stream response
+above does **not** describe the runtime's buffered `text/event-stream` SSE.
+State and health bodies are generic, and error responses are absent. Both
+invoke and stream request bodies also contain an extra Request Body Object
+inside `requestBody.content.application/json.schema` (its own `required` and
+`content.application/json.schema`), rather than the request schema directly.
+Registration success therefore does not imply a fully accurate document or
+safe client generation. These limitations occur at both ends of the range;
+narrowing to another tested release would not fix them. They require separate
+bridge/schema work, not a dependency downgrade or weaker tests.
+
+#### Maintaining the range
+
+Retain `>=0.30,<1`: all currently published eligible releases pass the bridge
+checks and preserve the recorded semantics; there is no observed
+version-specific regression justifying a higher floor or lower ceiling.
+This is evidence for the versions above, **not** a guarantee that every future
+pre-1.0 minor will be compatible.
+
+The maintainer reviewing a companion update or a user compatibility report
+owns re-running the same selection in fresh floor and latest-eligible
+environments. Check the PyPI release list and Python requirements, record
+resolved versions and generated paths/responses, and inspect `-rs`: any skipped
+interop case leaves that candidate uncertified. Keep the primary environment
+without the companion to exercise optional-dependency absence independently.
+The existing optional OpenAPI test entry point alone is not a two-ended matrix.
+
+If a new release breaks registration, parameter conversion, generation, paths
+or response semantics, report the exact failing version, dependencies, command
+and failure. Users should pin their application lock/constraints to the last
+verified exact companion version while the maintainer reproduces it. The
+maintainer must then either adapt the bridge with a regression test or publish
+a dependency-bound correction excluding the incompatible release (`!=` for an
+isolated bad release, or an upper bound at the first incompatible line). Do not
+raise the floor merely to hide a latest-release failure. Re-test floor and
+latest within the corrected range, document migration impact, and widen again
+only after the formerly failing release or its replacement passes. Never
+convert a failure to a skip/xfail to preserve a compatibility claim.
+
+### Endpoint metadata v1 producer certification
+
+Native handlers still emit endpoint metadata **v1**. A metadata v2 producer
+would be needed to describe response media types or headers not representable
+by v1 (for example buffered SSE), not merely because a consumer supports v2
+or a graph uses LangGraph's separate `version="v2"` output option. The core
+package remains installable and importable without OpenAPI; only optional
+consumer tests and bridge calls need the companion.
+
+With `generate_openapi_spec(app=app.function_app)`, the tested consumers log a
+warning for an unsupported endpoint metadata version and fall back to a
+binding-derived operation without its endpoint schema hints. Treat that warning
+as a compatibility failure, not successful schema certification. This signal
+belongs to the consumer; no producer runtime warning or v2 emission is required.
+The regression checks the consumer's warning logger, missing request body and
+generic `{"type": "object"}` response fallback; that generic response does not
+certify the graph's output envelope.
+Bridge-only generation does not inspect endpoint versions. Combining the full
+deprecated bridge with app scanning currently raises `OpenAPISpecConfigError`
+for conflicting request metadata; use native scanning for shapes and separate
+documentation-only registration for custom prose. Pass the same explicit
+`OpenAPIRegistry()` to registration and generation: 0.31.0 app scanning
+otherwise creates an isolated registry and cannot see global documentation.
+
+The recorded fixture in `tests/fixtures/openapi_native_producer.v1.json` is
+checked by `tests/test_openapi_v1_producer_consumers.py`. Generated schema details
+can vary with the Pydantic version: the comparison normalizes singleton
+`allOf: [{"$ref": ...}]` to a direct reference and object
+`additionalProperties: true` to its equivalent omitted default. All other
+fields, including titles, definitions, property names and required lists,
+remain exact; the full JSON records one reference generation (Pydantic 2.14.4).
+
+#### Pinned upstream schema
+
+The optional Hatch `openapi` test environment pins
+`azure-functions-validation==0.16.0` and `jsonschema==4.26.0`. Tests read the
+installed Validation package's `schemas/endpoint.schema.json` and
+`schemas/endpoint.schema.sha256` with `importlib.resources`, verify the package
+version and raw-byte SHA-256, then validate every unnormalized native graph
+handler payload with the full Draft 2020-12 validator. The immutable source is
+[Validation commit d82908a](https://github.com/yeongseon/azure-functions-validation-python/blob/d82908a3464e75320c34b662704e52e05d05ed6c/src/azure_functions_validation/schemas/endpoint.schema.json);
+the schema digest is
+`fda7b9c4ccaca770c4af2c55b7e174f52424f78484af26e8d00360f462cc057e`.
+Malformed-version, body-required, status-code, response-schema and parameter
+cases guard against false certification.
+
+This upstream artifact is distinct from our stricter local
+`endpoint_metadata_schema.v1.json`: upstream requires only `version`, permits
+documentation fields and constrains response status keys and parameter shapes.
+Both checks remain useful; neither is silently substituted for the other.
+The upstream schema permits embedded schema objects; the installed OpenAPI
+consumer tests separately check paths, methods, successful statuses and model
+references. These are in-process producer/consumer checks, not Azure evidence
+or complete SSE wire-fidelity certification.
+
+Neither pin is a core dependency or part of the public `openapi` extra. Without
+the test dependencies the upstream cases skip with explicit installation
+reasons; the dependency-free local fixture/conformance checks still execute.
+Updating the schema requires reviewing the immutable upstream source, verifying
+the published package's resource digest, and changing the test-environment pin
+and expected digest together. Do not regenerate a digest from arbitrary local
+bytes just to make a failing check pass.
+
+#### Updating the native recording
+
+Use an owned Python 3.11+ virtual environment; do not install into a shared
+environment. From the repository root, after `make bootstrap PYTHON=python3.11`,
+keep Hatch environments isolated under this checkout:
+
+```bash
+export HATCH_DATA_DIR="$PWD/.hatch-data"
+export HATCH_ENV_TYPE_VIRTUAL_PATH="$PWD/.venv-openapi"
+make install HATCH="$PWD/.venv/bin/hatch"
+make test-openapi HATCH="$PWD/.venv/bin/hatch"
+```
+
+Generate a **candidate**, preserving the route-to-payload mapping and capturing
+the custom graph description. Pytest's `__wrapped__` exposes the existing
+fixture factory without duplicating the producer configuration:
+
+```bash
+.venv/bin/hatch run openapi:python - <<'PY'
+import json
+from tests.test_openapi_v1_producer_consumers import (
+    _FIXTURE, _endpoint_payload, _get_registered_functions, producer_app,
+)
+
+app = producer_app.__wrapped__()
+functions = _get_registered_functions(app.function_app)
+recording = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+payloads = {}
+for name, kind in recording["routes"].items():
+    payload = _endpoint_payload(functions[name])
+    if kind in payloads:
+        assert payloads[kind] == payload, f"shared payload differs: {name}"
+    payloads[kind] = payload
+recording["payloads"] = payloads
+recording["documentation"]["description"] = app.get_app_metadata().graphs["ordinary"].description
+candidate = _FIXTURE.with_suffix(".candidate.json")
+candidate.write_text(json.dumps(recording, indent=2) + "\n", encoding="utf-8")
+print(candidate)
+PY
+```
+
+Review the candidate against the existing recording before replacing it.
+When adding/removing a route, review the mapping and the consumer's expected
+semantic paths too. Re-run `make test-openapi` in separate owned environments
+with exact companion pins `0.30.0` and `0.31.0` (the recorded floor and latest
+eligible release); record resolved dependencies and inspect skips. Every
+consumer and upstream-schema case must execute. Keep a separate core-only
+environment to verify optional-dependency absence. Fixture maintenance requires
+neither a mandatory runtime dependency nor endpoint metadata v2 emission;
+media-type/header support would need separate v2 producer work.
 
 ## Installation
 
@@ -1050,8 +1366,23 @@ cache TTL), then turn `status_index` off in the application, then optionally
 new backfill and a clean audit**, because writes made while the index was off were not hinted.
 
 **Verification status.** Fake-table and Azurite failure-injection coverage is supplemented by
-the real-Azure run below. The feature remains experimental: in-region latency, hot-partition
-throughput, sustained independent-process writers and maintainer acceptance remain open.
+the real-Azure runs below. The feature remains experimental: 100k in-region latency,
+hot-partition throughput and sustained independent-process writers remain unproven. The maintainer
+[accepted the extra write cost and cross-partition consistency contract on 2026-11-24](https://github.com/yeongseon/azure-functions-langgraph-python/issues/801#issuecomment-7145694851)
+for the Experimental, default-off opt-in only; this is not a support-tier promotion.
+
+**In-region follow-up (2026-11-28): partial measurements.** One smoke-gated Linux
+ACI in `koreacentral`, against same-group/region Standard_LRS storage, completed
+the existing benchmark at 1k/10k threads. Idle limit=10 scan→index median was
+**96.8→19.7 ms** at 1k and **973.3→38.8 ms** at 10k; 10k wire cost was
+9 requests/8016 rows→2/28. However 10k limit=1000 regressed
+**1118.2→3561.7 ms**; small rare-status/deep-offset cases also regressed.
+Create/terminal transitions add one write; acquire/release remains +50% writes.
+Rebuild/audit/rollback passed within the sampled cells, 1k repair removed six
+stale hints. **100k and sustained-writer cells timed out**, so neither their
+latency nor hot-partition/consistency result is established. The feature remains
+Experimental/default-off. Full [results, scope and verified cleanup](testing.md#in-region-storage-attempt-2026-11-28-801-and-860)
+include retained stdout/state, before-analysis deletion and unproven rows.
 
 #### Real-Azure status-index evidence — 2026-11-24 (#801)
 
@@ -1060,8 +1391,9 @@ throughput, sustained independent-process writers and maintainer acceptance rema
 **client-to-Azure from a local workstation, not in-region**, including SDK decoding and oracle
 assertions. No VM/container/Functions compute was created. Sequential measurements on one
 client are not throughput, throttling, sustained multi-process or production certification.
-They inform, but do not make, the maintainer's write-cost, consistency-contract or support-tier
-decision. No issue checklist was changed.
+The measurements informed, but did not themselves make, the maintainer's decision recorded
+above. The evidence PR changed no issue checklist; the maintainer subsequently checked only
+the write-cost/consistency acceptance item. No support-tier promotion was made.
 
 **Repository reality.** Base `e62aea4` includes the index from #910. The older issue proposal
 saying recovery/backfill are not implemented is superseded by its 2026-11-21 checkpoint and
@@ -1213,7 +1545,8 @@ how few are stale. Zero grace is only a quiescent-table drill, not a recommended
 Disable cost one PUT at every size (9.8/11.4/10.0 ms); subsequent local reads scanned again
 (1/9/81 requests). Multi-process marker TTL propagation at scale was not measured.
 
-The existing 30 shared scenarios plus four U1/U2/U3/U5 probes ran on separate fresh real tables:
+The existing 30 shared scenarios plus four probes (identical-upsert ETag/timestamp changes,
+filter comparisons, ordering/transactions and read-your-writes) ran on separate fresh real tables:
 **34 passed, 54 unrelated tests deselected, 82.12 seconds**. These include default-off layout,
 ordering/ties, limit/offset equivalence, fallback, create/update/lock/delete, controlled two-writer
 ETag conflicts, simulated errors before/after real writes, resumable/idempotent backfill, a failed
@@ -1221,12 +1554,17 @@ batch and rerun, grace-period repair, repair losing to a real competing write, m
 and audit demotion/rebuild, disable/delete-hints/re-enable, and vanished-row batch fallback.
 The wrapper deliberately schedules interleavings in one process; Azure performs the actual CAS
 and transaction operations. This is NOT sustained independent-process multi-writer testing or
-real transport-loss fault injection. Existing U2 proves the **14-row-key + partition** filter
-works, not whether 15 row keys plus partition are rejected. U1 proves identical upserts changed
-ETag/Timestamp in the sampled calls (the implementation uses a fresh `u` regardless); U3 proves
-ordering/pagination/conditional delete and transaction atomicity in its small table; U5 proves
-sampled read-your-writes, not all concurrent-read schedules. **U4 hot-partition throughput remains
+real transport-loss fault injection. The filter probe proves the **14-row-key + partition** filter
+works, not whether 15 row keys plus partition are rejected. The identical-upsert probe proves
+ETag/Timestamp changed in the sampled calls (the implementation uses a fresh `u` regardless).
+The transaction probe proves ordering/pagination/conditional delete and transaction atomicity
+in its small table; the visibility probe proves sampled read-your-writes, not all concurrent-read
+schedules. **Hot-partition throughput remains
 NOT PROVEN.**
+
+The command below retains the real test selectors: `test_u1` selects the identical-upsert
+probe, `test_u2` the filter probe, `test_u3` the ordering/transaction probe and `test_u5`
+the read-your-writes probe. These are test-name prefixes, not requirement labels.
 
 **Exact commands and cleanup.** Run from the evidence worktree. The connection string was obtained
 only in the same shell invocation as these commands, passed by environment-variable **name**, and
@@ -1288,7 +1626,8 @@ not an invoice or a verified regional tariff; no compute charge was incurred.
 **Still open for the maintainer.** Accept (or reject) the +50% run write cost, lazy stale hints,
 cross-partition/non-snapshot consistency and all-writers-aware completeness requirement; decide
 the experimental/support gate and whether the default offset cap and large-limit trade-off fit
-real usage. In-region latency, U2's rejection boundary, U4 sustained throughput, scale repair,
+real usage. In-region latency, the filter comparison rejection boundary, sustained
+hot-partition throughput, scale repair,
 admin memory, independent-process writers and broader failure schedules remain NOT PROVEN.
 
 ### Scale envelope
@@ -1382,18 +1721,26 @@ For workloads that already run a managed database (or need state shared across m
 
 Each helper owns the connection lifetime and emits clear ImportErrors pointing at the right extra. The Postgres and SQLite helpers accept a connection string and (by default) call upstream `setup()` on cold start so the checkpoint tables exist. The Cosmos DB helper accepts an endpoint and key, temporarily wires the upstream `COSMOSDB_ENDPOINT` / `COSMOSDB_KEY` environment variables, and directly instantiates the upstream `CosmosDBSaver`; that helper path is deprecated because unrelated threads can observe those process-global values during construction:
 
-> **Authentication — configure upstream credentials once at process startup.** The supported `langgraph-checkpoint-cosmosdb` range (`>=0.2.0,<0.5`; verified with 0.4.0) exposes no endpoint, credential, or client constructor injection. `CosmosDBSaver` reads `COSMOSDB_ENDPOINT` and optional `COSMOSDB_KEY` directly from the process environment. Set those application settings before the Functions worker starts and instantiate the upstream saver directly. With `COSMOSDB_KEY` absent, upstream uses `DefaultAzureCredential` (Managed Identity, `az login`, or service principal). With `COSMOSDB_KEY` present, it uses key authentication.
+> **Authentication — configure upstream credentials once at process startup.** The ten published versions allowed by `langgraph-checkpoint-cosmosdb>=0.2.0,<0.5` (0.2.3–0.4.0, inspected 2026-11-28) expose no usable endpoint, credential, or client injection. `from_conn_info` is not a working alternative. `CosmosDBSaver` reads `COSMOSDB_ENDPOINT` and optional `COSMOSDB_KEY` directly from the process environment. Set those application settings before the Functions worker starts and instantiate the upstream saver directly. With `COSMOSDB_KEY` absent, upstream uses `DefaultAzureCredential` (Managed Identity, `az login`, or service principal). With `COSMOSDB_KEY` present, it uses key authentication. See the [version evidence and caller-managed migration](cosmos-migration.md) for prerequisites and limitations.
 
 ```python
-import os
 from langgraph_checkpoint_cosmosdb import CosmosDBSaver
 
-os.environ["COSMOSDB_ENDPOINT"] = "https://<account>.documents.azure.com:443/"
-# Leave COSMOSDB_KEY unset → upstream uses DefaultAzureCredential (Managed Identity)
+# Configure COSMOSDB_ENDPOINT before worker startup, not in this module.
+# Leave COSMOSDB_KEY unset for DefaultAzureCredential; set it for key auth.
 checkpointer = CosmosDBSaver(database_name="langgraph", container_name="checkpoints")
 ```
 
 > Grant the Function App's identity a Cosmos DB data-plane role (e.g. *Cosmos DB Built-in Data Contributor*) on the account. For key auth, configure both `COSMOSDB_ENDPOINT` and `COSMOSDB_KEY` as startup application settings and use the same direct constructor. Do not set either value temporarily around construction: environment variables are process-global, so a lock cannot prevent unrelated threads from observing them. `create_cosmos_checkpointer` remains available for compatibility but emits `DeprecationWarning` and provides no credential-isolation guarantee.
+
+Direct-saver callers own client shutdown after graph work stops; the helper's
+`close_cosmos_checkpointer` rejects savers it did not create. Identity callers
+must pre-provision database/container with `/partition_key`; prefer testing
+0.4.0 or at least the documented 0.2.8 line, not the declared floor's extra
+create-container behavior. The helper-wide warning and `credential=` alias
+warning are separate; **no retirement version is approved for either**. Their
+[separate release prerequisites](cosmos-migration.md#separate-deprecations-and-release-prerequisites)
+remain maintainer decisions.
 
 ```python
 import os

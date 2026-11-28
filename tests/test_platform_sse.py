@@ -30,7 +30,7 @@ from azure_functions_langgraph.platform._sse import (
 class _StreamPart:
     """Minimal replica of ``langgraph_sdk.schema.StreamPart``."""
 
-    __slots__ = ("event", "data")
+    __slots__ = ("data", "event")
 
     def __init__(self, event: str, data: Any) -> None:
         self.event = event

@@ -40,14 +40,14 @@ def test_platform_routes_reject_stricter_graph_auth(
 ) -> None:
     app = _app(app_level, graph_level, platform_compat=True)
     with pytest.raises(ValueError, match=r"'agent'.*platform_compat"):
-        app.function_app  # noqa: B018
+        app.function_app
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_durable_routes_reject_stricter_graph_auth() -> None:
     app = _app(ANON, FUNCTION, async_runs="durable")
     with pytest.raises(ValueError, match=r"'agent'.*async_runs"):
-        app.function_app  # noqa: B018
+        app.function_app
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
@@ -143,7 +143,7 @@ def test_late_unsafe_registration_after_durable_export_is_rejected() -> None:
     pytest.importorskip("azure.durable_functions")
     app = LangGraphApp(auth_level=ANON, async_runs="durable")
     app.register(_Graph(), name="open")
-    app.function_app  # noqa: B018
+    app.function_app
     with pytest.raises(ValueError, match=r"'secret'.*after.*routes"):
         app.register(_Graph(), name="secret", auth_level=ADMIN)
     assert "secret" not in app._registrations
@@ -153,7 +153,7 @@ def test_late_unsafe_registration_after_durable_export_is_rejected() -> None:
 def test_late_safe_registration_after_export_still_allowed() -> None:
     app = LangGraphApp(auth_level=FUNCTION, platform_compat=True)
     app.register(_Graph(), name="open")
-    app.function_app  # noqa: B018
+    app.function_app
     app.register(_Graph(), name="looser", auth_level=ANON)
     app.register(_Graph(), name="same", auth_level=FUNCTION)
     assert {"looser", "same"} <= set(app._registrations)
@@ -163,7 +163,7 @@ def test_late_safe_registration_after_export_still_allowed() -> None:
 def test_late_stricter_registration_allowed_on_native_only_export() -> None:
     app = LangGraphApp(auth_level=ANON)
     app.register(_Graph(), name="open")
-    app.function_app  # noqa: B018
+    app.function_app
     app.register(_Graph(), name="secret", auth_level=FUNCTION)
     assert app.function_app is not None
 
