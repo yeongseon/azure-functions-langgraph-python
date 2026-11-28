@@ -49,7 +49,7 @@ Seek additional review when risk or unresolved findings justify it, without a ma
 
 For routine PRs, record a short summary, key changes, actual validation, and related issues. State significant findings and blockers when relevant. Do not require risk tiers, evidence placeholders, or agent process logs on ordinary PRs.
 
-For changes in the high-risk R3 scope below, additionally record the reviewed commit, material findings, and explicit maintainer authorization. This evidence can be a short dedicated section; AI review does not itself establish human approval.
+For changes in the high-risk scope below, additionally record the reviewed commit, material findings, and explicit maintainer authorization. This evidence can be a short dedicated section; AI review does not itself establish human approval.
 
 - For runtime/storage paths specifically: the actual ownership contract exercised — internal
   owner tokens and expiry surviving copies/serialization while remaining excluded from public
@@ -75,9 +75,9 @@ For changes in the high-risk R3 scope below, additionally record the reviewed co
 
 External contributors may use ordinary human review without subscriptions or AI tooling.
 
-## R3 scope
+## High-risk scope
 
-Treat the following as higher-risk ("R3") and require an explicit human maintainer authorization
+Treat the following as higher-risk and require an explicit human maintainer authorization
 record tied to the reviewed commit, in addition to any automated review:
 
 - Workflow permissions (`permissions:` blocks, `GITHUB_TOKEN` scope, secrets usage).
@@ -97,7 +97,7 @@ record tied to the reviewed commit, in addition to any automated review:
   `DESIGN.md`, this document.
 
 An account token, an automatically posted comment, the merge actor, or a successful CI run does
-not by itself prove a human authorized an R3 change — record who actually made the call, on which
+not by itself prove a human authorized a high-risk change — record who actually made the call, on which
 commit, and why.
 
 ## Exceptions (explicit policy cases)

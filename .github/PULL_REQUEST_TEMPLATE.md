@@ -1,4 +1,5 @@
 <!-- Follow "Title Convention" in CONTRIBUTING.md#title-convention, the single source of truth for titles. -->
+<!-- Use concrete change-focused wording. Avoid unexplained internal codes, review-round counters, and vague process jargon. Describe actual risks in plain English; separate published changes from local or planned work. Check the title and description before review. See AGENTS.md: Pull Request Writing. -->
 
 ## Summary
 

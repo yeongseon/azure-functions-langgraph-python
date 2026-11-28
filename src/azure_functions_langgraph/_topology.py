@@ -283,7 +283,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
     findings: list[Finding] = []
     env = plan.env
 
-    # R1 mixed-auth (#854): Platform/Durable routes ignore per-graph auth.
+    # Mixed auth (#854): Platform/Durable routes ignore per-graph auth.
     for graph in plan.graphs:
         if graph.surface != "http":
             continue
@@ -297,7 +297,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
         if message:
             findings.append(Finding("mixed-auth", "error", message, ValueError))
 
-    # R2 declared distributed lock with the process-local default lock.
+    # Declared distributed lock with the process-local default lock.
     if env.lock_backend and env.lock_backend != "inprocess" and plan.lock_kind == "in_process":
         findings.append(
             Finding(
@@ -307,7 +307,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
             )
         )
 
-    # R3 declared distributed deployment with the per-instance Platform store.
+    # Declared distributed deployment with the per-instance Platform store.
     if plan.platform_compat and plan.thread_store_kind == "in_memory" and env.distributed_declared:
         findings.append(Finding("thread-store-declared", "error", _STORE_DECLARED_MESSAGE))
 
