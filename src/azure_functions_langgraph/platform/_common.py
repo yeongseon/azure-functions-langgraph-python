@@ -681,17 +681,17 @@ class PlatformRouteDeps:
     """
 
     __slots__ = (
-        "registrations",
-        "thread_store",
-        "thread_lock",
-        "observer",
         "auth_level",
-        "max_stream_response_bytes",
-        "max_request_body_bytes",
+        "authorize",
         "max_input_depth",
         "max_input_nodes",
         "max_platform_result_limit",
-        "authorize",
+        "max_request_body_bytes",
+        "max_stream_response_bytes",
+        "observer",
+        "registrations",
+        "thread_lock",
+        "thread_store",
     )
 
     def __init__(

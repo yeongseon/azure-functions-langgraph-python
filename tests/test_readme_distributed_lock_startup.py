@@ -100,7 +100,7 @@ def _run_readme_snippet(monkeypatch: pytest.MonkeyPatch, container: FakeContaine
         "LangGraphApp": LangGraphApp,
         "AzureBlobLeaseThreadLock": AzureBlobLeaseThreadLock,
     }
-    exec(compile(_extract_readme_snippet(), str(README), "exec"), namespace)  # noqa: S102
+    exec(compile(_extract_readme_snippet(), str(README), "exec"), namespace)
 
 
 def test_first_startup_creates_container_successfully(monkeypatch: pytest.MonkeyPatch) -> None:

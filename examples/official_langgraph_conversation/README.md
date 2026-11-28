@@ -171,8 +171,10 @@ separately afterwards; see
   Blob leases are not checkpoint fencing. See the [production reference](../../docs/production-reference.md).
 - A function key is a shared app secret, not authenticated user/thread ownership.
   Thread isolation is state separation only.
-- #994 item 3 is a **follow-up**: reuse #993's existing-app example after Draft
-  PR #998 is ready; this standalone proof neither consumes nor modifies it.
+- Adding the graph to an existing Functions app while preserving its HTTP and timer
+  functions (#994) was a **follow-up** at the time of this run: reuse #993's
+  existing-app example after Draft PR #998 is ready; this standalone proof neither
+  consumes nor modifies it.
 - A repeatable Azure lane, other plans or regions, identity-based storage access
   and any release-gate change need separate maintainer authorization and
   evidence. Refs #994.

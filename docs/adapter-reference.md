@@ -1545,7 +1545,8 @@ how few are stale. Zero grace is only a quiescent-table drill, not a recommended
 Disable cost one PUT at every size (9.8/11.4/10.0 ms); subsequent local reads scanned again
 (1/9/81 requests). Multi-process marker TTL propagation at scale was not measured.
 
-The existing 30 shared scenarios plus four U1/U2/U3/U5 probes ran on separate fresh real tables:
+The existing 30 shared scenarios plus four probes (identical-upsert ETag/timestamp changes,
+filter comparisons, ordering/transactions and read-your-writes) ran on separate fresh real tables:
 **34 passed, 54 unrelated tests deselected, 82.12 seconds**. These include default-off layout,
 ordering/ties, limit/offset equivalence, fallback, create/update/lock/delete, controlled two-writer
 ETag conflicts, simulated errors before/after real writes, resumable/idempotent backfill, a failed
@@ -1553,12 +1554,17 @@ batch and rerun, grace-period repair, repair losing to a real competing write, m
 and audit demotion/rebuild, disable/delete-hints/re-enable, and vanished-row batch fallback.
 The wrapper deliberately schedules interleavings in one process; Azure performs the actual CAS
 and transaction operations. This is NOT sustained independent-process multi-writer testing or
-real transport-loss fault injection. Existing U2 proves the **14-row-key + partition** filter
-works, not whether 15 row keys plus partition are rejected. U1 proves identical upserts changed
-ETag/Timestamp in the sampled calls (the implementation uses a fresh `u` regardless); U3 proves
-ordering/pagination/conditional delete and transaction atomicity in its small table; U5 proves
-sampled read-your-writes, not all concurrent-read schedules. **U4 hot-partition throughput remains
+real transport-loss fault injection. The filter probe proves the **14-row-key + partition** filter
+works, not whether 15 row keys plus partition are rejected. The identical-upsert probe proves
+ETag/Timestamp changed in the sampled calls (the implementation uses a fresh `u` regardless).
+The transaction probe proves ordering/pagination/conditional delete and transaction atomicity
+in its small table; the visibility probe proves sampled read-your-writes, not all concurrent-read
+schedules. **Hot-partition throughput remains
 NOT PROVEN.**
+
+The command below retains the real test selectors: `test_u1` selects the identical-upsert
+probe, `test_u2` the filter probe, `test_u3` the ordering/transaction probe and `test_u5`
+the read-your-writes probe. These are test-name prefixes, not requirement labels.
 
 **Exact commands and cleanup.** Run from the evidence worktree. The connection string was obtained
 only in the same shell invocation as these commands, passed by environment-variable **name**, and
@@ -1620,7 +1626,8 @@ not an invoice or a verified regional tariff; no compute charge was incurred.
 **Still open for the maintainer.** Accept (or reject) the +50% run write cost, lazy stale hints,
 cross-partition/non-snapshot consistency and all-writers-aware completeness requirement; decide
 the experimental/support gate and whether the default offset cap and large-limit trade-off fit
-real usage. In-region latency, U2's rejection boundary, U4 sustained throughput, scale repair,
+real usage. In-region latency, the filter comparison rejection boundary, sustained
+hot-partition throughput, scale repair,
 admin memory, independent-process writers and broader failure schedules remain NOT PROVEN.
 
 ### Scale envelope

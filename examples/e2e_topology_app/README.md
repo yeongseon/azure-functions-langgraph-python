@@ -12,7 +12,7 @@ The workflow changes only app settings between phases:
 | `lock` | Same | Default process-local lock | No indexed routes |
 | `store` | Same | Default process-local Platform store | No indexed routes |
 | `checkpointer` | Same | InMemorySaver | No indexed routes |
-| `warnings` | Both declarations empty | Local lock/store; shared and local savers | W1–W3, health and echo invoke succeed |
+| `warnings` | Both declarations empty | Local lock/store; shared and local savers | Hosted local-store, local-checkpointer and in-process-lock warnings; health and echo invoke succeed |
 
 Every refusal is followed by a safe recovery with the same payload. Settings
 changes restart the app automatically; an explicit restart is also issued. The
@@ -111,7 +111,7 @@ report: **8 passed, zero skips, failures or errors**. The test runner was Python
 | `recovered-store` | Safe health/evidence/invoke assertions passed; no findings | 1.6 / 68.6 |
 | `checkpointer` | All four routes 404, 30 observations per route (120 total) | 91.1 / 157.9 |
 | `recovered-checkpointer` | Safe health/evidence/invoke assertions passed; no findings | 1.4 / 67.6 |
-| `warnings` | Health/evidence/invoke passed; exactly W1–W3 at warning severity | 1.7 / 68.3 |
+| `warnings` | Health/evidence/invoke passed; exactly the hosted local-store, local-checkpointer and in-process-lock findings at warning severity | 1.7 / 68.3 |
 
 Four refusal probes were `GET /api/health`, `GET /api/topology/evidence`,
 `POST /api/graphs/agent/invoke` and `POST /api/threads`. Across all three refusal

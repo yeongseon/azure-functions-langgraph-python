@@ -49,7 +49,7 @@ _Loader.add_multi_constructor("", lambda loader, suffix, node: None)
 
 
 def _load_config() -> dict[str, Any]:
-    config: dict[str, Any] = yaml.load((ROOT / "mkdocs.yml").read_text(), Loader=_Loader)  # noqa: S506
+    config: dict[str, Any] = yaml.load((ROOT / "mkdocs.yml").read_text(), Loader=_Loader)
     return config
 
 

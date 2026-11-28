@@ -26,6 +26,7 @@
 - [ ] Documentation update
 - [ ] Refactoring (no functional changes)
 - [ ] Chore (maintenance, dependencies, CI, etc.)
+- [ ] Checklist references describe the requirement in plain words, not by number or unexplained code; issue links provide context only.
 
 ## Release Impact
 
@@ -59,7 +60,7 @@
      Use Refs #123 for related/partial work; use Closes #123 only when every
      acceptance item is satisfied and closure on merge is intended. -->
 
-<!-- For the full high-risk R3 scope in docs/review-evidence-policy.md (including
+<!-- For the full high-risk review scope in docs/review-evidence-policy.md (including
      security/release, checkpoint/state mutation, ownership/fencing/cancellation,
      and policy-bearing files), record the reviewed commit, material findings and
      explicit maintainer authorization. Avoid agent transcripts and empty fields. -->
