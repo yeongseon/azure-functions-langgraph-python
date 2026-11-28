@@ -54,7 +54,7 @@ class ReadinessRunner:
                 continue
             try:
                 components[name] = "ok" if future.result() is True else "failed"
-            except Exception:  # noqa: BLE001
+            except Exception:
                 components[name] = "failed"
         return components
 
