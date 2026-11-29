@@ -34,14 +34,15 @@ def register_with_openapi(app: LangGraphApp) -> int:
     route. Install the companion distribution with
     ``pip install "azure-functions-langgraph[openapi]"``.
 
-    .. deprecated:: 0.6.0
-        Request/response *shape* now also flows through the shared
-        ``_azure_functions_metadata["endpoint"]`` namespace, which
-        ``azure-functions-openapi`` reads directly from each handler (see
-        issue #294; umbrella azure-functions-validation#270). This bridge is
-        retained through the deprecation cycle to keep supplying documentation
-        metadata (``summary``/``description``/``tags``) that the endpoint
-        namespace intentionally does not carry.
+    .. note::
+        This bridge is supported and has no planned removal. It is how
+        documentation metadata (``summary``/``description``/``tags``) reaches
+        ``azure-functions-openapi``, because the shared
+        ``_azure_functions_metadata["endpoint"]`` namespace intentionally does not
+        carry those fields. Request/response *shape* now also flows through that
+        namespace, which ``azure-functions-openapi`` reads directly from each
+        handler (see issue #294; umbrella azure-functions-validation#270), so the
+        bridge's own shape forwarding is the superseded part.
 
     Args:
         app: A :class:`LangGraphApp` instance with graphs already registered.

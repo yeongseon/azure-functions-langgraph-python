@@ -374,7 +374,8 @@ state methods; async-only Platform state/history support remains follow-up work.
 ## OpenAPI generation
 
 Use [`azure-functions-openapi-python`](https://github.com/yeongseon/azure-functions-openapi-python) with
-`azure_functions_langgraph.openapi.register_with_openapi`. See
+`azure_functions_langgraph.openapi.register_with_openapi`, which is supported and
+supplies route summaries, descriptions and tags. See
 [Migrating to azure-functions-openapi-python](#migrating-to-azure-functions-openapi-python) below.
 
 ## Migrating to azure-functions-openapi-python
