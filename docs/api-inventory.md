@@ -112,7 +112,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | `triggers` | Experimental | README | 8 | 8 |
 | `triggers.service_bus` | Experimental | README | 0 | 9 |
 
-30 private modules (any path component starting with `_`) are **Internal** and carry no compatibility promise.
+33 private modules (any path component starting with `_`) are **Internal** and carry no compatibility promise.
 
 ### Symbols by module
 
@@ -164,10 +164,10 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | Symbol | Kind | In `__all__` | Consumers |
 | --- | --- | --- | --- |
 | `AuthorizationAction` | class | no | `ETD` |
-| `AuthorizationContext` | dataclass | no | `-TD` |
+| `AuthorizationContext` | dataclass | no | `ETD` |
 | `ThreadAuthorizer` | protocol | no | `-TD` |
 | `UnauthenticatedError` | class | no | `ETD` |
-| `authorization_status` | function | no | `---` |
+| `authorization_status` | function | no | `E--` |
 | `authorization_status_async` | async function | no | `---` |
 
 #### `checkpointers` — Beta
@@ -176,7 +176,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | --- | --- | --- | --- |
 | `AzureBlobCheckpointSaver` | class | yes | `ETD` |
 | `OrphanedValueCollectionResult` | dataclass | yes | `-T-` |
-| `close_cosmos_checkpointer` | function | yes | `-T-` |
+| `close_cosmos_checkpointer` | function | yes | `-TD` |
 | `create_cosmos_checkpointer` | function | yes | `ETD` |
 | `create_postgres_checkpointer` | function | yes | `ETD` |
 | `create_sqlite_checkpointer` | function | yes | `ETD` |
@@ -194,7 +194,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 
 | Symbol | Kind | In `__all__` | Consumers |
 | --- | --- | --- | --- |
-| `close_cosmos_checkpointer` | function | yes | `-T-` |
+| `close_cosmos_checkpointer` | function | yes | `-TD` |
 | `create_cosmos_checkpointer` | function | yes | `ETD` |
 | `logger` | alias | no | `ETD` |
 
@@ -569,7 +569,7 @@ Routes are shown relative to the Functions host `routePrefix` (default `/api`). 
 | `COSMOSDB_ENDPOINT` | `checkpointers.cosmos` | yes |
 | `COSMOSDB_KEY` | `checkpointers.cosmos` | yes |
 | `COSMOS_DISABLE_SSL` | `checkpointers.cosmos` | yes |
-| `COSMOS_KEY` | `checkpointers.cosmos` | no |
+| `COSMOS_KEY` | `checkpointers.cosmos` | yes |
 
 ## Public module symbols without an in-repo consumer
 
@@ -578,7 +578,7 @@ Names found in no example, test or doc (name match only, so a name shared by two
 | Module | Symbols |
 | --- | --- |
 | `app` | `AsyncRunsMode` |
-| `authorization` | `authorization_status`, `authorization_status_async` |
+| `authorization` | `authorization_status_async` |
 | `contracts` | `HealthStatus`, `LangGraphVersion`, `ReadinessResponse` |
 | `durable` | `DurableClientLike`, `DurableRunStatus`, `GraphRegistrationLike`, `OrchestrationContextLike`, `OrchestrationStatusLike` |
 | `observability` | `EndpointName`, `NOOP_OBSERVER`, `request_id_from_headers`, `safe_observer_call` |

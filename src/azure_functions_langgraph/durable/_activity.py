@@ -156,11 +156,11 @@ async def execute_langgraph_run_impl(
             check_ownership_guard(guard)
             try:
                 result = json.loads(dumps(result, allow_nan=False))
-            except Exception:  # noqa: BLE001 - user-defined encoding can raise arbitrary errors
+            except Exception:
                 raise _OutputSerializationError() from None
         if release_errors:
             raise release_errors[0]
-    except BaseException as exc:  # noqa: BLE001 - Activity boundary normalizes failures, not cancellation
+    except BaseException as exc:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
         if not isinstance(exc, Exception):
             raise

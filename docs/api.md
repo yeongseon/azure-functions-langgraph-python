@@ -165,6 +165,17 @@ app = LangGraphApp()
 count = register_with_openapi(app)  # -> int (routes registered)
 ```
 
+**Support status.** `register_with_openapi` is supported and has no planned
+removal. It is the way to supply route `summary`, `description` and `tags`: the
+shared endpoint metadata that the companion reads from each handler carries only
+request and response shapes. Shape discovery works without this call; when you
+combine the bridge's shape forwarding with `generate_openapi_spec(app=...)` the
+companion may report conflicting request metadata, so use native scanning for
+shapes and register documentation separately (see the
+[adapter reference](adapter-reference.md#endpoint-metadata-v1-producer-certification)).
+Reconsider this decision if endpoint metadata gains documentation fields or the
+companion offers an equivalent, and announce any retirement with a warning first.
+
 ::: azure_functions_langgraph.openapi.register_with_openapi
     options:
       show_root_heading: true

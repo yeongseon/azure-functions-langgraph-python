@@ -43,7 +43,7 @@
       "name": "COSMOS_DISABLE_SSL"
     },
     {
-      "documented": false,
+      "documented": true,
       "modules": [
         "azure_functions_langgraph.checkpointers.cosmos"
       ],
@@ -882,7 +882,7 @@
           "bases": [],
           "consumers": {
             "docs": true,
-            "examples": false,
+            "examples": true,
             "tests": true
           },
           "defined_in": "azure_functions_langgraph.authorization",
@@ -928,7 +928,7 @@
           "bases": [],
           "consumers": {
             "docs": false,
-            "examples": false,
+            "examples": true,
             "tests": false
           },
           "defined_in": "azure_functions_langgraph.authorization",
@@ -970,7 +970,9 @@
       "symbols": [
         {
           "bases": [
-            "BaseCheckpointSaver[str]"
+            "BaseCheckpointSaver[str]",
+            "_BlobLayout",
+            "_BlobStorage"
           ],
           "consumers": {
             "docs": true,
@@ -1077,7 +1079,7 @@
         {
           "bases": [],
           "consumers": {
-            "docs": false,
+            "docs": true,
             "examples": false,
             "tests": true
           },
@@ -1135,7 +1137,25 @@
       "tier_basis": "README"
     },
     {
+      "module": "azure_functions_langgraph.checkpointers._blob_clients",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
       "module": "azure_functions_langgraph.checkpointers._blob_hint",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
+      "module": "azure_functions_langgraph.checkpointers._blob_layout",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
+      "module": "azure_functions_langgraph.checkpointers._blob_storage",
       "public": false,
       "tier": "Internal",
       "tier_basis": "private module"
@@ -1147,7 +1167,9 @@
       "symbols": [
         {
           "bases": [
-            "BaseCheckpointSaver[str]"
+            "BaseCheckpointSaver[str]",
+            "_BlobLayout",
+            "_BlobStorage"
           ],
           "consumers": {
             "docs": true,
@@ -1296,7 +1318,7 @@
         {
           "bases": [],
           "consumers": {
-            "docs": false,
+            "docs": true,
             "examples": false,
             "tests": true
           },

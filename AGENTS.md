@@ -57,10 +57,14 @@ This section standardizes review **outcomes**, not branch protection, required r
 
 ## Unified PR Review and Merge Policy
 
+Agents must not request or re-request GitHub Copilot code review on pull requests,
+including after new pushes. Do not wait for a Copilot review before merging.
+
 Use the same criteria for human-authored and AI-assisted changes,
 including OpenCode, Codex, Claude Code, ChatGPT, Copilot and other agents.
 No tool-specific AI review, design consultation or automated approval is
-required by policy.
+required by policy. Agents do not need to run an Oracle or similar
+consultation as a step before opening or merging a PR.
 
 1. Keep one focused PR with tests, docs and honest validation evidence.
 2. Treat required **GitHub CI** checks on the final code state as
@@ -69,8 +73,8 @@ required by policy.
    compatibility, Azure tests and release requirements. CI runner type
    is not prescribed here.
 3. Review correctness, regression risk, scope, security, and API
-   compatibility. Oracle, Copilot and `agent-review` are optional
-   **advisory** review sources, not human approval or test evidence.
+   compatibility. Any AI review output is **advisory** only, never human
+   approval or test evidence.
 4. Confirm final required checks and resolve or disposition defects.
    The responsible maintainer decides whether to merge. Changes to
    credentials, workflow permissions or publishing receive independent
@@ -105,6 +109,13 @@ Follow these conventions when opening or editing issues in this repository.
 ### Title
 
 Titles for issues, pull requests, and commits follow the **Title Convention** in [`CONTRIBUTING.md`](CONTRIBUTING.md#title-convention), the single source of truth for the format and the allowed types.
+
+### Readable issue references
+
+Do not identify checklist items, acceptance items, work items or rows by number
+or unexplained code in issue titles, bodies or comments. Write what the item is
+in plain words; link the issue by number only for context. The same rule applies
+to pull requests, commit messages, documentation and code comments.
 
 ### Body
 
@@ -253,6 +264,10 @@ Titles for issues, pull requests, and commits follow the **Title Convention** in
 
 ## Pull Request Writing
 
+- Make the title identify the concrete component and change in plain English; do not use unexplained internal risk codes or tier labels, review-round counters, phase IDs, or vague process jargon. Retain established technical terms and the Conventional Commit type, scope, and breaking-change marker.
+- Make the description understandable without reading prior agent sessions or linked issues. Describe the actual risk and affected behavior in words, separate published changes from planned or local-only work, and preserve required review evidence and explicit maintainer authorization.
+- When creating, updating, or reviewing a PR, check the title and description for these points and correct unclear wording before merge. Do not change release-generated or dependency-bot titles solely for style.
+
 Write PR titles and descriptions for maintainers and contributors rather than for an internal review agent. Follow the title convention in `CONTRIBUTING.md`.
 
 - Describe what changed and why under concise `Summary`, `Changes`, `Validation`, and `Related Issues` sections, preserving project-specific verification and compatibility notes.
@@ -260,6 +275,14 @@ Write PR titles and descriptions for maintainers and contributors rather than fo
 - Retain significant findings, migration risks, and stacked PR dependencies; omit routine agent transcripts, review-round counters, empty SHA/risk fields, and redundant policy commentary.
 - Apply these rules across Codex, Claude, OpenCode, Copilot, and human contributions. Check the saved PR title and body after editing.
 - See `docs/review-evidence-policy.md` for security, release and other high-risk review requirements. Do not weaken required CI or maintainer decisions.
+
+### Readable checklist references
+
+In PR/issue titles, bodies and comments, commit messages, docs and code comments,
+describe checklist items, acceptance items, work items and rows in plain words,
+not by number or unexplained code. Link the issue only for context. Define any
+necessary code at first use; real code/test identifiers may remain unchanged.
+`tests/test_readable_references.py` guards tracked text in the existing unit lanes.
 
 ## Agent Rules
 

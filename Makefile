@@ -97,7 +97,17 @@ precommit-install: ensure-hatch
 .PHONY: test
 test: ensure-hatch
 	@echo "Running tests..."
+	@if [ -z "$${METADATA_DIST_DIR+x}" ]; then \
+		echo "Built wheel/sdist metadata will be SKIPPED; run make build && make test-metadata for the full packaging check."; \
+	fi
 	@$(HATCH) run test
+
+METADATA_PYTHON ?= $(HATCH) run python
+DIST_DIR ?= dist
+.PHONY: test-metadata
+test-metadata:
+	@METADATA_DIST_DIR="$(abspath $(DIST_DIR))" $(METADATA_PYTHON) -m pytest \
+		-o addopts='' tests/test_python_version_metadata.py -v
 
 .PHONY: certify-examples-published
 certify-examples-published: ensure-hatch
@@ -253,3 +263,10 @@ security-runtime-audit:
 	@$(SECURITY_PYTHON) -m tools.audit_candidate --wheel "$(WHEEL)" --profile "$(PROFILE)" --output "$(SECURITY_OUTPUT)/runtime-audit"
 security-runtime-report:
 	@$(SECURITY_PYTHON) -m tools.runtime_audit "$(REPORT)" --exit-status "$(AUDIT_EXIT)" --output "$(SECURITY_OUTPUT)/runtime-audit"
+
+.PHONY: example-sse-client-check example-sse-client
+example-sse-client-check:
+	$(PYTHON) -m unittest discover -s examples/true_streaming_agent -p test_client.py -v
+
+example-sse-client:
+	$(PYTHON) examples/true_streaming_agent/client.py $(CLIENT_ARGS)
