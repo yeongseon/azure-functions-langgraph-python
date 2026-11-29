@@ -99,7 +99,7 @@ candidate behavior, not published-package behavior.
 > a few seconds after `func start` and again about 30 seconds later, while the
 > web host and script host lifecycle entries stay Healthy and the routes keep
 > answering. It reflects that no storage account is configured for the host in this
-> local HTTP-only run; the deploy step below creates one.
+> local HTTP-only run and is expected here; the deploy step below creates one.
 
 ## Step 3 — Run locally (30s)
 
@@ -143,6 +143,8 @@ curl -s -X POST http://localhost:7071/api/graphs/simple_agent/invoke \
 ```
 
 > If an invocation fails with a 400, 422, or 500, see [no-credentials native invocation troubleshooting](troubleshooting.md#no-credentials-native-invocation-troubleshooting) to diagnose request envelope and admission errors versus graph exceptions.
+
+> For missing settings, storage timeouts, empty-body 401s and expected local health warnings, see [what you will see and what to do](troubleshooting.md#what-you-will-see-and-what-to-do).
 
 ```bash
 # Stream the agent (buffered SSE — frames flush after the run completes)
