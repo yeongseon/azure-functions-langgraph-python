@@ -31,15 +31,15 @@ def _build_thread_store() -> AzureTableThreadStore:
         )
 
     # Managed Identity path
-    from azure.data.tables import TableClient
-    from azure.identity import DefaultAzureCredential
-
     endpoint = os.environ.get("AZURE_TABLE_ENDPOINT", "")
     if not endpoint.strip():
         raise RuntimeError(
             "Set AZURE_TABLE_CONNECTION_STRING or AZURE_TABLE_ENDPOINT "
             "in local.settings.json (local) or Function App settings (Azure)."
         )
+    from azure.data.tables import TableClient
+    from azure.identity import DefaultAzureCredential
+
     credential = DefaultAzureCredential()
     table_client = TableClient(
         endpoint=endpoint,

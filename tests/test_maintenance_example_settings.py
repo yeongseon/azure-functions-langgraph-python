@@ -14,6 +14,7 @@ def test_maintenance_client_uses_sdk_defaults(
     module = load("maintenance_timer/function_app.py")
     factory = Mock(return_value=Mock())
     if identity:
+        pytest.importorskip("azure.identity")
         monkeypatch.setenv("AZURE_TABLE_ENDPOINT", "https://table.invalid")
         import azure.data.tables
 

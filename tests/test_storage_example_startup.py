@@ -140,6 +140,7 @@ def test_only_startup_probes_are_bounded_and_shared_clients_retain_defaults(
     for name in ("AZURE_STORAGE_CONNECTION_STRING", "AzureWebJobsStorage"):
         monkeypatch.setenv(name, "UseDevelopmentStorage=true")
     if identity:
+        pytest.importorskip("azure.identity")
         monkeypatch.setenv("AZURE_STORAGE_BLOB_ACCOUNT_URL", "https://blob.invalid")
         monkeypatch.setenv("AZURE_TABLE_ENDPOINT", "https://table.invalid")
     monkeypatch.setenv("LANGGRAPH_BLOB_CONTAINER", "test-container")
