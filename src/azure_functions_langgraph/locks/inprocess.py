@@ -20,7 +20,7 @@ class _KeyState:
     for a single key.
     """
 
-    __slots__ = ("lock", "token", "refs")
+    __slots__ = ("lock", "refs", "token")
 
     def __init__(self) -> None:
         self.lock = threading.Lock()

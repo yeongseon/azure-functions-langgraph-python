@@ -115,16 +115,15 @@ def _parse_sse_frames(body: str) -> list[dict[str, Any]]:
             current_event = line.removeprefix("event: ")
         elif line.startswith("data: "):
             data_lines.append(line.removeprefix("data: "))
-        elif line == "":
-            if current_event is not None or data_lines:
-                raw = "\n".join(data_lines)
-                try:
-                    payload = json.loads(raw) if raw.strip() else None
-                except json.JSONDecodeError:
-                    payload = raw
-                frames.append({"event": current_event, "data": payload})
-                current_event = None
-                data_lines = []
+        elif line == "" and (current_event is not None or data_lines):
+            raw = "\n".join(data_lines)
+            try:
+                payload = json.loads(raw) if raw.strip() else None
+            except json.JSONDecodeError:
+                payload = raw
+            frames.append({"event": current_event, "data": payload})
+            current_event = None
+            data_lines = []
     # Flush last frame if no trailing blank line
     if current_event is not None or data_lines:
         raw = "\n".join(data_lines)

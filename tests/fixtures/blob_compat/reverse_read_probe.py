@@ -25,10 +25,10 @@ from azure.storage.blob.aio import ContainerClient as AioContainerClient
 from langchain_core.runnables import RunnableConfig
 
 sys.path.insert(0, str(Path(__file__).parent))
-from generate_fixtures import make_containers  # noqa: E402
+from generate_fixtures import make_containers
 
 from azure_functions_langgraph.checkpointers.azure_blob import (
-    AzureBlobCheckpointSaver,  # noqa: E402
+    AzureBlobCheckpointSaver,
 )
 
 
@@ -56,7 +56,7 @@ def main() -> None:
         newest = entry["checkpoints"][-1]
         try:
             tup = saver.get_tuple(cfg)
-        except Exception as exc:  # noqa: BLE001 - probe reports every outcome
+        except Exception as exc:
             label = f"{entry['thread_id']!r} ns={entry['checkpoint_ns']!r}"
             print(f"{label}: ERROR {type(exc).__name__}: {exc}")
             continue

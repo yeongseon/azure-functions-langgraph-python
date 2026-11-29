@@ -436,14 +436,42 @@ Per-thread writer exclusion for native, streaming, Durable and trigger runs:
 
 Optional Durable Functions async-run control plane (`durable` extra, enabled with `async_runs="durable"`): create/get/cancel handlers (`_lifecycle.py`), a deterministic orchestrator (`_orchestrator.py`) and an activity that executes the graph (`_activity.py`), with pure state models in `_state.py`. Only `_runtime.py` touches `azure.durable_functions`, imported lazily. Graphs run inside activities, never orchestrators.
 
-#### Durable support scope: current behavior and proposed direction
+#### Durable support scope: current behavior and accepted direction
 
-**Decision draft for [#984](https://github.com/yeongseon/azure-functions-langgraph-python/issues/984).**
-The proposals below need explicit maintainer acceptance or revision. They are
-not an accepted deprecation policy, a removal notice or a stability promotion.
-The current API remains available pending an explicit compatibility and
-migration decision. Default hosting and the existing **Experimental** tier
-remain unchanged on the rolling **0.x** line.
+**Decision for [#984](https://github.com/yeongseon/azure-functions-langgraph-python/issues/984),
+accepted by the maintainer on 2026-11-28.**
+The five directions listed below are accepted as written. They are not a
+deprecation policy, a removal notice or a stability promotion. The current API
+remains available. Default hosting and the existing **Experimental** tier remain
+unchanged on the rolling **0.x** line. The evidence threshold for first-class
+built-in support (fourth direction) is intentionally left open until independent
+adopters report real needs.
+
+##### How the checklist was audited
+
+[PR #1002](https://github.com/yeongseon/azure-functions-langgraph-python/pull/1002)
+published the direction and the migration responsibilities below as a draft, and
+its merge review accepted none of it. The maintainer then accepted all five
+directions on 2026-11-28, which is why the audit below now shows each area as decided.
+
+| #984 checklist area | Evidence already delivered | Remaining decision or work |
+| --- | --- | --- |
+| Supported 0.x behavior, maintenance and deprecation/investment conditions | Current surface below; accepted directions 1, 3 and 4 | Decided on 2026-11-28: existing callers keep working, no deprecation is decided, and expansion needs real adopter evidence. No support SLA, removal date or evidence threshold is set. |
+| App-owned `DFApp` migration and operational responsibilities | [Migration design](production-guide.md#app-owned-dfapp-migration), covering ownership, both kinds of deduplication, bounded Activities, checkpoint recovery, cancellation and cutover | The documentation requirement is delivered. It is not a runnable replacement or verified production migration. |
+| Cookbook coordination, adoption evidence and API preservation | Accepted direction 2 links Cookbook #350; its reciprocal coordination comment links #984. Accepted direction 4 defines candidate evidence; this change preserves the API. | The integrated recipe remains tracked in Cookbook #350. Choosing the investment threshold is deferred until independent adopters report real needs. |
+| App-wide trust boundary and equivalent future protections | Current boundary below; migration steps 2 and 4; accepted direction 5 | Current create/poll/cancel ownership limitations and app-owned enforcement are documented. The future built-in authorization requirement is an accepted precondition for any new control plane; it is not implemented and adds no callback or registry now. |
+
+The recorded code-quality reviews on #1002 report **no open code findings**;
+they identified policy acceptance, now given, rather than a missing runtime fix. The merge
+self-review did not verify the cited SDK signatures. Those names remain wiring
+guidance rather than an executable security sample. Regression coverage in
+`tests/test_durable_trust_boundary.py` exercises the registered lifecycle handlers
+with a denying native authorizer; `tests/test_per_graph_auth_guard.py` separately
+tests the stricter per-graph host-auth guard. The lifecycle tests unwrap the SDK's
+client-binding conversion and supply an already-injected client. These tests
+describe today's boundary, not a promise to retain
+the callback bypass if a future authorization design is approved. In-process
+client doubles do not certify host key enforcement, tenant isolation or Azure.
 
 **Current supported surface, not a broader guarantee:**
 
@@ -474,7 +502,7 @@ control plane, not a tenant-isolated API. A multi-principal application needs
 an independently enforced ownership boundary on every operation, with direct
 backend access prevented; setting the native authorizer is insufficient.
 
-**Proposals for the maintainer to accept or change:**
+**Accepted directions:**
 
 1. **Existing-caller maintenance.** Keep existing experimental callers working
    while prioritizing correctness, security and compatibility hardening over
@@ -493,7 +521,7 @@ backend access prevented; setting the native authorizer is insufficient.
    with [Cookbook issue #350](https://github.com/yeongseon/azure-functions-cookbook-python/issues/350).
    That issue tracks the integrated recipe, not a prerequisite for native HTTP
    or proof that a replacement is already available. See the
-   [migration responsibilities](production-guide.md#app-owned-dfapp-migration-decision-draft).
+   [migration responsibilities](production-guide.md#app-owned-dfapp-migration).
 3. **Deprecation consideration, not a decision.** Consider deprecation only after
    checking actual caller usage and migration blockers, demonstrating that the
    app-owned recipe covers their needs, and finding that the built-in surface's
@@ -521,7 +549,7 @@ backend access prevented; setting the native authorizer is insufficient.
    creation, protected principal-to-run binding and ownership checks before poll
    or cancel, including sensitive output access and alternate management paths.
    A native callback or function-key gate alone is not that contract. Its design
-   and migration require separate approval; this proposal adds no callback or
+   and migration require separate approval; this decision adds no callback or
    registry now.
 
 These decisions belong to [#984](https://github.com/yeongseon/azure-functions-langgraph-python/issues/984)

@@ -456,7 +456,7 @@ def test_marker_fallback_when_weakref_fails(monkeypatch: Any) -> None:
     """If WeakSet.add fails, falls back to marker attribute."""
 
     class SlottedSaver:
-        __slots__ = ("kwargs", "client")
+        __slots__ = ("client", "kwargs")
 
         def __init__(self, **kwargs: Any) -> None:
             self.kwargs = kwargs

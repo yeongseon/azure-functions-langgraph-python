@@ -283,7 +283,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
     findings: list[Finding] = []
     env = plan.env
 
-    # R1 mixed-auth (#854): Platform/Durable routes ignore per-graph auth.
+    # Mixed auth (#854): Platform/Durable routes ignore per-graph auth.
     for graph in plan.graphs:
         if graph.surface != "http":
             continue
@@ -297,7 +297,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
         if message:
             findings.append(Finding("mixed-auth", "error", message, ValueError))
 
-    # R2 declared distributed lock with the process-local default lock.
+    # Declared distributed lock with the process-local default lock.
     if env.lock_backend and env.lock_backend != "inprocess" and plan.lock_kind == "in_process":
         findings.append(
             Finding(
@@ -307,10 +307,9 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
             )
         )
 
-    # R3 declared distributed deployment with the per-instance Platform store.
-    if plan.platform_compat and plan.thread_store_kind == "in_memory":
-        if env.distributed_declared:
-            findings.append(Finding("thread-store-declared", "error", _STORE_DECLARED_MESSAGE))
+    # Declared distributed deployment with the per-instance Platform store.
+    if plan.platform_compat and plan.thread_store_kind == "in_memory" and env.distributed_declared:
+        findings.append(Finding("thread-store-declared", "error", _STORE_DECLARED_MESSAGE))
 
     # R4 declared distributed deployment with a process-local checkpointer.
     local = _process_local_names(plan)
@@ -332,13 +331,13 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
     if not env.azure_hosted:
         return findings
 
-    # W1 hosted Platform run on the per-instance store (unchanged text).
+    # Hosted Platform run on the per-instance store (unchanged warning text).
     if plan.platform_compat and plan.thread_store_kind == "in_memory":
         findings.append(Finding("thread-store-hosted", "warning", _STORE_HOSTED_MESSAGE))
     if env.single_instance_declared:
         return findings
 
-    # W2 hosted + process-local checkpointer (instance count cannot be proven).
+    # Hosted process-local checkpointer (instance count cannot be proven).
     if local:
         findings.append(
             Finding(
@@ -352,7 +351,7 @@ def evaluate_rules(plan: TopologyPlan) -> list[Finding]:
             )
         )
 
-    # W3 hosted + stateful graphs serialized only by the process-local lock.
+    # Hosted stateful graphs serialized only by the process-local lock.
     if plan.lock_kind == "in_process":
         stateful = [g for g in plan.graphs if g.stateful and not g.process_local_checkpointer]
         if stateful:
