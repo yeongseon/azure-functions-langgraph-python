@@ -3,10 +3,14 @@
 ## Status and scope
 
 The existing `create_cosmos_checkpointer` behavior and both deprecations remain
-unchanged. **Proposal for maintainer review:** retain both APIs without choosing
-retirement versions until their respective prerequisites below are met. This
-record is not approval to remove either API, raise the dependency floor, or
-replace the storage provider. No real Azure operation or real key was used.
+unchanged. **Decision, accepted by the maintainer on 2026-11-28:** retain both APIs
+without choosing retirement versions until their respective prerequisites below
+are met. The caller-managed migration below is the supported alternative: callers
+who want to avoid the helper's temporary environment writes configure the upstream
+settings once at process startup and own the saver themselves. This decision does
+not remove either API, raise the dependency floor, or replace the storage
+provider, and no request is made to the upstream package. No real Azure operation
+or real key was used, so the alternative is not certified against a live account.
 
 The audit of `origin/main` at `153bba6` found startup-environment guidance and
 synthetic tests for environment restoration, key precedence, alias rejection,
@@ -14,7 +18,7 @@ idempotent close and unrelated-thread visibility already present. Missing were
 the complete upstream version inventory, the unusable factory distinction,
 caller-owned cleanup, and separate retirement conditions. The issue's
 [2026-11-25 investigation](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1034)
-is prior evidence, not a maintainer support decision.
+was the starting evidence for this decision.
 
 ## Upstream versions evidence (2026-11-28)
 
@@ -127,14 +131,14 @@ as described in [emulator guidance](https://learn.microsoft.com/en-us/azure/cosm
 
 | Surface | Actual behavior | Replacement | Retirement status and prerequisite |
 | --- | --- | --- | --- |
-| `credential=` string alias | `DeprecationWarning`, `stacklevel=2`; successful use also emits the helper warning | Use `key=`; precedence remains key/alias, then `COSMOS_KEY`; providing both is an error | **Proposal: no retirement version now.** Maintainer must approve an alias-specific announcement/removal release and compatibility classification |
-| `create_cosmos_checkpointer` as a whole | `DeprecationWarning`, `stacklevel=2` after key resolution; `key=` and env fallback still warn | Optional startup-managed direct saver above, only for suitable callers | **Proposal: no retirement version now.** First establish a supported replacement for affected callers, cleanup, key/identity paths and migration evidence; then maintainer approves separate releases |
+| `credential=` string alias | `DeprecationWarning`, `stacklevel=2`; successful use also emits the helper warning | Use `key=`; precedence remains key/alias, then `COSMOS_KEY`; providing both is an error | **Decided: no retirement version now.** A separate maintainer decision is needed for an alias-specific announcement/removal release and compatibility classification |
+| `create_cosmos_checkpointer` as a whole | `DeprecationWarning`, `stacklevel=2` after key resolution; `key=` and env fallback still warn | Optional startup-managed direct saver above, only for suitable callers | **Decided: no retirement version now.** First establish a supported replacement for affected callers, cleanup, key/identity paths and migration evidence; then maintainer approves separate releases |
 | `close_cosmos_checkpointer` | No deprecation warning; helper-owned savers only; repeated close is a no-op | Retain for current helper users; direct users own client close | No retirement announced; assess lifecycle compatibility with any future helper removal |
 
 Neither elapsed minor versions nor a docstring proves a warning period or a
-working replacement. A future injection proposal must verify independent
+working replacement. A future injection design must verify independent
 instances, no environment writes, key and identity support, failure cleanup
-and ownership at the proposed floor. The rich OpenAPI metadata bridge remains
+and ownership at the floor it proposes. The rich OpenAPI metadata bridge remains
 outside this record: [#1035](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1035)
 has a separate unresolved support decision and is not evidence of Cosmos
 deprecation timing.
