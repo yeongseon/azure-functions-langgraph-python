@@ -191,8 +191,8 @@ This package does not own:
 
 The optional `openapi` extra permits `azure-functions-openapi>=0.30,<1`.
 The distribution name is `azure-functions-openapi`; the import name is
-`azure_functions_openapi`. The bridge remains deprecated and retained for
-documentation metadata; this policy covers `register_with_openapi(app)`, not
+`azure_functions_openapi`. The bridge is supported for documentation metadata
+(`summary`, `description` and `tags`), which the shared endpoint metadata does not carry; this policy covers `register_with_openapi(app)`, not
 every companion feature or automatic endpoint-metadata scanning.
 
 #### Published-range evidence (2026-11-25)
@@ -311,7 +311,7 @@ The regression checks the consumer's warning logger, missing request body and
 generic `{"type": "object"}` response fallback; that generic response does not
 certify the graph's output envelope.
 Bridge-only generation does not inspect endpoint versions. Combining the full
-deprecated bridge with app scanning currently raises `OpenAPISpecConfigError`
+bridge, including its shape forwarding, with app scanning currently raises `OpenAPISpecConfigError`
 for conflicting request metadata; use native scanning for shapes and separate
 documentation-only registration for custom prose. Pass the same explicit
 `OpenAPIRegistry()` to registration and generation: 0.31.0 app scanning

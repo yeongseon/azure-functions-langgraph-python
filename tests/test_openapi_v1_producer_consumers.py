@@ -1,4 +1,4 @@
-"""Certify native v1 discovery separately from the deprecated shape bridge."""
+"""Certify native v1 discovery separately from the bridge's superseded shape forwarding."""
 
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ def test_recorded_fixture_matches_native_v1_producer(producer_app: LangGraphApp)
 
 @pytest.mark.usefixtures("companion_registry")
 def test_installed_consumer_generates_recorded_v1_routes(producer_app: LangGraphApp) -> None:
-    # Given: documentation-only registration avoids the deprecated bridge's shapes.
+    # Given: documentation-only registration avoids the bridge's superseded shape forwarding.
     from azure_functions_openapi import (
         OpenAPIRegistry,
         generate_openapi_spec,
