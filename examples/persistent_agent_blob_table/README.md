@@ -31,7 +31,9 @@ func start
 
 `local.settings.json.example` ships with `UseDevelopmentStorage=true`, which Azurite recognizes. The Functions host auto-loads it; the example also creates the Blob container on startup if it does not exist. Pre-create the thread Table before the first write; the store does not create it.
 
-Blob and Table clients use 3-second connection/read timeouts and no SDK retries.
+Only the one-time Blob startup existence/create probes use 3-second
+connection/read timeouts and no SDK retries. Long-lived Blob and Table clients
+retain SDK defaults for checkpoint, lease and thread operations.
 Missing settings name `local.settings.json` or Function App settings; a failed
 Blob startup probe names the dependency without printing credentials. See
 [first-run troubleshooting](../../docs/troubleshooting.md#what-you-will-see-and-what-to-do).
