@@ -41,9 +41,9 @@ func start
 
 If startup fails, see [Storage and persistence settings](../../docs/troubleshooting.md#storage-and-persistence-settings).
 
-The example bounds connection attempts with `connect_timeout=3` and database
-statements (including startup setup) with `statement_timeout=3000` milliseconds.
-Existing connection options are retained; these two timeout settings are overridden.
+The example bounds the initial connection attempt with `connect_timeout=3`.
+Existing connection options and later statement timeouts are retained unchanged;
+the helper does not expose a separate one-time setup timeout.
 
 ## Connection string format
 

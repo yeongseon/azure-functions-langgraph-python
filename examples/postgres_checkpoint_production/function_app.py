@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 from psycopg import OperationalError
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.conninfo import make_conninfo
 
 from graph import build_graph
 
@@ -22,13 +22,8 @@ if _CONN_STRING is None or not _CONN_STRING.strip():
 _RUN_SETUP = os.environ.get("LANGGRAPH_POSTGRES_SETUP", "true").lower() == "true"
 
 try:
-    _OPTIONS = conninfo_to_dict(_CONN_STRING.strip()).get("options", "")
     checkpointer = create_postgres_checkpointer(
-        make_conninfo(
-            _CONN_STRING.strip(),
-            connect_timeout=3,
-            options=f"{_OPTIONS} -c statement_timeout=3000".strip(),
-        ),
+        make_conninfo(_CONN_STRING.strip(), connect_timeout=3),
         setup=_RUN_SETUP,
     )
 except OperationalError:

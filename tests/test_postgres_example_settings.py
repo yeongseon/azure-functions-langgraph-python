@@ -100,7 +100,6 @@ def test_valid_setting_reaches_factory_with_bounded_startup_before_app_is_built(
     assert conninfo_to_dict(connection) == {
         **conninfo_to_dict(FAKE_DSN),
         "connect_timeout": "3",
-        "options": "-c statement_timeout=3000",
     }
     assert setup == expected_setup
     assert recorder.events == ["factory", "app"]
