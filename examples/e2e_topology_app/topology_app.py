@@ -33,9 +33,18 @@ def echo(state: State) -> State:
 
 def create_app(environ: Mapping[str, str]) -> LangGraphApp:
     """Swap one final component, after construction, to exercise build-time validation."""
-    connection = environ["AzureWebJobsStorage"]
-    locks = ContainerClient.from_connection_string(connection, "langgraph-locks")
-    checkpoints = ContainerClient.from_connection_string(connection, "langgraph-checkpoints")
+    connection = environ.get("AzureWebJobsStorage", "")
+    if not connection.strip():
+        raise RuntimeError(
+            "AzureWebJobsStorage is not set or is empty. "
+            "Set it in local.settings.json (local) or Function App settings (Azure)."
+        )
+    locks = ContainerClient.from_connection_string(
+        connection, "langgraph-locks", connection_timeout=3, read_timeout=3, retry_total=0
+    )
+    checkpoints = ContainerClient.from_connection_string(
+        connection, "langgraph-checkpoints", connection_timeout=3, read_timeout=3, retry_total=0
+    )
     shared = AzureBlobCheckpointSaver(container_client=checkpoints)
     app = LangGraphApp(
         platform_compat=True,
@@ -45,7 +54,9 @@ def create_app(environ: Mapping[str, str]) -> LangGraphApp:
     mode = environ.get("TOPOLOGY_MODE", "safe")
     if mode not in {"store", "warnings"}:
         app.thread_store = AzureTableThreadStore.from_table_client(
-            table_client=TableClient.from_connection_string(connection, "topologythreads")
+            table_client=TableClient.from_connection_string(
+                connection, "topologythreads", connection_timeout=3, read_timeout=3, retry_total=0
+            )
         )
     if mode in {"lock", "warnings"}:
         app.thread_lock = InProcessThreadLock()
