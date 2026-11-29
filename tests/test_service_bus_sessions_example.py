@@ -46,6 +46,7 @@ def test_unsupported_exclusive_topologies_are_rejected(demo: dict[str, Any]) -> 
 
 
 def test_function_app_registers_session_enabled_trigger(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ServiceBusConnection", "offline-binding-setting")
     monkeypatch.setenv("SERVICE_BUS_QUEUE_NAME", "sessions-q")
     module = load_example_file(EXAMPLE_DIR / "function_app.py", "_examples_sb_sessions_app")
     reg = module.langgraph_app._sb_registrations["service_bus_sessions"]
