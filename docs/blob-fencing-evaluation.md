@@ -91,10 +91,10 @@ does not establish concurrent-writer repair, even after they stop.
 PR #1037 reports zero added normal-path requests; detected post-commit conflict
 adds one GET and one attempted conditional PUT. Those are its recorded
 counting-fake/SDK-emulator results, not latency or Azure cost measurements from
-this evaluation. Its strict concurrent-success expected failure remains visible.
+this evaluation. External contributor **maria2469** resolved
 [#990](https://github.com/yeongseon/azure-functions-langgraph-python/issues/990)
-is separate hint-publication work claimed by external contributor **maria2469**;
-this proposal neither implements that work nor changes its acceptance status.
+by reconciling the concurrent-success strict expected-failure test with the supported
+single-writer exclusion contract, covering sync/async publication and failed hint updates.
 
 ## Azure conditional-request semantics
 
