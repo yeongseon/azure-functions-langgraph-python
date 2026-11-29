@@ -41,6 +41,10 @@ func start
 
 If startup fails, see [Storage and persistence settings](../../docs/troubleshooting.md#storage-and-persistence-settings).
 
+The example bounds the initial connection attempt with `connect_timeout=3`.
+Existing connection options and later statement timeouts are retained unchanged;
+the helper does not expose a separate one-time setup timeout.
+
 ## Connection string format
 
 The helper expects a [psycopg](https://www.psycopg.org/) connection string:

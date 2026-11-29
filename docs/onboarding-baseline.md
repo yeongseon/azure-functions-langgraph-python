@@ -68,9 +68,43 @@ invoke timings are request durations, not elapsed time since host start. The
 automation, not a literal newcomer walkthrough. These are unpaired samples,
 not comparable before/after numbers. `make host-smoke` now prints tutorial
 first-health and first-invoke seconds since host launch (excluding install),
-with the existing polling/route-discovery overhead; a controlled timing
-protocol for the five-minute walkthrough and the before/after metrics remains a
-maintainer decision.
+with the existing polling/route-discovery overhead.
+
+### Decided candidate timing protocol
+
+Run `make host-smoke` five times on a warm package cache, each from a clean
+Python venv installed with the candidate wheel and its `dev` extra. Report the
+median and minimum–maximum range of tutorial **first health** and **first invoke**
+seconds since host launch; installation, route polling and machine metadata
+must be described separately. This is not a newcomer stopwatch walkthrough and
+is not comparable with the frozen historical numbers below or paired before/after
+evidence. No Azure deployment is included.
+
+Prerequisites outside the timed window: Python 3.11+, a candidate wheel built
+with `make build`, its development dependencies, `make`, Core Tools v4, Azurite,
+and network access for dependency/extension-bundle downloads. The tutorial host
+uses empty host storage; only the native/streaming smoke hosts use the local emulator.
+
+Measured **2026-11-29 UTC** on a shared Linux x86_64 workstation, six Intel
+Core i5-9400F CPUs; Python 3.11.15, pip 24.0, Core Tools 4.8.0, Azurite 3.35.0,
+candidate adapter 0.14.2 built from `2ce0cec` (no library changes),
+`azure-functions` 1.26.0, `langgraph` 1.2.24, `langchain-core` 1.8.5.
+Five separately created venvs installed the same wheel using the populated pip
+cache; all five complete smoke runs passed, including three streaming tests each.
+An earlier terminal-interrupted attempt is excluded; dependency installation was
+not timed, and the fifth environment's interrupted install was resumed before
+its host run. Shared-machine load and warm Core Tools caches are not controlled.
+
+| Candidate host timing | Sequential successful runs (seconds) | Median | Range |
+| --- | --- | --- | --- |
+| First health | 4.694 / 4.687 / 4.711 / 5.353 / 4.689 | 4.694 s | 4.687–5.353 s |
+| First invoke | 4.731 / 4.723 / 4.746 / 5.394 / 4.724 | 4.731 s | 4.723–5.394 s |
+
+The measured command was `PATH=<clean-venv>/bin:$PATH make host-smoke
+HOST_PYTHON=<clean-venv>/bin/python`; the runner imports the installed wheel,
+not an editable package. It retains existing polling, assertions and cleanup.
+
+### Frozen historical timings
 
 | Step | Cold package cache | Warm package cache |
 | --- | --- | --- |

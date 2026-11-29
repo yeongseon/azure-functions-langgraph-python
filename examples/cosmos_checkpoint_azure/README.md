@@ -94,3 +94,8 @@ The second response shows `[turn 2]`.
   environment variables are visible process-wide.
 - The Cosmos DB container must be created with partition key path `/partition_key`.
 - `COSMOS_KEY` is not the same as upstream's `COSMOSDB_KEY`; the helper handles the mapping.
+- Missing/blank endpoint or key names the setting and where to configure it.
+  The supported upstream `CosmosDBSaver` constructor has no client/timeout
+  injection parameter: its startup network calls retain SDK defaults. This
+  example cannot bound them without an upstream change; it does not patch the
+  SDK or add a library connectivity check. See [first-run troubleshooting](../../docs/troubleshooting.md#what-you-will-see-and-what-to-do).
