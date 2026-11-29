@@ -70,19 +70,10 @@ try:
 
     from azure_functions_langgraph.locks import AzureBlobLeaseThreadLock
 
-    _connection_string = os.environ.get("AzureWebJobsStorage", "")
-    if not _connection_string.strip():
-        raise RuntimeError(
-            "AzureWebJobsStorage is not set or is empty. "
-            "Set it in local.settings.json (local) or Function App settings (Azure)."
-        )
+    _connection_string = os.environ["AzureWebJobsStorage"]
     _lock_container_name = os.environ.get("E2E_LOCK_CONTAINER", "langgraph-locks")
     _lock_container = ContainerClient.from_connection_string(
-        _connection_string,
-        _lock_container_name,
-        connection_timeout=3,
-        read_timeout=3,
-        retry_total=0,
+        _connection_string, _lock_container_name
     )
     try:
         _lock_container.create_container()  # idempotent — Bicep pre-creates it

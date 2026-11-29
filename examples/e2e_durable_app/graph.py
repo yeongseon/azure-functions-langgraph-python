@@ -55,15 +55,7 @@ class DurableE2EState(TypedDict, total=False):
 
 
 def _container(name: str) -> ContainerClient:
-    connection = os.environ.get("AzureWebJobsStorage", "")
-    if not connection.strip():
-        raise RuntimeError(
-            "AzureWebJobsStorage is not set or is empty. "
-            "Set it in local.settings.json (local) or Function App settings (Azure)."
-        )
-    client = ContainerClient.from_connection_string(
-        connection, name, connection_timeout=3, read_timeout=3, retry_total=0
-    )
+    client = ContainerClient.from_connection_string(os.environ["AzureWebJobsStorage"], name)
     try:
         client.create_container()
     except ResourceExistsError:  # pragma: no cover - depends on live Azure state

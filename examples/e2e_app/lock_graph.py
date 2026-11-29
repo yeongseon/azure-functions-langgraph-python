@@ -79,18 +79,9 @@ def hold(state: LockState) -> dict[str, Any]:
 
 def _build_checkpointer() -> AzureBlobCheckpointSaver:
     """Build the single-writer Blob checkpointer from ``AzureWebJobsStorage``."""
-    connection_string = os.environ.get("AzureWebJobsStorage", "")
-    if not connection_string.strip():
-        raise RuntimeError(
-            "AzureWebJobsStorage is not set or is empty. "
-            "Set it in local.settings.json (local) or Function App settings (Azure)."
-        )
+    connection_string = os.environ["AzureWebJobsStorage"]
     container_client = ContainerClient.from_connection_string(
-        connection_string,
-        CHECKPOINT_CONTAINER,
-        connection_timeout=3,
-        read_timeout=3,
-        retry_total=0,
+        connection_string, CHECKPOINT_CONTAINER
     )
     # Idempotent — the container is pre-created by Bicep, but tolerate reruns
     # and local (Azurite) reproduction where it may not yet exist.
