@@ -29,12 +29,26 @@ from azure_functions_langgraph.authorization import (
 from azure_functions_langgraph.checkpointers.azure_blob import AzureBlobCheckpointSaver
 from azure_functions_langgraph.locks import AzureBlobLeaseThreadLock
 
+
+def required_setting(name: str) -> str:
+    value = os.environ.get(name, "")
+    if not value.strip():
+        raise RuntimeError(
+            f"{name} is not set or is empty. "
+            "Set it in local.settings.json (local) or Function App settings (Azure)."
+        )
+    return value
+
+
 container = ContainerClient(
-    account_url=os.environ["AZURE_STORAGE_BLOB_ACCOUNT_URL"],
-    container_name=os.environ["LANGGRAPH_BLOB_CONTAINER"],
+    account_url=required_setting("AZURE_STORAGE_BLOB_ACCOUNT_URL"),
+    container_name=required_setting("LANGGRAPH_BLOB_CONTAINER"),
     credential=DefaultAzureCredential(),
+    connection_timeout=3,
+    read_timeout=3,
+    retry_total=0,
 )
-policy = BlobOwnerPolicy(container, UUID(os.environ["REFERENCE_TENANT"]))
+policy = BlobOwnerPolicy(container, UUID(required_setting("REFERENCE_TENANT")))
 compiled = builder.compile(checkpointer=AzureBlobCheckpointSaver(container_client=container))
 thread_lock = AzureBlobLeaseThreadLock(container_client=container)
 logging.getLogger("azure_functions_langgraph.observability.run").setLevel(logging.INFO)

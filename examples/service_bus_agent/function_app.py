@@ -17,6 +17,16 @@ from graph import compiled_graph
 
 from azure_functions_langgraph import LangGraphApp
 
+if (
+    not os.environ.get("ServiceBusConnection", "").strip()
+    and not os.environ.get("ServiceBusConnection__fullyQualifiedNamespace", "").strip()
+):
+    raise RuntimeError(
+        "ServiceBusConnection is not set or is empty. Set it (or "
+        "ServiceBusConnection__fullyQualifiedNamespace for identity-based access) "
+        "in local.settings.json (local) or Function App settings (Azure)."
+    )
+
 langgraph_app = LangGraphApp()
 
 langgraph_app.register_service_bus(
