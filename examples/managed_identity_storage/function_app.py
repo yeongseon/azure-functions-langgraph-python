@@ -47,17 +47,11 @@ def _build_storage_clients() -> tuple[ContainerClient, TableClient]:
             account_url=_BLOB_ACCOUNT_URL,
             container_name=_BLOB_CONTAINER,
             credential=credential,
-            connection_timeout=3,
-            read_timeout=3,
-            retry_total=0,
         )
         table = TableClient(
             endpoint=_TABLE_ENDPOINT,
             table_name=_THREADS_TABLE,
             credential=credential,
-            connection_timeout=3,
-            read_timeout=3,
-            retry_total=0,
         )
         return container, table
 
@@ -68,12 +62,8 @@ def _build_storage_clients() -> tuple[ContainerClient, TableClient]:
             "Set them in local.settings.json (local) or Function App settings (Azure)."
         )
 
-    container = ContainerClient.from_connection_string(
-        _CONN_STRING, _BLOB_CONTAINER, connection_timeout=3, read_timeout=3, retry_total=0
-    )
-    table = TableClient.from_connection_string(
-        _CONN_STRING, _THREADS_TABLE, connection_timeout=3, read_timeout=3, retry_total=0
-    )
+    container = ContainerClient.from_connection_string(_CONN_STRING, _BLOB_CONTAINER)
+    table = TableClient.from_connection_string(_CONN_STRING, _THREADS_TABLE)
     return container, table
 
 
@@ -86,8 +76,8 @@ _AUTO_CREATE_STORAGE = (
 
 if _AUTO_CREATE_STORAGE:
     try:
-        if not container_client.exists():
-            container_client.create_container()
+        if not container_client.exists(connection_timeout=3, read_timeout=3, retry_total=0):
+            container_client.create_container(connection_timeout=3, read_timeout=3, retry_total=0)
     except AzureError:
         raise RuntimeError(
             "Azure Blob Storage failed to verify or create the checkpoint container at cold start. "
@@ -96,7 +86,7 @@ if _AUTO_CREATE_STORAGE:
         ) from None
 
     try:
-        table_client.create_table()
+        table_client.create_table(connection_timeout=3, read_timeout=3, retry_total=0)
     except ResourceExistsError:
         pass
     except AzureError:

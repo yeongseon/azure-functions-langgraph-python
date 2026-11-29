@@ -85,9 +85,6 @@ def _build_container_client() -> ContainerClient:
             account_url=_BLOB_ACCOUNT_URL,
             container_name=_BLOB_CONTAINER,
             credential=DefaultAzureCredential(),
-            connection_timeout=3,
-            read_timeout=3,
-            retry_total=0,
         )
 
     if not _CONN_STRING:
@@ -97,9 +94,7 @@ def _build_container_client() -> ContainerClient:
             "Set it in local.settings.json (local) or Function App settings (Azure)."
         )
 
-    return ContainerClient.from_connection_string(
-        _CONN_STRING, _BLOB_CONTAINER, connection_timeout=3, read_timeout=3, retry_total=0
-    )
+    return ContainerClient.from_connection_string(_CONN_STRING, _BLOB_CONTAINER)
 
 
 container_client = _build_container_client()
@@ -113,8 +108,8 @@ _AUTO_CREATE_STORAGE = (
 
 if _AUTO_CREATE_STORAGE:
     try:
-        if not container_client.exists():
-            container_client.create_container()
+        if not container_client.exists(connection_timeout=3, read_timeout=3, retry_total=0):
+            container_client.create_container(connection_timeout=3, read_timeout=3, retry_total=0)
     except AzureError:
         raise RuntimeError(
             "Azure Blob Storage failed to verify or create the checkpoint container at cold start. "
@@ -160,14 +155,9 @@ if _ENABLE_PLATFORM:
             endpoint=_TABLE_ENDPOINT,
             table_name=_THREADS_TABLE,
             credential=DefaultAzureCredential(),
-            connection_timeout=3,
-            read_timeout=3,
-            retry_total=0,
         )
     elif _CONN_STRING:
-        table_client = TableClient.from_connection_string(
-            _CONN_STRING, _THREADS_TABLE, connection_timeout=3, read_timeout=3, retry_total=0
-        )
+        table_client = TableClient.from_connection_string(_CONN_STRING, _THREADS_TABLE)
     else:
         raise RuntimeError(
             "LANGGRAPH_ENABLE_PLATFORM=true requires AZURE_TABLE_ENDPOINT "
@@ -179,7 +169,7 @@ if _ENABLE_PLATFORM:
         from azure.core.exceptions import ResourceExistsError
 
         try:
-            table_client.create_table()
+            table_client.create_table(connection_timeout=3, read_timeout=3, retry_total=0)
         except ResourceExistsError:
             pass
         except AzureError:  # transient cold-start tolerance

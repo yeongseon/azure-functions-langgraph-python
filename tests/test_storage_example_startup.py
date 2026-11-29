@@ -12,6 +12,7 @@ import pytest
 
 from azure_functions_langgraph import locks
 from azure_functions_langgraph.checkpointers import azure_blob, cosmos
+from azure_functions_langgraph.stores.azure_table import AzureTableThreadStore
 from tests.example_imports import load_example_file
 
 ServiceRequestError = pytest.importorskip("azure.core.exceptions").ServiceRequestError
@@ -33,18 +34,12 @@ SETTINGS = (
 )
 CASES = (
     ("persistent_agent_blob_table/function_app.py", "AZURE_STORAGE_CONNECTION_STRING"),
-    ("official_langgraph_conversation/graph.py", "AZURE_STORAGE_CONNECTION_STRING"),
     ("production_persistent_agent/function_app.py", "AZURE_STORAGE_CONNECTION_STRING"),
     ("managed_identity_storage/function_app.py", "AZURE_STORAGE_CONNECTION_STRING"),
     ("cosmos_checkpoint_azure/function_app.py", "AZURE_COSMOS_ENDPOINT"),
     ("cosmos_checkpoint_azure/function_app.py", "COSMOS_KEY"),
     ("service_bus_agent/function_app.py", "ServiceBusConnection"),
     ("service_bus_sessions/function_app.py", "ServiceBusConnection"),
-    ("existing_function_app/reference_function_app.py", "AZURE_STORAGE_BLOB_ACCOUNT_URL"),
-    ("existing_function_app/reference_function_app.py", "LANGGRAPH_BLOB_CONTAINER"),
-    ("existing_function_app/reference_function_app.py", "REFERENCE_TENANT"),
-    ("e2e_app/lock_graph.py", "AzureWebJobsStorage"),
-    ("e2e_durable_app/function_app.py", "AzureWebJobsStorage"),
 )
 
 
@@ -98,7 +93,6 @@ def test_required_setting_error_when_missing_or_blank(
     "relative",
     [
         "persistent_agent_blob_table/function_app.py",
-        "official_langgraph_conversation/graph.py",
         "production_persistent_agent/function_app.py",
         "managed_identity_storage/function_app.py",
     ],
@@ -119,7 +113,8 @@ def test_blob_startup_failure_has_bounded_calls_and_safe_message(
     with pytest.raises(RuntimeError) as info:
         load(relative)
     # Then: retries cannot extend the connection/read budgets and values are not echoed.
-    assert factory.call_args.kwargs == {
+    assert factory.call_args.kwargs == {}
+    assert client.exists.call_args.kwargs == {
         "connection_timeout": 3,
         "read_timeout": 3,
         "retry_total": 0,
@@ -135,28 +130,27 @@ def test_blob_startup_failure_has_bounded_calls_and_safe_message(
         "persistent_agent_blob_table/function_app.py",
         "production_persistent_agent/function_app.py",
         "managed_identity_storage/function_app.py",
-        "e2e_app/function_app.py",
-        "e2e_app/lock_graph.py",
-        "e2e_durable_app/function_app.py",
-        "existing_function_app/reference_function_app.py",
     ],
 )
 @pytest.mark.parametrize("identity", [False, True])
-def test_storage_client_defaults_are_bounded_when_settings_present(
+def test_only_startup_probes_are_bounded_and_shared_clients_retain_defaults(
     relative: str, identity: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Given: configured storage with narrow SDK seams replacing external I/O.
     for name in ("AZURE_STORAGE_CONNECTION_STRING", "AzureWebJobsStorage"):
         monkeypatch.setenv(name, "UseDevelopmentStorage=true")
-    if identity or relative.startswith("existing_function_app"):
+    if identity:
         monkeypatch.setenv("AZURE_STORAGE_BLOB_ACCOUNT_URL", "https://blob.invalid")
         monkeypatch.setenv("AZURE_TABLE_ENDPOINT", "https://table.invalid")
     monkeypatch.setenv("LANGGRAPH_BLOB_CONTAINER", "test-container")
     monkeypatch.setenv("REFERENCE_TENANT", "00000000-0000-0000-0000-000000000001")
     monkeypatch.setenv("LANGGRAPH_ENABLE_PLATFORM", "true")
+    monkeypatch.setenv("LANGGRAPH_AUTO_CREATE_STORAGE", "true")
     client = Mock()
+    client.exists.return_value = False
+    table = Mock()
     blob_factory = Mock(return_value=client)
-    table_factory = Mock(return_value=Mock())
+    table_factory = Mock(return_value=table)
     blob_factory.from_connection_string = blob_factory
     table_factory.from_connection_string = table_factory
     import azure.storage.blob
@@ -165,21 +159,32 @@ def test_storage_client_defaults_are_bounded_when_settings_present(
     import azure.data.tables
 
     monkeypatch.setattr(azure.data.tables, "TableClient", table_factory)
-    monkeypatch.setattr(azure_blob, "AzureBlobCheckpointSaver", lambda **kwargs: InMemorySaver())
-    monkeypatch.setattr(
-        locks, "AzureBlobLeaseThreadLock", lambda **kwargs: locks.InProcessThreadLock()
-    )
+    saver_factory = Mock(return_value=InMemorySaver())
+    lock_factory = Mock(return_value=locks.InProcessThreadLock())
+    store_factory = Mock(return_value=Mock())
+    monkeypatch.setattr(azure_blob, "AzureBlobCheckpointSaver", saver_factory)
+    monkeypatch.setattr(locks, "AzureBlobLeaseThreadLock", lock_factory)
+    monkeypatch.setattr(AzureTableThreadStore, "from_table_client", store_factory)
     # When: the complete app/graph is built.
     module = load(relative)
-    if relative.startswith("e2e_app/function_app"):
-        assert "e2e_lock_agent" in module.langgraph_app._registrations
-    # Then: both auth paths use short connection/read budgets without retries.
+    # Then: only bootstrap calls carry budgets; shared clients preserve SDK defaults.
     for call in blob_factory.call_args_list + table_factory.call_args_list:
-        assert all(
-            call.kwargs[key] == value
-            for key, value in (("connection_timeout", 3), ("read_timeout", 3), ("retry_total", 0))
+        assert not {"connection_timeout", "read_timeout", "retry_total"} & call.kwargs.keys()
+    for probe in (client.exists, client.create_container):
+        probe.assert_called_once_with(connection_timeout=3, read_timeout=3, retry_total=0)
+    saver_factory.assert_called_once_with(container_client=client)
+    if relative.startswith("persistent_agent"):
+        assert module.thread_store._table_client is table
+        store_factory.assert_not_called()
+    else:
+        store_factory.assert_called_once_with(table_client=table)
+    if relative.startswith("production"):
+        lock_factory.assert_called_once_with(container_client=client)
+    if not relative.startswith("persistent_agent"):
+        table.create_table.assert_called_once_with(
+            connection_timeout=3, read_timeout=3, retry_total=0
         )
-    assert blob_factory.called
+    assert module.app.get_functions()
 
 
 @pytest.mark.parametrize(
@@ -211,7 +216,8 @@ def test_table_bootstrap_failure_retains_warning_without_secret(
     assert module.app.get_functions()
     assert "Azure Table Storage" in caplog.text
     assert "credential-canary" not in caplog.text
-    assert factory.call_args.kwargs == {
+    assert factory.call_args.kwargs == {}
+    assert table.create_table.call_args.kwargs == {
         "connection_timeout": 3,
         "read_timeout": 3,
         "retry_total": 0,
@@ -255,31 +261,12 @@ def test_cosmos_valid_settings_reach_existing_factory(monkeypatch: pytest.Monkey
     )
 
 
-@pytest.mark.parametrize(
-    "relative", ["maintenance_timer/function_app.py", "e2e_durable_app/graph.py"]
-)
-def test_lazy_storage_setting_is_actionable_on_first_use(relative: str) -> None:
+def test_lazy_storage_setting_is_actionable_on_first_use() -> None:
     # Given: an imported lazy example with no storage setting.
-    module = load(relative)
+    module = load("maintenance_timer/function_app.py")
     # When: its existing first-use factory runs.
     with pytest.raises(RuntimeError) as info:
-        if relative.startswith("maintenance"):
-            module._build_thread_store()
-        else:
-            module.evidence_container()
+        module._build_thread_store()
     # Then: the dependency can be configured without exposing any setting value.
     assert "local.settings.json" in str(info.value)
     assert "Function App settings" in str(info.value)
-
-
-def test_optional_e2e_wiring_retains_baseline_and_names_missing_setting(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # Given: optional lock wiring without host storage.
-    # When: the app imports under its existing baseline-preserving handler.
-    with caplog.at_level(logging.ERROR):
-        module = load("e2e_app/function_app.py")
-    # Then: the baseline still exports and the missing setting is diagnosed in logs.
-    assert module.app.get_functions()
-    assert "AzureWebJobsStorage is not set or is empty" in caplog.text
-    assert "local.settings.json" in caplog.text

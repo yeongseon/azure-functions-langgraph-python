@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 
 from azure.core.exceptions import AzureError
-from azure.data.tables import TableClient
 from azure.storage.blob import ContainerClient
 from graph import build_graph
 
@@ -22,12 +21,10 @@ if not _CONN.strip():
 _BLOB_CONTAINER = os.environ.get("LANGGRAPH_BLOB_CONTAINER", "langgraph-checkpoints")
 _THREADS_TABLE = os.environ.get("LANGGRAPH_THREADS_TABLE", "langgraphthreads")
 
-container = ContainerClient.from_connection_string(
-    _CONN, _BLOB_CONTAINER, connection_timeout=3, read_timeout=3, retry_total=0
-)
+container = ContainerClient.from_connection_string(_CONN, _BLOB_CONTAINER)
 try:
-    if not container.exists():
-        container.create_container()
+    if not container.exists(connection_timeout=3, read_timeout=3, retry_total=0):
+        container.create_container(connection_timeout=3, read_timeout=3, retry_total=0)
 except AzureError:
     raise RuntimeError(
         "Azure Blob Storage startup failed. Check AZURE_STORAGE_CONNECTION_STRING, "
@@ -35,10 +32,9 @@ except AzureError:
     ) from None
 
 checkpointer = AzureBlobCheckpointSaver(container_client=container)
-thread_store = AzureTableThreadStore.from_table_client(
-    table_client=TableClient.from_connection_string(
-        _CONN, _THREADS_TABLE, connection_timeout=3, read_timeout=3, retry_total=0
-    ),
+thread_store = AzureTableThreadStore.from_connection_string(
+    connection_string=_CONN,
+    table_name=_THREADS_TABLE,
 )
 
 compiled_graph = build_graph().compile(checkpointer=checkpointer)
