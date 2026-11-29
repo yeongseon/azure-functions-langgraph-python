@@ -21,16 +21,13 @@ logger = logging.getLogger(__name__)
 
 def _build_thread_store() -> AzureTableThreadStore:
     """Build an AzureTableThreadStore from environment variables."""
-    from azure.data.tables import TableClient
-
     conn_str = os.environ.get("AZURE_TABLE_CONNECTION_STRING", "").strip()
     table_name = os.environ.get("LANGGRAPH_TABLE_NAME", "langgraphthreads")
 
     if conn_str:
-        return AzureTableThreadStore.from_table_client(
-            table_client=TableClient.from_connection_string(
-                conn_str, table_name, connection_timeout=3, read_timeout=3, retry_total=0
-            ),
+        return AzureTableThreadStore.from_connection_string(
+            connection_string=conn_str,
+            table_name=table_name,
         )
 
     # Managed Identity path
@@ -48,9 +45,6 @@ def _build_thread_store() -> AzureTableThreadStore:
         endpoint=endpoint,
         table_name=table_name,
         credential=credential,
-        connection_timeout=3,
-        read_timeout=3,
-        retry_total=0,
     )
     return AzureTableThreadStore.from_table_client(table_client=table_client)
 
