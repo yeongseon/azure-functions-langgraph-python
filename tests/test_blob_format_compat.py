@@ -898,20 +898,106 @@ def test_two_savers_racing_where_the_later_commit_has_the_higher_id() -> None:
     assert saver.get_tuple(_cfg("thread-sync", "")).config["configurable"]["checkpoint_id"] == high
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Concurrent put success is unsupported: one writer per thread is enforced by the thread "
-        "lock. ETag preconditions detect overlapping hint publication and raise "
-        "BlobCheckpointConflictError after commit rather than reporting two successful writes. "
-        "Conflict invalidation can itself fail; this is not multi-writer transaction safety."
-    ),
-)
 def test_two_savers_racing_do_not_hide_the_higher_checkpoint_behind_the_hint() -> None:
     blobs, _ = _load_set("current")
     low, high = "1f000000-0000-6000-8000-000000000004", "1f000000-0000-6000-8000-000000000005"
-    saver, _ = _race(blobs, low, high)  # A (id=low) publishes last
+    saver, _ = _race(blobs, low, high, expect_conflict=True)  # A (id=low) publishes last
+    assert json.loads(blobs[_hint()][0]) == {"version": 1, "dirty": True}
     assert saver.get_tuple(_cfg("thread-sync", "")).config["configurable"]["checkpoint_id"] == high
+
+
+async def _arace(
+    blobs: Blobs, first_id: str, second_id: str, *, expect_conflict: bool = False
+) -> tuple[Any, Any]:
+    """A begins ``aput`` (id ``first_id``), B runs a whole ``aput`` inside A's window."""
+    saver_a, saver_b = _saver(blobs), _saver(blobs)
+    prev = await saver_a.aget_tuple(_cfg("thread-sync", ""))
+    assert prev is not None
+    cp_a, nv_a = _next_checkpoint(prev, first_id)
+    cp_b, nv_b = _next_checkpoint(prev, second_id)
+    meta = {"source": "loop", "step": 2, "parents": {}}
+    real_upload = saver_a._aupload_blob
+    fired: list[bool] = []
+
+    async def hook(path: str, payload: bytes, metadata: dict[str, str], **kwargs: Any) -> Any:
+        result = await real_upload(path, payload, metadata, **kwargs)
+        if path.endswith("/latest.json") and not fired:
+            fired.append(True)
+            await saver_b.aput(prev.config, cp_b, meta, nv_b)
+        return result
+
+    saver_a._aupload_blob = hook
+    if expect_conflict:
+        module = importlib.import_module(GRAPH_MODULE)
+        with pytest.raises(module.BlobCheckpointConflictError):
+            await saver_a.aput(prev.config, cp_a, meta, nv_a)
+    else:
+        await saver_a.aput(prev.config, cp_a, meta, nv_a)
+    assert fired
+    return saver_a, saver_b
+
+
+async def test_two_savers_racing_async_do_not_hide_the_higher_checkpoint_behind_the_hint() -> None:
+    blobs, _ = _load_set("current")
+    low, high = "1f000000-0000-6000-8000-000000000004", "1f000000-0000-6000-8000-000000000005"
+    saver, _ = await _arace(blobs, low, high, expect_conflict=True)  # A (id=low) publishes last
+    assert json.loads(blobs[_hint()][0]) == {"version": 1, "dirty": True}
+    latest = await saver.aget_tuple(_cfg("thread-sync", ""))
+    assert latest is not None
+    assert latest.config["configurable"]["checkpoint_id"] == high
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+async def test_failed_clean_hint_update_preserves_committed_checkpoint(kind: str) -> None:
+    """When clean hint upload in step 4 fails, checkpoint remains committed and readable."""
+    blobs, _ = _load_set("current")
+    thread, ns = "thread-sync", ""
+    saver = _saver(blobs)
+    prev = saver.get_tuple(_cfg(thread, ns))
+    assert prev is not None
+    cp, nv = _next_checkpoint(prev, NEXT)
+    meta = {"source": "loop", "step": 2, "parents": {}}
+
+    latest_uploads = 0
+
+    if kind == "sync":
+        real_upload = saver._upload_blob
+
+        def hook(path: str, payload: bytes, metadata: dict[str, str], **kwargs: Any) -> Any:
+            nonlocal latest_uploads
+            if path.endswith("/latest.json"):
+                latest_uploads += 1
+                if latest_uploads > 1:
+                    raise RuntimeError("simulated clean hint upload failure")
+            return real_upload(path, payload, metadata, **kwargs)
+
+        saver._upload_blob = hook
+        with pytest.raises(RuntimeError, match="simulated clean hint upload failure"):
+            saver.put(prev.config, cp, meta, nv)
+    else:
+        real_aupload = saver._aupload_blob
+
+        async def ahook(path: str, payload: bytes, metadata: dict[str, str], **kwargs: Any) -> Any:
+            nonlocal latest_uploads
+            if path.endswith("/latest.json"):
+                latest_uploads += 1
+                if latest_uploads > 1:
+                    raise RuntimeError("simulated clean hint upload failure")
+            return await real_aupload(path, payload, metadata, **kwargs)
+
+        saver._aupload_blob = ahook
+        with pytest.raises(RuntimeError, match="simulated clean hint upload failure"):
+            await saver.aput(prev.config, cp, meta, nv)
+
+    assert _ckpt(thread, ns, NEXT, "checkpoint.bin") in blobs
+    hint_data = json.loads(blobs[_hint(thread, ns)][0])
+    assert hint_data.get("dirty") is True
+    latest = saver.get_tuple(_cfg(thread, ns))
+    assert latest is not None
+    assert latest.config["configurable"]["checkpoint_id"] == NEXT
+    alatest = await saver.aget_tuple(_cfg(thread, ns))
+    assert alatest is not None
+    assert alatest.config["configurable"]["checkpoint_id"] == NEXT
 
 
 @pytest.mark.xfail(
