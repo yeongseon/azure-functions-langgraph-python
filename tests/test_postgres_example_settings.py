@@ -13,6 +13,9 @@ import azure_functions_langgraph
 from azure_functions_langgraph.checkpointers import postgres as postgres_module
 from tests.example_imports import load_example_file
 
+OperationalError = pytest.importorskip("psycopg").OperationalError
+conninfo_to_dict = pytest.importorskip("psycopg.conninfo").conninfo_to_dict
+
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "postgres_checkpoint_production" / "function_app.py"
 SETTING = "LANGGRAPH_POSTGRES_CONNECTION_STRING"
@@ -77,7 +80,7 @@ def test_missing_empty_or_blank_setting_is_rejected_when_loaded(
 @pytest.mark.parametrize(
     ("setup_env", "expected_setup"), [(None, True), ("false", False), ("true", True)]
 )
-def test_valid_setting_reaches_factory_unchanged_before_app_is_built(
+def test_valid_setting_reaches_factory_with_bounded_startup_before_app_is_built(
     setup_env: str | None,
     expected_setup: bool,
     recorder: Recorder,
@@ -92,7 +95,32 @@ def test_valid_setting_reaches_factory_unchanged_before_app_is_built(
     # When: the example is imported
     module = _load()
 
-    # Then: the exact original string and setup flag reach the factory, before LangGraphApp
-    assert recorder.calls == [(padded, expected_setup)]
+    # Then: credentials are preserved, while connection and setup waits are bounded.
+    connection, setup = recorder.calls[0]
+    assert conninfo_to_dict(connection) == {
+        **conninfo_to_dict(FAKE_DSN),
+        "connect_timeout": "3",
+    }
+    assert setup == expected_setup
     assert recorder.events == ["factory", "app"]
     assert hasattr(module, "app")
+
+
+def test_postgres_connection_failure_names_dependency_without_secret(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: libpq fails with a credential-bearing diagnostic.
+    monkeypatch.setenv(SETTING, FAKE_DSN)
+
+    def fail(conn_string: str, *, setup: bool = True) -> InMemorySaver:
+        raise OperationalError("fake-secret")
+
+    monkeypatch.setattr(postgres_module, "create_postgres_checkpointer", fail)
+    # When: startup attempts the connection.
+    with pytest.raises(RuntimeError) as info:
+        _load()
+    # Then: the example names the dependency but suppresses credential text.
+    assert "Postgres startup failed" in str(info.value)
+    assert SETTING in str(info.value)
+    assert "fake-secret" not in str(info.value)
+    assert info.value.__suppress_context__

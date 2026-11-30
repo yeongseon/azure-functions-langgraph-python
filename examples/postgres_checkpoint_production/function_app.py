@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import os
 
+from psycopg import OperationalError
+from psycopg.conninfo import make_conninfo
+
 from graph import build_graph
 
 import azure.functions as func
@@ -18,7 +21,16 @@ if _CONN_STRING is None or not _CONN_STRING.strip():
     )
 _RUN_SETUP = os.environ.get("LANGGRAPH_POSTGRES_SETUP", "true").lower() == "true"
 
-checkpointer = create_postgres_checkpointer(_CONN_STRING, setup=_RUN_SETUP)
+try:
+    checkpointer = create_postgres_checkpointer(
+        make_conninfo(_CONN_STRING.strip(), connect_timeout=3),
+        setup=_RUN_SETUP,
+    )
+except OperationalError:
+    raise RuntimeError(
+        "Postgres startup failed. Check LANGGRAPH_POSTGRES_CONNECTION_STRING, "
+        "the database endpoint, firewall and credentials."
+    ) from None
 compiled_graph = build_graph().compile(checkpointer=checkpointer)
 
 langgraph_app = LangGraphApp(

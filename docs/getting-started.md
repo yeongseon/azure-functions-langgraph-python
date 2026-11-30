@@ -153,6 +153,8 @@ Response:
 
 For troubleshooting invocation rejections (such as missing the `input` wrapper or passing client configuration) versus graph failures, see the [no-credentials troubleshooting walkthrough](troubleshooting.md#no-credentials-native-invocation-troubleshooting).
 
+For missing settings, storage timeouts, empty-body 401s and expected local health warnings, see [what you will see and what to do](troubleshooting.md#what-you-will-see-and-what-to-do).
+
 **Stream the agent:**
 
 ```bash

@@ -32,6 +32,7 @@ from typing import Final
 import uuid
 
 import azure.functions as func
+from azure.core.exceptions import AzureError
 from azure.storage.blob import ContainerClient
 from graph import build_graph
 
@@ -45,8 +46,8 @@ _TRUTHY = {"1", "true", "yes", "on"}
 
 _BLOB_CONTAINER = os.environ.get("LANGGRAPH_BLOB_CONTAINER", "langgraph-checkpoints")
 
-_BLOB_ACCOUNT_URL = os.environ.get("AZURE_STORAGE_BLOB_ACCOUNT_URL")
-_CONN_STRING = os.environ.get("AZURE_STORAGE_CONNECTION_STRING")
+_BLOB_ACCOUNT_URL = os.environ.get("AZURE_STORAGE_BLOB_ACCOUNT_URL", "").strip()
+_CONN_STRING = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "").strip()
 
 # Optional Platform-compatibility layer (SDK-compatible thread/run/assistant
 # endpoints). Native persistence works WITHOUT this — see the README.
@@ -64,7 +65,7 @@ _ENABLE_PLATFORM = os.environ.get("LANGGRAPH_ENABLE_PLATFORM", "false").strip().
 _ENABLE_DISTRIBUTED_LOCK = (
     os.environ.get("LANGGRAPH_ENABLE_DISTRIBUTED_LOCK", "true").strip().lower() in _TRUTHY
 )
-_TABLE_ENDPOINT = os.environ.get("AZURE_TABLE_ENDPOINT")
+_TABLE_ENDPOINT = os.environ.get("AZURE_TABLE_ENDPOINT", "").strip()
 _THREADS_TABLE = os.environ.get("LANGGRAPH_THREADS_TABLE", "langgraphthreads")
 
 
@@ -89,7 +90,8 @@ def _build_container_client() -> ContainerClient:
     if not _CONN_STRING:
         raise RuntimeError(
             "Set AZURE_STORAGE_BLOB_ACCOUNT_URL for Managed Identity, or "
-            "AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev."
+            "AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev. "
+            "Set it in local.settings.json (local) or Function App settings (Azure)."
         )
 
     return ContainerClient.from_connection_string(_CONN_STRING, _BLOB_CONTAINER)
@@ -106,14 +108,14 @@ _AUTO_CREATE_STORAGE = (
 
 if _AUTO_CREATE_STORAGE:
     try:
-        if not container_client.exists():
-            container_client.create_container()
-    except Exception as exc:
+        if not container_client.exists(connection_timeout=3, read_timeout=3, retry_total=0):
+            container_client.create_container(connection_timeout=3, read_timeout=3, retry_total=0)
+    except AzureError:
         raise RuntimeError(
-            "Failed to verify or create the checkpoint container at cold start. "
+            "Azure Blob Storage failed to verify or create the checkpoint container at cold start. "
             "Pre-create the container and unset LANGGRAPH_AUTO_CREATE_STORAGE, "
             "or check Managed Identity RBAC propagation (Storage Blob Data Contributor)."
-        ) from exc
+        ) from None
 
 checkpointer = AzureBlobCheckpointSaver(container_client=container_client)
 
@@ -159,21 +161,22 @@ if _ENABLE_PLATFORM:
     else:
         raise RuntimeError(
             "LANGGRAPH_ENABLE_PLATFORM=true requires AZURE_TABLE_ENDPOINT "
-            "(Managed Identity) or AZURE_STORAGE_CONNECTION_STRING (Azurite)."
+            "(Managed Identity) or AZURE_STORAGE_CONNECTION_STRING (Azurite). "
+            "Set it in local.settings.json (local) or Function App settings (Azure)."
         )
 
     if _AUTO_CREATE_STORAGE:
         from azure.core.exceptions import ResourceExistsError
 
         try:
-            table_client.create_table()
+            table_client.create_table(connection_timeout=3, read_timeout=3, retry_total=0)
         except ResourceExistsError:
             pass
-        except Exception as exc:  # pragma: no cover - transient cold-start tolerance
+        except AzureError:  # transient cold-start tolerance
             logger.warning(
-                "Table create skipped at cold start (table=%s): %s.",
+                "Azure Table Storage create skipped at cold start (table=%s). "
+                "Check the endpoint, firewall and permissions; first real operation may fail.",
                 _THREADS_TABLE,
-                exc,
             )
 
     langgraph_app.thread_store = AzureTableThreadStore.from_table_client(table_client=table_client)

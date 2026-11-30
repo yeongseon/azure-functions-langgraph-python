@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import AzureError, ResourceExistsError
 from azure.data.tables import TableClient
 from azure.storage.blob import ContainerClient
 from graph import build_graph
@@ -21,9 +21,9 @@ _TRUTHY = {"1", "true", "yes", "on"}
 _BLOB_CONTAINER = os.environ.get("LANGGRAPH_BLOB_CONTAINER", "langgraph-checkpoints")
 _THREADS_TABLE = os.environ.get("LANGGRAPH_THREADS_TABLE", "langgraphthreads")
 
-_BLOB_ACCOUNT_URL = os.environ.get("AZURE_STORAGE_BLOB_ACCOUNT_URL")
-_TABLE_ENDPOINT = os.environ.get("AZURE_TABLE_ENDPOINT")
-_CONN_STRING = os.environ.get("AZURE_STORAGE_CONNECTION_STRING")
+_BLOB_ACCOUNT_URL = os.environ.get("AZURE_STORAGE_BLOB_ACCOUNT_URL", "").strip()
+_TABLE_ENDPOINT = os.environ.get("AZURE_TABLE_ENDPOINT", "").strip()
+_CONN_STRING = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "").strip()
 
 
 def _build_storage_clients() -> tuple[ContainerClient, TableClient]:
@@ -36,7 +36,8 @@ def _build_storage_clients() -> tuple[ContainerClient, TableClient]:
                 "Partial Managed Identity configuration: set BOTH "
                 "AZURE_STORAGE_BLOB_ACCOUNT_URL and AZURE_TABLE_ENDPOINT to use "
                 "Managed Identity, or unset both and use "
-                "AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev."
+                "AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev. "
+                "Set them in local.settings.json (local) or Function App settings (Azure)."
             )
 
         from azure.identity import DefaultAzureCredential
@@ -57,7 +58,8 @@ def _build_storage_clients() -> tuple[ContainerClient, TableClient]:
     if not _CONN_STRING:
         raise RuntimeError(
             "Set AZURE_STORAGE_BLOB_ACCOUNT_URL + AZURE_TABLE_ENDPOINT for Managed "
-            "Identity, or AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev."
+            "Identity, or AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev. "
+            "Set them in local.settings.json (local) or Function App settings (Azure)."
         )
 
     container = ContainerClient.from_connection_string(_CONN_STRING, _BLOB_CONTAINER)
@@ -74,30 +76,29 @@ _AUTO_CREATE_STORAGE = (
 
 if _AUTO_CREATE_STORAGE:
     try:
-        if not container_client.exists():
-            container_client.create_container()
-    except Exception as exc:
+        if not container_client.exists(connection_timeout=3, read_timeout=3, retry_total=0):
+            container_client.create_container(connection_timeout=3, read_timeout=3, retry_total=0)
+    except AzureError:
         raise RuntimeError(
-            "Failed to verify or create the checkpoint container at cold start. "
+            "Azure Blob Storage failed to verify or create the checkpoint container at cold start. "
             "Pre-create the container and unset LANGGRAPH_AUTO_CREATE_STORAGE, "
             "or check Managed Identity RBAC propagation (Storage Blob Data Contributor)."
-        ) from exc
+        ) from None
 
     try:
-        table_client.create_table()
+        table_client.create_table(connection_timeout=3, read_timeout=3, retry_total=0)
     except ResourceExistsError:
         pass
-    except Exception as exc:
+    except AzureError:
         # Tolerate transient RBAC propagation / DNS / outage at cold start so a
         # 5-minute role-assignment lag doesn't take down the function. The first
         # real table operation will surface the underlying error if it persists.
         # Pre-create the table and unset LANGGRAPH_AUTO_CREATE_STORAGE in
         # production to fail fast instead.
         logger.warning(
-            "Table create skipped at cold start (table=%s): %s. "
-            "First real operation may fail if the table is missing.",
+            "Azure Table Storage create skipped at cold start (table=%s). "
+            "Check the endpoint, firewall and permissions; first real operation may fail.",
             _THREADS_TABLE,
-            exc,
         )
 
 checkpointer = AzureBlobCheckpointSaver(container_client=container_client)
