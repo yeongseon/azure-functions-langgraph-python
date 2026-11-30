@@ -273,9 +273,8 @@ The supported contract is **one writer per thread, enforced by the thread lock**
 and direct maintenance writers must share that exclusion scope. The saver detects overlapping hint
 changes rather than offering concurrent-write success: a stale initial snapshot or final publication
 raises `BlobCheckpointConflictError` (a `RuntimeError`, importable from
-`azure_functions_langgraph.checkpointers.azure_blob`). Overlapping `put` calls raise on conflict
-rather than promising concurrent write success; the newest committed checkpoint is preserved through
-hint invalidation and authoritative scan fallback (resolving [#990](https://github.com/yeongseon/azure-functions-langgraph-python/issues/990)).
+`azure_functions_langgraph.checkpointers.azure_blob`). When invalidation succeeds, the newest
+committed checkpoint is preserved through the dirty hint and the authoritative scan.
 
 `put` / `aput` read the hint body and its ETag in the same GET. The dirty upload uses
 `If-Match` against that snapshot, or create-only `If-None-Match: *` when the hint was absent.
@@ -331,16 +330,15 @@ from automatically restoring the fast path: the unchanged dirty shape cannot dis
 writer from one that may still commit. This proposal therefore keeps lock-based exclusion, adds
 loud detection, and preserves automatic recovery rather than claiming a multi-blob transaction.
 
-Resolved: **concurrent commits do not regress the latest checkpoint hint under the supported
-exclusion contract.** The supported contract is **one writer per thread, enforced by the thread
-lock**. All instances and direct maintenance writers must share that exclusion scope. When concurrent
-writers race without the lock, ETag preconditions detect the overlapping hint publication and raise
-`BlobCheckpointConflictError` while invalidating the hint to `dirty: True`. Subsequent unqualified
-reads (`get_tuple` / `aget_tuple`) scan and preserve the highest committed checkpoint rather than
-regressing behind a lower checkpoint ID. Both synchronous and asynchronous publication, as well as
-failed hint updates where committed checkpoints remain safe and readable, are verified to keep
-committed checkpoints fully readable (resolving [#990](https://github.com/yeongseon/azure-functions-langgraph-python/issues/990)).
-On the normal single-writer path, zero requests are added (1 GET, 1 HEAD, conditional PUTs).
+Resolved: **concurrent commits do not regress the latest checkpoint hint when invalidation
+succeeds.** When writers overlap without the lock, ETag preconditions detect the overlapping hint
+publication and raise `BlobCheckpointConflictError` while invalidating the hint to `dirty: True`.
+Subsequent unqualified reads (`get_tuple` / `aget_tuple`) then scan and return the highest committed
+checkpoint instead of a lower one. Synchronous and asynchronous publication, and a failed clean hint
+upload after the commit, are covered by tests and keep committed checkpoints readable. This is
+conflict detection under the supported single-writer contract, not multi-writer transaction safety:
+failed invalidation or a process exit can still leave a stale clean hint (see above). On the normal
+single-writer path no requests are added (1 GET, 1 HEAD, conditional PUTs).
 
 Resolved: **a hint of an unknown version is no longer overwritten.** `put` / `aput` raise
 `BlobCheckpointFormatError` (a `RuntimeError`, importable from
