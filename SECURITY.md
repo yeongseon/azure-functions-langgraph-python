@@ -53,7 +53,7 @@ streaming, assistant inventory and Durable management require external policy.
 | PR, main, weekly `security.yml` | Pinned Semgrep `p/python` action | Existing blocking action preserved; additional action-only summary is reporting-only, analyzed file/finding counts unknown (`INCOMPLETE`) |
 | Existing CodeQL workflow | Python/code scanning | Existing configuration unchanged |
 | Scheduled `dependency-audit.yml` | Development dependency audit | Advisory; not a substitute for candidate auditing |
-| Tag/recovery `publish-pypi.yml`, `runtime-audit` | Exact built wheel, base plus each runtime extra | Blocking all unexcepted advisories, including unknown severity |
+| Tag/recovery `publish.yml`, `runtime-audit` | Exact built wheel, base plus each runtime extra | Blocking all unexcepted advisories, including unknown severity |
 | Existing SBOM/release workflows | SPDX, exact artifact reuse, Azure certification, OIDC | Unchanged; not replaced by static scans |
 
 Runtime profiles: base, azure-blob, azure-table, azure-identity, postgres, sqlite,

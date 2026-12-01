@@ -80,10 +80,13 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
                 if not file.attestations:
                     add("provenance-missing", f"PyPI file {file.filename} has no provenance.")
                 if any(
-                    p.workflow != registry.publish_workflow
+                    (p.workflow, p.environment)
+                    not in (
+                        (registry.publish_workflow, "production"),
+                        ("publish-pypi.yml", "pypi"),  # legacy publisher before the rename
+                    )
                     or p.repository not in (registry.repository, *registry.repository_aliases)
                     or p.kind != "GitHub"
-                    or p.environment != "pypi"
                     for p in (*file.publishers, *(a.publisher for a in file.attestations))
                 ):
                     add(

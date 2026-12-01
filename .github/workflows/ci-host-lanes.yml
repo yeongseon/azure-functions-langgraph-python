@@ -3,7 +3,7 @@ name: Host Lanes
 # Runs the local Functions-host lanes (`make host-lanes`) against Azurite: the two-app lease-lock
 # e2e, the Platform SDK scenarios and the topology refusals. Local evidence only; Azurite is not
 # Azure Storage and `func start` is not a deployed host. Deliberately not a required check: it
-# installs Core Tools and Azurite from npm, and the Azure certification gate stays in publish-pypi.yml.
+# installs Core Tools and Azurite from npm, and the Azure certification gate stays in publish.yml.
 
 on:
   pull_request:

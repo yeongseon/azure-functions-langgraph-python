@@ -11,7 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release-audit.yml"
-PUBLISH = ROOT / ".github" / "workflows" / "publish-pypi.yml"
+PUBLISH = ROOT / ".github" / "workflows" / "publish.yml"
 
 
 def load() -> dict[str, Any]:

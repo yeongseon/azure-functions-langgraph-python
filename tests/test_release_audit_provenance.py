@@ -55,8 +55,8 @@ def bundle(
         "publisher": {
             "kind": "GitHub",
             "repository": "yeongseon/azure-functions-langgraph-python",
-            "workflow": "publish-pypi.yml",
-            "environment": "pypi",
+            "workflow": "publish.yml",
+            "environment": "production",
         },
         "attestations": [
             {

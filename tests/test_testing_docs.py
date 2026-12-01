@@ -84,7 +84,7 @@ def test_documented_make_targets_and_paths_exist() -> None:
     ):
         assert (ROOT / path).exists(), path
         assert path in DOC
-    assert "azure-e2e" in (ROOT / ".github" / "workflows" / "publish-pypi.yml").read_text()
+    assert "azure-e2e" in (ROOT / ".github" / "workflows" / "publish.yml").read_text()
 
 
 def test_guide_does_not_claim_mocks_certify_azure() -> None:

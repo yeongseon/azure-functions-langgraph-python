@@ -26,7 +26,7 @@ class PublishWorkflow(TypedDict):
 
 def test_candidate_keeps_tag_push_and_input_free_recovery_triggers() -> None:
     # Given: the actual certification/publishing workflow, not a simulated dispatcher.
-    path = ROOT / ".github/workflows/publish-pypi.yml"
+    path = ROOT / ".github/workflows/publish.yml"
     # When: reading the trigger configuration without YAML 1.1 boolean coercion.
     workflow: PublishWorkflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
     # Then: certification starts on tag pushes, not Release publication/promotion.
