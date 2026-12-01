@@ -172,15 +172,17 @@ def collect(registry: Registry, fetcher: Fetcher, now: datetime) -> Snapshot:
         releases[name[1:]] = Release(
             text(data["html_url"]), published, boolean(data["draft"]), boolean(data["prerelease"])
         )
-    for raw in pages(
-        fetcher,
-        base + "/actions/workflows/" + segment(registry.publish_workflow) + "/runs",
-        "workflow_runs",
-    ):
-        data = mapping(raw)
-        branch = optional_text(data["head_branch"])
-        if branch and re.fullmatch(r"v\d+\.\d+\.\d+", branch):
-            runs.setdefault(branch[1:], []).append(raw)
+    # Releases before the rename ran as publish-pypi.yml; keep auditing them.
+    for workflow in (registry.publish_workflow, "publish-pypi.yml"):
+        for raw in pages(
+            fetcher,
+            base + "/actions/workflows/" + segment(workflow) + "/runs",
+            "workflow_runs",
+        ):
+            data = mapping(raw)
+            branch = optional_text(data["head_branch"])
+            if branch and re.fullmatch(r"v\d+\.\d+\.\d+", branch):
+                runs.setdefault(branch[1:], []).append(raw)
     pypi = mapping(get_json(fetcher, "pypi.org", "/pypi/" + segment(registry.project) + "/json"))
     for version, raw in mapping(pypi["releases"]).items():
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
