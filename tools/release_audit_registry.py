@@ -111,8 +111,8 @@ def parse_registry(value: JSON) -> Registry:
     if any(not re.fullmatch(r"[\w.-]+/[\w.-]+", r) for r in (repository, *aliases)):
         raise AuditError("repository and aliases must be owner/name")
     workflow = text(data["publish_workflow"])
-    if workflow != "publish-pypi.yml":
-        raise AuditError("publish_workflow must be publish-pypi.yml")
+    if workflow != "publish.yml":
+        raise AuditError("publish_workflow must be publish.yml")
     return Registry(
         1,
         text(data["project"]),

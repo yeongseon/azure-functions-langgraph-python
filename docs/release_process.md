@@ -32,7 +32,7 @@ gated step.
 | `release-please.yml` | version calculation, `CHANGELOG.md`, the Release PR, the tag, the GitHub Release |
 | `release-please.yml` → `standardize-release-notes` | presentation of the GitHub Release body only (layout + credits, see [Release notes layout](#release-notes-layout-and-credits)) |
 | `e2e-azure.yml` | real-Azure certification of one exact commit |
-| `publish-pypi.yml` | the only path that uploads to PyPI (runs on the release tag push, or via `workflow_dispatch` to retry) |
+| `publish.yml` | the only path that uploads to PyPI (runs on the release tag push, or via `workflow_dispatch` to retry) |
 
 **Do not hand-edit** `src/azure_functions_langgraph/__init__.py` version strings, `CHANGELOG.md`, or
 `.release-please-manifest.json`. Release Please maintains all three.
@@ -77,7 +77,7 @@ replace the installed `dist` wheel tests with a healthy Azure host.
 | Draft GitHub Release followed by later promotion | Could hide the Release page until delivery | Would change release configuration and require a maintainer decision and a verified promotion/event path; not enabled here |
 | Pre-merge checks or a main-branch canary | Can expose regressions or external failures earlier | Cannot prove the future tag's installed artifact, Azure certification, upload or PyPI availability; not a substitute for tag-specific gates |
 
-The current initiator is `push` on `v*` tags in `publish-pypi.yml`, not
+The current initiator is `push` on `v*` tags in `publish.yml`, not
 `release: published`. GitHub documents that `release` activities including
 `created` do not trigger workflows for draft releases; publishing a draft has
 different event semantics. A future draft proposal must first prove, in a safe
@@ -185,7 +185,7 @@ existing tag-specific verification and publication gates intact.
 
 ## Step 3: The release workflow runs
 
-The tag starts `publish-pypi.yml`. Everything else is automatic:
+The tag starts `publish.yml`. Everything else is automatic:
 
 ```
 build -> lib-tests, wheel-tests, runtime-audit, azure-e2e -> publish -> notify-cookbook
@@ -212,7 +212,7 @@ Publication uses PyPI Trusted Publishing (OIDC); there is no API token to manage
 To re-run after a failed gate (nothing was uploaded, so the version is still free):
 
 ```bash
-gh workflow run publish-pypi.yml --ref v0.9.0
+gh workflow run publish.yml --ref v0.9.0
 ```
 
 The dispatch declares no inputs. Selecting the existing tag with `--ref` makes `github.ref_name`
@@ -228,7 +228,7 @@ applied retroactively to an already-cut tag. Never move or reuse a tag.
 
 After Release Please creates the GitHub Release, the `standardize-release-notes` job rewrites
 **only the Release body** with `tools/release_notes.py`. It does not create or move tags, does not
-edit `CHANGELOG.md`, and runs separately from `publish-pypi.yml`, so it cannot block a release.
+edit `CHANGELOG.md`, and runs separately from `publish.yml`, so it cannot block a release.
 For new Release Please bodies, the items are the ones Release Please already generated.
 Historical bodies instead preserve their existing items; a compare-link-only body is reconstructed
 from compared commits and explicitly labelled as reconstructed. Such historical summaries need not
@@ -351,9 +351,9 @@ Editing a historical Release never republishes a package and never touches the t
 | `make release-patch` / `release-minor` / `release-major` / `release` | merge the Release PR |
 | `make changelog` / `make commit-changelog` (git-cliff) | Release Please writes `CHANGELOG.md` |
 | `make tag-release` | Release Please creates the tag |
-| `make publish-pypi` (local `hatch publish`) | the `publish` job in `publish-pypi.yml` |
+| `make publish-pypi` (local `hatch publish`) | the `publish` job in `publish.yml` |
 | `cliff.toml` | `release-please-config.json` |
-| manual Azure certification dispatch | the `azure-e2e` job in `publish-pypi.yml` |
+| manual Azure certification dispatch | the `azure-e2e` job in `publish.yml` |
 
 These Makefile targets are **deleted**, not merely discouraged, so nothing can create a second writer
 for the version, changelog, or tags — or push an ungated artifact to PyPI.
@@ -366,7 +366,7 @@ for the version, changelog, or tags — or push an ungated artifact to PyPI.
 
 | Situation | Action |
 |---|---|
-| Any gate failed | Nothing was uploaded. Fix the cause and re-run `publish-pypi.yml` on the same tag, or fix forward on `main` and let the next Release PR cut a new version. Never move or reuse a tag. |
+| Any gate failed | Nothing was uploaded. Fix the cause and re-run `publish.yml` on the same tag, or fix forward on `main` and let the next Release PR cut a new version. Never move or reuse a tag. |
 | Tag exists but was never published | A valid resting state. Re-run publish, or abandon the version and let the next release take the following number. The tagged versions in this state, with what the retained records show about each, are listed in [Release status](release-status.md). |
 | Release PR stopped appearing | Check for a stale `autorelease: pending` label on an already-merged Release PR. Release Please treats that as a release in flight and will not open another. This failure is silent — the workflow still reports success. |
 | Automation unavailable (break-glass) | Bump `__version__`, match `.release-please-manifest.json`, commit, tag, push. The tag starts the same gated workflow — never bypass it. |
@@ -392,7 +392,7 @@ pip install dist/azure_functions_langgraph-<version>-py3-none-any.whl
 ## Release audit
 
 `make audit-releases` runs the stdlib-only, read-only audit of stable numeric tags,
-GitHub Releases, tag source versions and ancestry, tag-specific `publish-pypi.yml`
+GitHub Releases, tag source versions and ancestry, tag-specific `publish.yml`
 runs/jobs, and PyPI files/provenance. A GitHub Release is not a PyPI distribution.
 Only observed `vX.Y.Z` tags/releases and `X.Y.Z` PyPI versions are audited; other
 formats are informational notes, and gaps in version numbering are not defects.
@@ -486,7 +486,7 @@ Failed scheduled runs are announced through GitHub's own workflow notifications.
 
 The workflow has `contents: read` and `actions: read` only, uses no secret, never checks
 out a ref taken from the triggering run, and cannot publish, tag, or edit a release or
-version file. It is not a dependency of `publish-pypi.yml`, so it does not gate
+version file. It is not a dependency of `publish.yml`, so it does not gate
 publication: the `build`, `lib-tests`, `wheel-tests`, `runtime-audit` and `azure-e2e`
 tiers still decide whether PyPI is uploaded. The audit confirms afterwards that the
 outcome matches. The documented release gate itself is not weakened or replaced.
@@ -495,7 +495,7 @@ outcome matches. The documented release gate itself is not weakened or replaced.
 
 1. Read the finding and its evidence links. Do not treat the GitHub Release as proof of
    delivery.
-2. If the cause was transient or external, re-run `publish-pypi.yml` on the **unchanged**
+2. If the cause was transient or external, re-run `publish.yml` on the **unchanged**
    tag (see [Recovery](#recovery)). Never move or reuse a tag, and never upload files
    outside that workflow.
 3. Otherwise fix forward: merge a `fix:` change and let Release Please cut the next

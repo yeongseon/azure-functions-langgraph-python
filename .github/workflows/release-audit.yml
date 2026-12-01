@@ -3,7 +3,7 @@ name: Release audit
 # Read-only report on whether every GitHub Release has a matching, gated PyPI
 # distribution (docs/release_process.md#release-audit). This workflow only reads
 # GitHub and PyPI. It never creates, edits or deletes a release or tag, never
-# uploads to PyPI, and is not part of the publish chain: `publish-pypi.yml`
+# uploads to PyPI, and is not part of the publish chain: `publish.yml`
 # stays the only publisher and Release Please the only owner of versions/tags.
 #
 # When it runs:

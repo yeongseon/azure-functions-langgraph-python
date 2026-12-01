@@ -30,7 +30,7 @@ and turns red on a new defect; neither it nor the tool changes any release or pu
 The release process works like this today (see [Release Process](release_process.md)):
 
 1. When the Release PR is merged, Release Please creates the tag and the GitHub Release.
-2. The tag starts `publish-pypi.yml`: build, library tests, installed-wheel tests, runtime audit and
+2. The tag starts `publish.yml`: build, library tests, installed-wheel tests, runtime audit and
    real-Azure certification, then `publish`. Only the `publish` job uploads to PyPI.
 3. If a gate fails, `publish` is skipped and no file is uploaded. The GitHub Release stays, because it
    was created before the gates ran and no workflow removes it.
@@ -124,7 +124,7 @@ tag is handled, and this page does not add to it:
 - A fix to the source or to the workflow needs a new commit and a new release; it is never applied to
   an already-cut tag.
 - A tag is never moved or reused.
-- `publish-pypi.yml` is the only path that uploads to PyPI, so a file reaches PyPI only through the
+- `publish.yml` is the only path that uploads to PyPI, so a file reaches PyPI only through the
   gated run for its tag.
 
 The reasons: a tag names the exact commit that was built and tested. Moving it to another commit would

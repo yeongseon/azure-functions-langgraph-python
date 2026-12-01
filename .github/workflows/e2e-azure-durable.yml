@@ -2,7 +2,7 @@ name: e2e-azure-durable
 
 # OPTIONAL, dispatch-only real-Azure lane for the Durable async-run surface (#811):
 # lifecycle, same-thread contention, cancellation and two controlled restart modes while the
-# Activity is in flight. It is NOT part of the publish gate (publish-pypi.yml does not call it)
+# Activity is in flight. It is NOT part of the publish gate (publish.yml does not call it)
 # and does not touch e2e-azure.yml. It reuses the same OIDC environment/secrets and the same
 # permissions as e2e-azure.yml; it requests nothing extra.
 #

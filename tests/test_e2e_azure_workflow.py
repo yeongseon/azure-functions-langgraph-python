@@ -168,7 +168,7 @@ def test_topology_lane_is_opt_in_for_both_entrypoints_and_absent_from_publish() 
     assert job["environment"] == "azure-e2e"
     assert "permissions" not in job
     assert "continue-on-error" not in job
-    publish = yaml.safe_load((WORKFLOW.parent / "publish-pypi.yml").read_text())
+    publish = yaml.safe_load((WORKFLOW.parent / "publish.yml").read_text())
     assert "certify_topology" not in publish["jobs"]["azure-e2e"].get("with", {})
 
 

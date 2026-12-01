@@ -143,7 +143,7 @@ def test_the_job_is_bounded_in_time() -> None:
     assert [1 <= job["timeout-minutes"] <= 30 for job in jobs.values()] == [True]
 
 
-@pytest.mark.parametrize("gate", ["ci-test.yml", "publish-pypi.yml"])
+@pytest.mark.parametrize("gate", ["ci-test.yml", "publish.yml"])
 def test_the_lane_is_not_wired_into_a_required_check_or_the_release_gate(gate: str) -> None:
     text = (ROOT / ".github" / "workflows" / gate).read_text(encoding="utf-8")
 

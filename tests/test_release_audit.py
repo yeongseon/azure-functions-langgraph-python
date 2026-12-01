@@ -29,7 +29,7 @@ OLD = "2026-10-16T00:00:00Z"
 
 def facts(version: str = "0.12.2") -> VersionFacts:
     publisher = Publisher(
-        "GitHub", "yeongseon/azure-functions-langgraph", "publish-pypi.yml", "pypi"
+        "GitHub", "yeongseon/azure-functions-langgraph", "publish.yml", "production"
     )
     jobs = tuple(
         Job(name, "success")

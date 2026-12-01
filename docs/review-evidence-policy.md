@@ -81,7 +81,7 @@ Treat the following as higher-risk and require an explicit human maintainer auth
 record tied to the reviewed commit, in addition to any automated review:
 
 - Workflow permissions (`permissions:` blocks, `GITHUB_TOKEN` scope, secrets usage).
-- Release/publishing configuration (`publish-pypi.yml`, `release-please.yml`, PyPI Trusted
+- Release/publishing configuration (`publish.yml`, `release-please.yml`, PyPI Trusted
   Publishing config, `e2e-azure.yml`'s candidate-wheel bundling and identity gate).
 - Authorization and checkpoint deserialization/credential boundaries (`authorization.py`,
   checkpointer `serde` boundaries under `src/azure_functions_langgraph/checkpointers/`).

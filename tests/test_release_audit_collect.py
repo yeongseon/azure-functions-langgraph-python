@@ -53,7 +53,7 @@ def recorded_fetcher() -> FakeFetcher:
                     }
                 ]
             ),
-            base + "/actions/workflows/publish-pypi.yml/runs?per_page=100&page=1": response(
+            base + "/actions/workflows/publish.yml/runs?per_page=100&page=1": response(
                 {
                     "total_count": 1,
                     "workflow_runs": [

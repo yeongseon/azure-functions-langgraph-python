@@ -257,7 +257,7 @@ jobs:
     name: Publish to PyPI
     needs: [build, lib-tests, wheel-tests, runtime-audit, azure-e2e]
     runs-on: ubuntu-latest
-    environment: pypi
+    environment: production
     permissions:
       id-token: write
     steps:

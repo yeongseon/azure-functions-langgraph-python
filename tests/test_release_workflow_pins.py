@@ -82,19 +82,19 @@ def test_detects_missing_azure_e2e_gate() -> None:
     tiers = ", ".join(lint_mod.REQUIRED_RUNTIME_TIERS)
     joined = "build, lib-tests" + (f", {tiers}" if tiers else "")
     text = f"  publish:\n    needs: [{joined}]\n"
-    errors = lint_mod.check_publish_needs(text, "publish-pypi.yml")
+    errors = lint_mod.check_publish_needs(text, "publish.yml")
     assert any("azure-e2e" in e for e in errors)
 
 
 def test_detects_missing_runtime_audit_gate() -> None:
     text = "  publish:\n    needs: [build, lib-tests, azure-e2e]\n"
-    errors = lint_mod.check_publish_needs(text, "publish-pypi.yml")
+    errors = lint_mod.check_publish_needs(text, "publish.yml")
     assert any("runtime-audit" in e for e in errors)
 
 
 def test_detects_regressed_needs() -> None:
     text = "  publish:\n    needs: [build, lib-tests]\n"
-    errors = lint_mod.check_publish_needs(text, "publish-pypi.yml")
+    errors = lint_mod.check_publish_needs(text, "publish.yml")
     assert any("regressed to build+lib-tests" in e for e in errors)
 
 
@@ -105,7 +105,7 @@ def test_detects_regressed_needs() -> None:
 def test_detects_missing_runtime_tier() -> None:
     # Universal needs present but the family-required runtime tier missing.
     text = _needs()
-    errors = lint_mod.check_publish_needs(text, "publish-pypi.yml")
+    errors = lint_mod.check_publish_needs(text, "publish.yml")
     assert any("runtime tier" in e for e in errors)
 
 
@@ -115,4 +115,4 @@ def test_parses_block_style_needs() -> None:
     for item in all_needs:
         body += f"      - {item}\n"
     body += "    runs-on: ubuntu-latest\n"
-    assert lint_mod.check_publish_needs(body, "publish-pypi.yml") == []
+    assert lint_mod.check_publish_needs(body, "publish.yml") == []

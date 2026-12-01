@@ -4,7 +4,7 @@
   "repository": "yeongseon/azure-functions-langgraph-python",
   "repository_aliases": ["yeongseon/azure-functions-langgraph"],
   "main_branch": "main",
-  "publish_workflow": "publish-pypi.yml",
+  "publish_workflow": "publish.yml",
   "pending_grace_hours": 6,
   "provenance_since": "v0.5.0",
   "gate_policy": [
