@@ -12,6 +12,7 @@ from typing import Final
 
 import azure.functions as func
 from langgraph.types import Command
+from parity_cases.interrupt_features import dict_output_blocker, native_blocker
 from parity_cases.interrupt_graph import DRIVER, SOURCE, load_graph, source_hash
 from parity_report import Evidence, Observation, compare, fingerprint
 from pydantic import JsonValue
@@ -196,14 +197,16 @@ def hosted_observations(call: Transport) -> list[Observation]:
 
 
 def run(call: Transport | None = None) -> Evidence:
-    native = native_observations()
-    hosted = hosted_observations(call or handler_transport())
+    blocker = native_blocker() or dict_output_blocker()
+    native = [] if blocker else native_observations()
+    hosted = [] if blocker else hosted_observations(call or handler_transport())
     comparisons = compare(native, hosted)
     return Evidence(
         case_id="interrupt-resume",
         level="local-host" if call else "registered-handler",
-        outcome="pass" if all(comparisons.values()) else "fail",
-        blocked_reason=(
+        outcome="blocked" if blocker else "pass" if all(comparisons.values()) else "fail",
+        blocked_reason=blocker
+        or (
             "Native HTTP accepts dict input only; a resume dict is not Command(resume=...). "
             "v3 stream_events is not exposed."
         ),
@@ -219,7 +222,9 @@ def run(call: Transport | None = None) -> Evidence:
         ),
         source_sha256=source_hash(),
         model="none; upstream has no model (no substitution)",
-        checks={
+        checks={}
+        if blocker
+        else {
             "native_v3_driver": "initial.output consumed; resumed.output consumed",
             "native_missing_resume": native[0].events[0],
             "native_truthy_non_boolean": native[0].events[1],
