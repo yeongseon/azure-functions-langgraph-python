@@ -287,12 +287,7 @@ def run(args: argparse.Namespace) -> None:
                     )
                     if args.example == "official_langgraph_interrupt":
                         name = "official_interrupt"
-                    if args.example.endswith("streaming"):
-                        from parity_cases.streaming_updates import payloads as stream_payloads
-
-                        probe_payload = stream_payloads()[0]
-                    else:
-                        probe_payload = payloads(args.example)[0]
+                    probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"
                     for rejected_key in ("", "wrong-" + key):
                         if (

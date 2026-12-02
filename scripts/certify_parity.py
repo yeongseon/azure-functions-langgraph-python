@@ -121,6 +121,10 @@ def graph(example: str, native: bool) -> LangGraphLike:
 
 
 def payloads(example: str) -> list[dict[str, JsonValue]]:
+    if example == "official_langgraph_streaming":
+        from parity_cases.streaming_updates import payloads as streaming_payloads
+
+        return streaming_payloads()
     if example == "official_langgraph_functional":
         from parity_cases.functional_task import payloads as functional_payloads
 
