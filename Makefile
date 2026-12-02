@@ -110,28 +110,6 @@ test-metadata:
 		-o addopts='' tests/test_python_version_metadata.py -v
 
 .PHONY: certify-examples-published
-.PHONY: official-inventory
-official-inventory: ensure-hatch
-	@$(HATCH) run python -m tools.official_inventory $(INVENTORY_ARGS)
-
-.PHONY: official-inventory-source
-official-inventory-source: ensure-hatch
-	@$(HATCH) run python -m tools.official_inventory_extract $(INVENTORY_ARGS)
-
-.PHONY: official-inventory-format official-inventory-check
-official-inventory-format: ensure-hatch
-	@$(HATCH) run ruff format tools/official_inventory*.py tests/test_official_inventory*.py
-	@$(HATCH) run ruff check --fix tools/official_inventory*.py tests/test_official_inventory*.py
-
-official-inventory-check: ensure-hatch
-	@$(HATCH) run ruff check tools/official_inventory*.py tests/test_official_inventory*.py
-	@$(HATCH) run ruff format --check tools/official_inventory*.py tests/test_official_inventory*.py
-	@$(HATCH) run mypy tools/official_inventory*.py
-
-.PHONY: official-inventory-tests
-official-inventory-tests: ensure-hatch
-	@$(HATCH) run python -m pytest tests/test_official_inventory*.py --no-cov -q
-
 certify-examples-published: ensure-hatch
 	@$(HATCH) run python scripts/certify_primary_examples.py published
 
