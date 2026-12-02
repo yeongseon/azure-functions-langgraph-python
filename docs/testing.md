@@ -127,6 +127,16 @@ package inventories, source hash, packaging difference and bounded checks;
 
 Observed locally on 2026-12-02: candidate wheel **0.15.0**, Python **3.11.15**,
 LangGraph **1.2.25**, checkpoint **4.3.2**, Core Tools **4.8.0**, Azurite **3.35.0**.
+The interrupt payload/output findings below apply to this recorded dependency
+environment, not every supported LangGraph release. In the minimum-supported
+LangGraph 1.0.0 lane, `stream_events` is inherited but calling it with `version="v3"`
+raises `NotImplementedError`; a resume-shaped dictionary invoke also omits `status`
+from its output, although checkpoint state remains pending. Isolated execution
+probes gate these dependent tests with precise skip reasons, and the runner emits
+`blocked` evidence with incomplete comparisons rather than executing the scenario
+or counting a skip as verified. Tests independent of those features still run.
+No version-string comparison is used, and capable environments retain all original
+interrupt, status and comparison assertions.
 The pinned MIT approval source was fetched at the manifest revision and retained
 in `scripts/upstream_baselines/interrupt-original.txt`. The hosted assembly removes
 only the interactive driver. Both executions keep `InMemorySaver`; a callback
