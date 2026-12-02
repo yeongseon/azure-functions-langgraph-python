@@ -40,6 +40,66 @@ Azure OpenAI or requires Azure credentials.
 
 ## Test levels
 
+### Shared official-example parity (local only)
+
+The existing clean-install certifier consumes the seven-case manifest when
+`--parity` is requested. It currently wires **basic StateGraph** and the
+**Quickstart calculator with an explicitly substituted fake model**. It never
+deploys to Azure or calls a provider. Every `parity-summary.json` records Azure
+as **not covered by this change / blocked: no authorization**; historical
+manifest evidence is never promoted to evidence for the current wheel.
+
+```bash
+make build
+make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+  CERTIFY_ARGS='--parity --local-host --output-dir /tmp/opencode/parity-candidate'
+make certify-examples-published \
+  CERTIFY_ARGS='--parity --local-host --output-dir /tmp/opencode/parity-published'
+```
+
+Use the wheel produced by `make build`, not necessarily the version shown above.
+Omit `--local-host` for native versus registered-handler checks only. Core Tools
+and Azurite are required only with that opt-in; missing tools or conflicting
+ports fail, never silently skip into a verified result. Existing owned-process
+cleanup, temporary keys/storage/logs and published/candidate isolation remain.
+The calculator reuses the basic example's requirements, including the unchanged
+published adapter pin; no provider SDK is needed for this fake-only lane.
+
+Each lane runs identical synthetic JSON inputs/config against independent,
+stateless graphs in the same resolved environment. The calculator native run
+loads the retained original source fence, omitting its interactive driver;
+the hosted assembly only rearranges imports, formats source and adds attribution.
+An AST check rejects graph or import changes outside that packaging allowance.
+Both use the same stateless `CalculatorModel` substitution, injected at model
+construction, never inside nodes/tools/routing. The source diff, source hash,
+pinned manifest attribution, full package inventory and exact Python/platform
+are retained; the host probe also compares its worker inventory with the native
+environment. Tracing is disabled by the launcher.
+
+The probes compare the complete normalized output state, invoke error behavior,
+and ordered buffered `values` SSE data/error/end events, including a deliberate
+missing-state error or divide-by-zero tool error. Message wrapper encoding is
+normalized, but message types, IDs, tool-call arguments/results and state fields
+are retained. Reports retain comparison results and fingerprints rather than raw
+outputs, exception text, keys, headers or environment-variable values. Checkpoint
+state/history and interrupts/resume are **not applicable** to these stateless
+graphs. Incremental delivery, versioned event APIs and restart recovery are not proven.
+
+Missing, malformed, failed or incomplete reports fail the command. Without a
+host, basic evidence is conservatively `baseline-only` with a separate passed
+registered-handler observation; with a successful host it is `local-host verified`.
+Calculator evidence stays `substituted-partial`, even when its local host passes:
+this is fake-model regression evidence, never original Anthropic parity.
+
+Other manifest cases are explicitly not wired: conversation/Postgres is `blocked`
+(provider authorization and equivalent database fixtures absent); interrupt/resume
+needs Command transport, checkpoint history and v3 probes; Functional API needs
+scalar/task probes; streaming needs v2 updates and timing probes; parallel Send
+needs reducer membership and causal-order probes. The latter four stay `unverified`.
+The legacy fake/Blob conversation checker remains available outside `--parity`,
+but its differing backends cannot establish original Postgres parity. No adapter
+logic is rewritten to make comparisons pass; mismatches require separate findings.
+
 Choose the cheapest level that can actually prove the claim. A mocked test never certifies real Azure behavior, and each level below says what it does not prove.
 
 | Level | Proves | Does not prove | Where / command |
