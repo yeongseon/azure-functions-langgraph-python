@@ -73,6 +73,7 @@ nav:
       - Blob Fencing Evaluation (Proposal): blob-fencing-evaluation.md
       - Development: development.md
       - Testing: testing.md
+      - Functional API parity: testing-functional-task.md
       - Python 3.15 Candidate Probe: python-315-probe.md
       - API Contract Gate: api-contract-gate.md
       - Release Process: release_process.md

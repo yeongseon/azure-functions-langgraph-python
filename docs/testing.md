@@ -44,10 +44,17 @@ Azure OpenAI or requires Azure credentials.
 
 The existing clean-install certifier consumes the seven-case manifest when
 `--parity` is requested. It currently wires **basic StateGraph** and the
-**Quickstart calculator with an explicitly substituted fake model**. It never
+**Quickstart calculator with an explicitly substituted fake model**, plus a
+[Functional API task reproduction](testing-functional-task.md) that currently
+reports **blocked**, not passing parity. It never
 deploys to Azure or calls a provider. Every `parity-summary.json` records Azure
 as **not covered by this change / blocked: no authorization**; historical
 manifest evidence is never promoted to evidence for the current wheel.
+
+The default parity selection includes this blocked Functional API reproduction,
+so the aggregate command exits nonzero until that case has full hosted evidence.
+Select `--examples official_langgraph_basic official_langgraph_calculator` to run
+only the previously passing lanes.
 
 ```bash
 make build
@@ -93,9 +100,10 @@ this is fake-model regression evidence, never original Anthropic parity.
 
 Other manifest cases are explicitly not wired: conversation/Postgres is `blocked`
 (provider authorization and equivalent database fixtures absent); interrupt/resume
-needs Command transport, checkpoint history and v3 probes; Functional API needs
-scalar/task probes; streaming needs v2 updates and timing probes; parallel Send
-needs reducer membership and causal-order probes. The latter four stay `unverified`.
+needs Command transport, checkpoint history and v3 probes; streaming needs v2 updates
+and timing probes; parallel Send needs reducer membership and causal-order probes.
+Those three stay `unverified`. Functional API is wired but blocked by scalar
+input/null replay rejection and scalar state loss, documented in its reproduction.
 The legacy fake/Blob conversation checker remains available outside `--parity`,
 but its differing backends cannot establish original Postgres parity. No adapter
 logic is rewritten to make comparisons pass; mismatches require separate findings.
