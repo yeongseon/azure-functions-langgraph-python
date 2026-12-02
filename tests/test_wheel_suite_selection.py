@@ -14,6 +14,7 @@ def test_wheel_config_collects_runtime_but_not_repository_tooling(tmp_path: Path
         "test_official_langgraph_conversation_example.py",
         "test_upstream_certification.py",
         "test_example_install_certification.py",
+        "test_shared_parity.py",
     ):
         (tmp_path / name).write_text("def test_example():\n    assert True\n")
     for name in (
@@ -41,4 +42,4 @@ def test_wheel_config_collects_runtime_but_not_repository_tooling(tmp_path: Path
     )
     # Then the runtime test survives and source tooling is never imported.
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "5 tests collected" in result.stdout
+    assert "6 tests collected" in result.stdout
