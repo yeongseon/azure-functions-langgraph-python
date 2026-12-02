@@ -74,8 +74,14 @@ def source_files(root: Path, source: Source) -> tuple[Path, ...]:
     """Expand pinned roots plus recursively imported MDX snippets with deterministic ordering."""
     pending = [root / name for name in source.roots]
     files: set[Path] = set()
+    visited: set[Path] = set()
     while pending:
         path = pending.pop().resolve()
+        if not path.is_relative_to(root.resolve()):
+            raise ValueError(f"source path escapes checkout: {path}")
+        if path in visited:
+            continue
+        visited.add(path)
         if path.is_dir():
             pending.extend(sorted(path.iterdir()))
             continue
@@ -111,6 +117,9 @@ def enumerate_source(root: Path, source: Source) -> tuple[Occurrence, ...]:
                 )
             )
     for index, paths in enumerate(source.assemblies):
+        for name in paths:
+            if not (root / name).resolve().is_relative_to(root.resolve()):
+                raise ValueError(f"assembly path escapes checkout: {name}")
         code = "\n".join(unit.code for name in paths for unit in extract(root / name))
         occurrences.append(
             Occurrence(

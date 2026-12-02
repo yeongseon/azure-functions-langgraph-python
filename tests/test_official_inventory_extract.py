@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 
+from pydantic import ValidationError
 import pytest
 
 from tools.official_inventory_extract import check_checkout, enumerate_source, extract, source_files
@@ -153,3 +154,43 @@ def test_checkout_rejects_wrong_revision_or_dirty_content(
     # When checking the source, then stale or modified content cannot count as a pinned refresh.
     with pytest.raises(ValueError):
         check_checkout(tmp_path, source)
+
+
+@pytest.mark.parametrize("paths", [[], ["../outside.py"], ["/outside.py"]])
+def test_source_rejects_invalid_assembly_paths(source: Source, paths: list[str]) -> None:
+    raw = source.model_dump()
+    raw["assemblies"] = [paths]
+    with pytest.raises(ValidationError):
+        Source.model_validate_json(json.dumps(raw))
+
+
+def test_source_traversal_terminates_on_directory_symlink_cycle(
+    tmp_path: Path,
+    source: Source,
+) -> None:
+    (tmp_path / "cycle").symlink_to(tmp_path, target_is_directory=True)
+    (tmp_path / "graph.py").write_text("print(1)\n")
+    source = source.model_copy(update={"roots": (".",)})
+    assert source_files(tmp_path, source) == (tmp_path / "graph.py",)
+
+
+def test_source_traversal_rejects_symlink_escape(tmp_path: Path, source: Source) -> None:
+    (tmp_path / "escape").symlink_to(tmp_path.parent, target_is_directory=True)
+    source = source.model_copy(update={"roots": (".",)})
+    with pytest.raises(ValueError, match="escapes checkout"):
+        source_files(tmp_path, source)
+
+
+def test_assembly_rejects_symlink_escape(tmp_path: Path, source: Source) -> None:
+    (tmp_path / "page.mdx").write_text("```python\nx = 1\n```\n")
+    (tmp_path / "escape.py").symlink_to(tmp_path.parent / "outside.py")
+    source = source.model_copy(update={"assemblies": (("escape.py",),)})
+    with pytest.raises(ValueError, match="assembly path escapes"):
+        enumerate_source(tmp_path, source)
+
+
+def test_assembly_rejects_missing_file(tmp_path: Path, source: Source) -> None:
+    (tmp_path / "page.mdx").write_text("```python\nx = 1\n```\n")
+    source = source.model_copy(update={"assemblies": (("missing.py",),)})
+    with pytest.raises(FileNotFoundError):
+        enumerate_source(tmp_path, source)

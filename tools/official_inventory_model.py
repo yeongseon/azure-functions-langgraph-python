@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Text = Annotated[str, Field(min_length=1)]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -47,7 +48,24 @@ class Source(Record):
     roots: tuple[Text, ...] = Field(min_length=1)
     extraction_rule: Literal["python-units-v1"]
     gaps: tuple[Text, ...]
-    assemblies: tuple[tuple[Text, ...], ...] = ()
+    assemblies: tuple[Annotated[tuple[Text, ...], Field(min_length=1)], ...] = ()
+
+    @field_validator("roots")
+    @classmethod
+    def relative_roots(cls, paths: tuple[str, ...]) -> tuple[str, ...]:
+        for path in paths:
+            if PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts:
+                raise ValueError(f"source path must be checkout-relative: {path}")
+        return paths
+
+    @field_validator("assemblies")
+    @classmethod
+    def relative_assemblies(
+        cls, groups: tuple[tuple[str, ...], ...]
+    ) -> tuple[tuple[str, ...], ...]:
+        for paths in groups:
+            cls.relative_roots(paths)
+        return groups
 
 
 class Occurrence(Record):
