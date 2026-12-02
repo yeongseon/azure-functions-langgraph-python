@@ -41,7 +41,11 @@ class Observation(Record):
 
 class Evidence(Record):
     case_id: Literal[
-        "basic-stategraph", "calculator-tools", "functional-task", "interrupt-resume", "streaming-updates"
+        "basic-stategraph",
+        "calculator-tools",
+        "functional-task",
+        "interrupt-resume",
+        "streaming-updates",
     ]
     level: Literal["registered-handler", "local-host"]
     outcome: Literal["pass", "fail", "blocked"]
