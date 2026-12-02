@@ -302,61 +302,6 @@
       "expires": "2027-01-20",
       "source": "[\"process\",\"=\",\"subprocess\",\".\",\"run\",\"(\",\"[\",\"sys\",\".\",\"executable\",\",\",\"\\\"-m\\\"\",\",\",\"\\\"pip_audit\\\"\",\",\",\"\\\"-r\\\"\",\",\",\"str\",\"(\",\"requirements\",\")\",\",\",\"\\\"--no-deps\\\"\",\",\",\"\\\"--disable-pip\\\"\",\",\",\"\\\"--format\\\"\",\",\",\"\\\"json\\\"\",\",\",\"\\\"--progress-spinner\\\"\",\",\",\"\\\"off\\\"\",\",\",\"*\",\"(\",\"arg\",\"for\",\"advisory\",\"in\",\"ignores\",\"for\",\"arg\",\"in\",\"(\",\"\\\"--ignore-vuln\\\"\",\",\",\"advisory\",\")\",\")\",\",\",\"]\",\",\",\"capture_output\",\"=\",\"True\",\",\",\"text\",\"=\",\"True\",\",\",\"check\",\"=\",\"False\",\",\",\"timeout\",\"=\",\"300\",\",\",\")\"]",
       "occurrence": 1
-    },
-    {
-      "id": "B404",
-      "file": "tools/official_inventory_extract.py",
-      "kind": "reviewed-static",
-      "reason": "Import of subprocess for fixed-argument git revision and cleanliness checks; no shell",
-      "owner": "yeongseon",
-      "added": "2026-12-02",
-      "expires": "2027-03-01",
-      "source": "[\"import\",\"subprocess\"]",
-      "occurrence": 1
-    },
-    {
-      "id": "B603",
-      "file": "tools/official_inventory_extract.py",
-      "kind": "reviewed-static",
-      "reason": "git rev-parse uses explicit argv with the checkout path as a single operand; no shell",
-      "owner": "yeongseon",
-      "added": "2026-12-02",
-      "expires": "2027-03-01",
-      "source": "[\"revision\",\"=\",\"subprocess\",\".\",\"run\",\"(\",\"[\",\"\\\"git\\\"\",\",\",\"\\\"-C\\\"\",\",\",\"str\",\"(\",\"root\",\")\",\",\",\"\\\"rev-parse\\\"\",\",\",\"\\\"HEAD\\\"\",\"]\",\",\",\"check\",\"=\",\"True\",\",\",\"capture_output\",\"=\",\"True\",\",\",\"text\",\"=\",\"True\",\",\",\"env\",\"=\",\"{\",\"**\",\"os\",\".\",\"environ\",\",\",\"\\\"GIT_MASTER\\\"\",\":\",\"\\\"1\\\"\",\"}\",\",\",\")\",\".\",\"stdout\",\".\",\"strip\",\"(\",\")\"]",
-      "occurrence": 1
-    },
-    {
-      "id": "B607",
-      "file": "tools/official_inventory_extract.py",
-      "kind": "reviewed-static",
-      "reason": "git resolved from controlled developer/CI PATH",
-      "owner": "yeongseon",
-      "added": "2026-12-02",
-      "expires": "2027-03-01",
-      "source": "[\"revision\",\"=\",\"subprocess\",\".\",\"run\",\"(\",\"[\",\"\\\"git\\\"\",\",\",\"\\\"-C\\\"\",\",\",\"str\",\"(\",\"root\",\")\",\",\",\"\\\"rev-parse\\\"\",\",\",\"\\\"HEAD\\\"\",\"]\",\",\",\"check\",\"=\",\"True\",\",\",\"capture_output\",\"=\",\"True\",\",\",\"text\",\"=\",\"True\",\",\",\"env\",\"=\",\"{\",\"**\",\"os\",\".\",\"environ\",\",\",\"\\\"GIT_MASTER\\\"\",\":\",\"\\\"1\\\"\",\"}\",\",\",\")\",\".\",\"stdout\",\".\",\"strip\",\"(\",\")\"]",
-      "occurrence": 1
-    },
-    {
-      "id": "B603",
-      "file": "tools/official_inventory_extract.py",
-      "kind": "reviewed-static",
-      "reason": "git status uses explicit argv with the checkout path as a single operand; no shell",
-      "owner": "yeongseon",
-      "added": "2026-12-02",
-      "expires": "2027-03-01",
-      "source": "[\"dirty\",\"=\",\"subprocess\",\".\",\"run\",\"(\",\"[\",\"\\\"git\\\"\",\",\",\"\\\"-C\\\"\",\",\",\"str\",\"(\",\"root\",\")\",\",\",\"\\\"status\\\"\",\",\",\"\\\"--porcelain\\\"\",\"]\",\",\",\"check\",\"=\",\"True\",\",\",\"capture_output\",\"=\",\"True\",\",\",\"text\",\"=\",\"True\",\",\",\"env\",\"=\",\"{\",\"**\",\"os\",\".\",\"environ\",\",\",\"\\\"GIT_MASTER\\\"\",\":\",\"\\\"1\\\"\",\"}\",\",\",\")\",\".\",\"stdout\"]",
-      "occurrence": 1
-    },
-    {
-      "id": "B607",
-      "file": "tools/official_inventory_extract.py",
-      "kind": "reviewed-static",
-      "reason": "git resolved from controlled developer/CI PATH",
-      "owner": "yeongseon",
-      "added": "2026-12-02",
-      "expires": "2027-03-01",
-      "source": "[\"dirty\",\"=\",\"subprocess\",\".\",\"run\",\"(\",\"[\",\"\\\"git\\\"\",\",\",\"\\\"-C\\\"\",\",\",\"str\",\"(\",\"root\",\")\",\",\",\"\\\"status\\\"\",\",\",\"\\\"--porcelain\\\"\",\"]\",\",\",\"check\",\"=\",\"True\",\",\",\"capture_output\",\"=\",\"True\",\",\",\"text\",\"=\",\"True\",\",\",\"env\",\"=\",\"{\",\"**\",\"os\",\".\",\"environ\",\",\",\"\\\"GIT_MASTER\\\"\",\":\",\"\\\"1\\\"\",\"}\",\",\",\")\",\".\",\"stdout\"]",
-      "occurrence": 1
     }
   ]
 }
