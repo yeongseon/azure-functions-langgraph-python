@@ -1,0 +1,168 @@
+"""Fail-closed, payload-free evidence for the existing example certifier."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from typing import Annotated, ClassVar, Final, Literal, TypedDict
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+WIRED: Final = {
+    "basic-stategraph": "official_langgraph_basic",
+    "calculator-tools": "official_langgraph_calculator",
+}
+DEFERRED: Final = {
+    "conversation-postgres": (
+        "blocked: no authorized provider or configured Postgres; "
+        "legacy fake/Blob checks are not equivalent backend evidence"
+    ),
+    "interrupt-resume": "not wired: Command transport, checkpoint history and v3 probes",
+    "functional-task": "not wired: scalar input and task/checkpoint probes remain follow-up work",
+    "streaming-updates": "not wired: v2 updates and incremental timing probes",
+    "parallel-send": "not wired: reducer membership and causal ordering probes",
+}
+AZURE: Final = "not covered by this change / blocked: no authorization"
+
+
+class Record(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+
+class Observation(Record):
+    output: JsonValue
+    error: str | None
+    events: Annotated[list[JsonValue], Field(min_length=1)]
+
+
+class Evidence(Record):
+    case_id: Literal["basic-stategraph", "calculator-tools"]
+    level: Literal["registered-handler", "local-host"]
+    outcome: Literal["pass", "fail"]
+    comparisons: dict[str, bool]
+    fingerprints: dict[str, str]
+    environment: dict[str, str]
+    source_diff: str
+    source_sha256: str
+    model: str
+    inputs: list[dict[str, JsonValue]]
+    backend: Literal["none"] = "none"
+    not_applicable: tuple[str, ...] = (
+        "checkpoint state/history: upstream has no checkpointer",
+        "interrupt/resume: upstream has no interrupt",
+    )
+
+
+class CaseResult(TypedDict):
+    id: str
+    status: str
+    reason: str
+    evidence: list[dict[str, JsonValue]]
+    source: dict[str, JsonValue]
+
+
+def fingerprint(value: JsonValue) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def compare(native: list[Observation], hosted: list[Observation]) -> dict[str, bool]:
+    """Missing observations and any changed field fail, including final state in output."""
+    if not native or len(native) != len(hosted):
+        return {"complete": False}
+    return {
+        f"{index}:{field}": getattr(left, field) == getattr(right, field)
+        for index, (left, right) in enumerate(zip(native, hosted, strict=True))
+        for field in Observation.model_fields
+    }
+
+
+def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
+    """A missing, malformed, wrong-case, incomplete or failed report is never a pass."""
+    evidence = Evidence.model_validate_json(path.read_text())
+    expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
+    if (
+        evidence.case_id != case_id
+        or evidence.level != level
+        or evidence.outcome != "pass"
+        or set(evidence.comparisons) != expected
+        or not all(evidence.comparisons.values())
+        or set(evidence.fingerprints) != {"native", "hosted"}
+        or not evidence.environment
+        or not evidence.source_sha256
+        or evidence.fingerprints.get("native") != evidence.fingerprints.get("hosted")
+    ):
+        raise RuntimeError("missing or failed parity evidence")
+    return evidence
+
+
+def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -> bool:
+    """Inventory all selected manifest cases, never inherit historical evidence status."""
+    # The manifest validator remains the only schema authority. Loading by path keeps
+    # the repository src directory off the installed-wheel interpreter's import path.
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "_parity_manifest", root / "tools/official_example_manifest.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("manifest validator unavailable")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    manifest = module.load_manifest()
+    rows = []
+    complete = True
+    for case in manifest.cases:
+        row: CaseResult = {
+            "id": case.id,
+            "status": "unverified",
+            "reason": "not selected",
+            "evidence": [],
+            "source": case.source.model_dump(mode="json"),
+        }
+        example = WIRED.get(case.id)
+        if example is None:
+            row["reason"] = DEFERRED[case.id]
+            row["status"] = "blocked" if case.id == "conversation-postgres" else "unverified"
+        elif example in examples:
+            try:
+                for level, filename in (
+                    ("registered-handler", "parity.json"),
+                    *(([("local-host", "local-host.json")]) if local_host else []),
+                ):
+                    path = output / example / filename
+                    evidence = require_evidence(path, case.id, level)
+                    row["evidence"].append(evidence.model_dump(mode="json"))
+                row["status"] = (
+                    "substituted-partial"
+                    if case.id == "calculator-tools"
+                    else "local-host verified"
+                    if local_host
+                    else "baseline-only"
+                )
+                row["reason"] = (
+                    "fake-model regression only; original provider blocked: no authorization"
+                    if case.id == "calculator-tools"
+                    else "native and registered-handler comparison passed"
+                )
+            except (OSError, ValueError, RuntimeError):
+                complete = False
+                row["status"] = "blocked"
+                row["reason"] = "missing, malformed or failed evidence; not verified"
+        rows.append(row)
+    (output / "parity-summary.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "azure": AZURE,
+                "local_host": "requested" if local_host else "skipped: --local-host not enabled",
+                "selected_evidence_complete": complete,
+                "cases": rows,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    return complete
