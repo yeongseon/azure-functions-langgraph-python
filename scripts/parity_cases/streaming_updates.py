@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import hashlib
-import inspect
 import json
 from pathlib import Path
 import tempfile
@@ -44,6 +43,22 @@ def payloads() -> list[dict[str, JsonValue]]:
         }
         for value in inputs
     ]
+
+
+def stream_v2_blocker() -> str | None:
+    """Probe emitted v2 envelopes; older graphs may silently accept version in kwargs."""
+    stream = getattr(graph(), "stream")
+    parts = list(stream({"topic": "ice cream"}, stream_mode="updates", version="v2"))
+    if parts != [
+        {"type": "updates", "ns": (), "data": {"refine_topic": {"topic": "ice cream and cats"}}},
+        {
+            "type": "updates",
+            "ns": (),
+            "data": {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
+        },
+    ]:
+        return "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
+    return None
 
 
 def parse_sse(body: str) -> list[JsonValue]:
@@ -160,7 +175,8 @@ def true_transport() -> Transport:
 def run(call: Transport | None = None) -> Evidence:
     from certify_parity import environment
 
-    supports_v2 = "version" in inspect.signature(graph().stream).parameters
+    blocker = stream_v2_blocker()
+    supports_v2 = blocker is None
     native_trace = native() if supports_v2 else []
     buffered = hosted(call or buffered_transport()) if supports_v2 else []
     comparisons = compare(native_trace, buffered)
@@ -175,9 +191,7 @@ def run(call: Transport | None = None) -> Evidence:
         case_id="streaming-updates",
         level="local-host" if call else "registered-handler",
         outcome="blocked" if not supports_v2 else "pass" if all(comparisons.values()) else "fail",
-        blocked_reason=None
-        if supports_v2
-        else "blocked: installed LangGraph lacks stream version=v2",
+        blocked_reason=blocker,
         comparisons=comparisons,
         fingerprints={
             "native": fingerprint([r.model_dump(mode="json") for r in native_trace]),

@@ -41,11 +41,28 @@ def test_streaming_matches_native_without_invoke(streaming: ModuleType) -> None:
         assert "lacks stream version=v2" in report.blocked_reason
 
 
+def test_ignored_version_keyword_is_blocked(
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    # Given a graph accepting version but emitting legacy updates.
+    legacy = list(streaming.graph().stream({"topic": "ice cream"}, stream_mode="updates"))
+    monkeypatch.setattr(
+        streaming, "graph", lambda: SimpleNamespace(stream=lambda *args, **kwargs: iter(legacy))
+    )
+    # When probing emitted behavior, then accepting the keyword cannot imply v2 support.
+    assert streaming.stream_v2_blocker() == (
+        "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
+    )
+
+
 @pytest.mark.parametrize("mutation", ["payload", "order", "terminal", "event", "missing", "error"])
 def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) -> None:
     # Given a real transport with corrupted stream evidence.
-    if "version" not in streaming.inspect.signature(streaming.graph().stream).parameters:
-        pytest.skip("LangGraph lacks version=v2")
+    blocker = streaming.stream_v2_blocker()
+    if blocker is not None:
+        pytest.skip(blocker)
     original = streaming.buffered_transport()
 
     def corrupt(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
