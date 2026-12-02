@@ -125,6 +125,10 @@ def payloads(example: str) -> list[dict[str, JsonValue]]:
         from parity_cases.functional_task import payloads as functional_payloads
 
         return functional_payloads()
+    if example == "official_langgraph_interrupt":
+        from parity_cases.interrupt_resume import payloads as interrupt_payloads
+
+        return interrupt_payloads()
     inputs: list[JsonValue] = (
         [{"messages": [{"role": "human", "content": "Hi"}]}, {"extra_field": 0}]
         if example == "official_langgraph_basic"
@@ -228,6 +232,10 @@ def run(example: str, call: Transport | None = None) -> Evidence:
         from parity_cases.functional_task import run as run_functional
 
         return run_functional(call)
+    if example == "official_langgraph_interrupt":
+        from parity_cases.interrupt_resume import run as run_interrupt
+
+        return run_interrupt(call)
     diff, source_hash = source_info(example)
     blocker = calculator_import_blocker() if example == "official_langgraph_calculator" else None
     native = [] if blocker else native_observations(example)
