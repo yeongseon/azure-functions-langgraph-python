@@ -16,13 +16,13 @@ WIRED: Final = {
     "basic-stategraph": "official_langgraph_basic",
     "calculator-tools": "official_langgraph_calculator",
     "functional-task": "official_langgraph_functional",
+    "interrupt-resume": "official_langgraph_interrupt",
 }
 DEFERRED: Final = {
     "conversation-postgres": (
         "blocked: no authorized provider or configured Postgres; "
         "legacy fake/Blob checks are not equivalent backend evidence"
     ),
-    "interrupt-resume": "not wired: Command transport, checkpoint history and v3 probes",
     "streaming-updates": "not wired: v2 updates and incremental timing probes",
     "parallel-send": "not wired: reducer membership and causal ordering probes",
 }
@@ -40,7 +40,7 @@ class Observation(Record):
 
 
 class Evidence(Record):
-    case_id: Literal["basic-stategraph", "calculator-tools", "functional-task"]
+    case_id: Literal["basic-stategraph", "calculator-tools", "functional-task", "interrupt-resume"]
     level: Literal["registered-handler", "local-host"]
     outcome: Literal["pass", "fail", "blocked"]
     blocked_reason: str | None = None
@@ -53,6 +53,7 @@ class Evidence(Record):
     inputs: list[dict[str, JsonValue]]
     backend: str = "none"
     diagnostics: dict[str, JsonValue] = Field(default_factory=dict)
+    checks: dict[str, JsonValue] = Field(default_factory=dict)
     not_applicable: tuple[str, ...] = (
         "checkpoint state/history: upstream has no checkpointer",
         "interrupt/resume: upstream has no interrupt",

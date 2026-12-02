@@ -194,6 +194,7 @@ PARITY_EXAMPLES: Final = (
     "official_langgraph_basic",
     "official_langgraph_calculator",
     "official_langgraph_functional",
+    "official_langgraph_interrupt",
 )
 GRAPH_NAMES.update(
     official_langgraph_basic="official_basic",
@@ -231,14 +232,13 @@ def _parse_upstream_arguments(
     )
     args = parser.parse_args(argv)
     if args.parity:
-        args.examples = args.examples or PARITY_EXAMPLES
+        args.examples = args.examples or PARITY_EXAMPLES[:3]
         if any(example not in PARITY_EXAMPLES for example in args.examples):
             parser.error("--parity requires a wired official case; see report for deferred cases")
-    elif args.examples and any(
-        example in {"official_langgraph_calculator", "official_langgraph_functional"}
-        for example in args.examples
-    ):
-        parser.error("calculator and functional cases require the explicit --parity lane")
+    elif args.examples and any(example in PARITY_EXAMPLES[1:] for example in args.examples):
+        parser.error(
+            "calculator, functional and interrupt cases require the explicit --parity lane"
+        )
     return args
 
 
@@ -297,9 +297,7 @@ def _certify_examples(config: CertificationConfig) -> None:
             shutil.rmtree(example_output)
         example_output.mkdir(parents=True)
         requirements_example = (
-            "official_langgraph_basic"
-            if example in {"official_langgraph_calculator", "official_langgraph_functional"}
-            else example
+            "official_langgraph_basic" if example in PARITY_EXAMPLES[1:] else example
         )
         requirements = repo / "examples" / requirements_example / "requirements.txt"
         _install(config, requirements, venv)

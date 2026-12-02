@@ -172,9 +172,13 @@ def run(args: argparse.Namespace) -> None:
         app = root / "app"
         app.mkdir()
         if args.example == "official_langgraph_functional":
-            from parity_cases.functional_task import stage
+            from parity_cases.functional_task import stage as stage_functional
 
-            stage(app)
+            stage_functional(app)
+        elif args.example == "official_langgraph_interrupt":
+            from parity_cases.interrupt_resume import stage as stage_interrupt
+
+            stage_interrupt(app)
         elif args.example == "official_langgraph_calculator":
             from certify_parity import stage_calculator
 
@@ -269,6 +273,8 @@ def run(args: argparse.Namespace) -> None:
                         if args.example.endswith("functional")
                         else "official_calculator"
                     )
+                    if args.example == "official_langgraph_interrupt":
+                        name = "official_interrupt"
                     path = f"/api/graphs/{name}"
                     for rejected_key in ("", "wrong-" + key):
                         if (
@@ -285,10 +291,15 @@ def run(args: argparse.Namespace) -> None:
                         args.example,
                         lambda operation, payload: request_text(
                             args.host_port,
-                            path + "/threads/functional-state-probe/state"
+                            "/api/parity-trace"
+                            if operation == "trace"
+                            else path + "/threads/functional-state-probe/state"
+                            if operation == "state"
+                            and args.example == "official_langgraph_functional"
+                            else path + "/threads/" + str(payload["thread_id"]) + "/state"
                             if operation == "state"
                             else path + "/" + operation,
-                            None if operation == "state" else payload,
+                            None if operation in {"state", "trace"} else payload,
                             key,
                         ),
                     ).model_dump(mode="json")
@@ -339,6 +350,7 @@ if __name__ == "__main__":
             "official_langgraph_conversation",
             "official_langgraph_calculator",
             "official_langgraph_functional",
+            "official_langgraph_interrupt",
         ),
     )
     parser.add_argument("--host-port", type=int, default=7571)
