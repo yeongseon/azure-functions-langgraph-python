@@ -294,7 +294,8 @@ def run(args: argparse.Namespace) -> None:
                             "/api/parity-trace"
                             if operation == "trace"
                             else path + "/threads/functional-state-probe/state"
-                            if operation == "state" and args.example == "official_langgraph_functional"
+                            if operation == "state"
+                            and args.example == "official_langgraph_functional"
                             else path + "/threads/" + str(payload["thread_id"]) + "/state"
                             if operation == "state"
                             else path + "/" + operation,
