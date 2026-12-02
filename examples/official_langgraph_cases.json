@@ -95,22 +95,22 @@
       "id": "functional-task",
       "source": {
         "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
-        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx"],
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx", "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-exec-py.mdx"],
         "attribution": "LangChain official Functional API task overview; Copyright (c) 2025 LangChain",
         "license": "MIT",
         "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
       },
-      "assembly": "Copy the complete Python fence defining checkpointer, @task slow_computation and @entrypoint my_workflow. Append result = my_workflow.invoke(3, {'configurable': {'thread_id': 'workflow-1'}}). Register the entrypoint object directly in later hosted work; do not rewrite as StateGraph.",
+      "assembly": "The task URL contains only @task; the adjacent task-exec URL at the same revision contains the complete workflow. Copy that complete fence unchanged (scripts/upstream_baselines/functional_task.py), with its InMemorySaver, @task slow_computation and @entrypoint my_workflow. Invoke integer 3 on thread workflow-1 and register the entrypoint directly. Only attribution and hosting driver are added; no StateGraph rewrite.",
       "dependencies": ["langgraph"],
       "model": "None",
       "backend": "InMemorySaver",
       "input": "Integer 3 and config configurable.thread_id='workflow-1'",
       "expected_behavior": "Task multiplies input by two; future.result() and entrypoint result equal 6. Compare native/hosted scalar input/output and checkpoint/task results; replay requires separate evidence.",
-      "status": "unverified",
-      "evidence": [],
+      "status": "blocked",
+      "evidence": ["docs/testing-functional-task.md", "tests/test_parity_functional_task.py"],
       "issues": [1111, 1115],
-      "runner": "Not an existing choice. #1111/#1115 add scalar input/output baseline and handler/host probes against the protocol-based registration; report serialization/protocol mismatches instead of changing the workflow.",
-      "limitations": ["No hosted Functional API evidence yet; current native request shape may not accept this scalar input.", "No interrupt in this selection; interrupt/resume is covered separately. In-memory state does not establish restart recovery."]
+      "runner": "--parity --examples official_langgraph_functional; native invoke/task/checkpoint/replay baseline and direct Pregel registration, with optional --local-host. Reports blocked rather than passing on scalar invoke/null replay rejection and scalar state loss. See docs/testing-functional-task.md for reproduction and recorded local evidence.",
+      "limitations": ["Pregel registration succeeds; native HTTP InvokeRequest rejects scalar 3 and null replay with 422 dict_type, blocking hosted invoke/task/replay comparison.", "After a native-only preseed on a separate thread, hosted state values={} loses native scalar 6; this is a serialization mismatch, not successful hosted execution.", "No interrupt in this selection; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure: not covered: no authorization."]
     },
     {
       "id": "streaming-updates",

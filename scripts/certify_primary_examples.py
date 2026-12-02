@@ -190,7 +190,11 @@ def _certify_negative_fixture(config: CertificationConfig, repo: Path) -> None:
 
 
 OFFICIAL_EXAMPLES: Final = ("official_langgraph_basic", "official_langgraph_conversation")
-PARITY_EXAMPLES: Final = ("official_langgraph_basic", "official_langgraph_calculator")
+PARITY_EXAMPLES: Final = (
+    "official_langgraph_basic",
+    "official_langgraph_calculator",
+    "official_langgraph_functional",
+)
 GRAPH_NAMES.update(
     official_langgraph_basic="official_basic",
     official_langgraph_conversation="official_conversation",
@@ -213,7 +217,7 @@ def _parse_upstream_arguments(
     parser.add_argument(
         "--examples",
         nargs="+",
-        choices=(*PRIMARY_EXAMPLES, *OFFICIAL_EXAMPLES, "official_langgraph_calculator"),
+        choices=(*PRIMARY_EXAMPLES, *OFFICIAL_EXAMPLES, *PARITY_EXAMPLES),
     )
     parser.add_argument(
         "--parity", action="store_true", help="Compare wired manifest cases locally; never Azure"
@@ -229,11 +233,12 @@ def _parse_upstream_arguments(
     if args.parity:
         args.examples = args.examples or PARITY_EXAMPLES
         if any(example not in PARITY_EXAMPLES for example in args.examples):
-            parser.error(
-                "--parity wires only basic and fake calculator; see report for deferred cases"
-            )
-    elif args.examples and "official_langgraph_calculator" in args.examples:
-        parser.error("calculator requires the explicitly substituted --parity lane")
+            parser.error("--parity requires a wired official case; see report for deferred cases")
+    elif args.examples and any(
+        example in {"official_langgraph_calculator", "official_langgraph_functional"}
+        for example in args.examples
+    ):
+        parser.error("calculator and functional cases require the explicit --parity lane")
     return args
 
 
@@ -292,7 +297,9 @@ def _certify_examples(config: CertificationConfig) -> None:
             shutil.rmtree(example_output)
         example_output.mkdir(parents=True)
         requirements_example = (
-            "official_langgraph_basic" if example == "official_langgraph_calculator" else example
+            "official_langgraph_basic"
+            if example in {"official_langgraph_calculator", "official_langgraph_functional"}
+            else example
         )
         requirements = repo / "examples" / requirements_example / "requirements.txt"
         _install(config, requirements, venv)
