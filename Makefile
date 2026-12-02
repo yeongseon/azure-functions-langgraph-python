@@ -113,6 +113,10 @@ test-metadata:
 certify-examples-published: ensure-hatch
 	@$(HATCH) run python scripts/certify_primary_examples.py published
 
+.PHONY: validate-official-examples
+validate-official-examples: ensure-hatch
+	@$(HATCH) run python -m tools.official_example_manifest
+
 .PHONY: certify-examples-candidate
 certify-examples-candidate: ensure-hatch
 	@test -n "$(WHEEL)" || (echo "WHEEL=/path/to/candidate.whl is required" && exit 2)

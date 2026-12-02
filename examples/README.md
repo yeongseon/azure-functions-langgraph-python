@@ -76,6 +76,40 @@ ports, baseline substitutions and recorded local scope. This adds no Azure CI
 step or release gate; the manual Azure runs recorded in the two example READMEs
 are one-off evidence, not release certification.
 
+## Representative official scenarios
+
+[`official_langgraph_cases.json`](official_langgraph_cases.json) selects seven
+official Python scenarios, not a universal coverage inventory. Schema version 1
+is enforced by `tools/official_example_manifest.py` and its negative tests in
+`make test`; run `make validate-official-examples` to check the file alone.
+Validation checks structure, pinned URL/revision consistency and evidence presence,
+not upstream availability, license interpretation or behavioral parity.
+
+Each case records immutable source and license links, runnable snippet assembly,
+dependencies, model/backend, input, expected behavior, evidence, limitations and
+the follow-up issues that own native-versus-hosted comparison. Preserve the MIT
+notice when assembling source. Dependency names are assembly requirements, not
+newly certified locks; a future execution must retain its exact resolved inventory.
+
+Evidence statuses mean: `unverified` (selected, not executed), `baseline-only`
+(native only), `local-host verified` (real Core Tools), `Azure verified`
+(scoped live deployment), `substituted-partial` (changed model/backend or execution
+contract), `blocked` (a named prerequisite prevents execution), and `unsupported`
+(a demonstrated unsupported contract). Execution claims require evidence references.
+Historical evidence applies only to its recorded date, versions and transport,
+never automatically to the current wheel. No new cloud or provider run is claimed.
+
+The existing runner does **not** consume this manifest yet. `runner` records its
+current selection or the precise extension needed under the
+[shared comparison runner issue](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1111).
+`make certify-examples-published` already includes the basic case and the existing
+fake/Blob conversation substitution; `make certify-examples-candidate WHEEL=<wheel>`
+does the same with a wheel from `make build`. For the existing opt-in host command,
+ports and cleanup, follow the [conversation README](official_langgraph_conversation/README.md#repeatable-published-wheel-and-candidate-check).
+Those checks do not establish original Anthropic/Postgres parity. New selections
+provide native assembly instructions, not new runner choices; do not pass their
+ids to `--examples` until the corresponding comparison work is implemented.
+
 ## Picking an example
 
 > **Learning path (focused samples, not a cumulative build):** `azure_openai_agent` (real model) → `conversation_memory` (in-memory per-thread memory) → `tool_calling_agent` (tool loop, no checkpointer) → `production_persistent_agent` (single chat node with Azure Blob persistence, no tool loop). Each is a standalone app showing one capability; see the capabilities table in the [root README](../README.md#recommended-learning-path). Per-`thread_id` separation is not authenticated user ownership.
