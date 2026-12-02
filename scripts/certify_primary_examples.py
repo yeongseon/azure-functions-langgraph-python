@@ -190,6 +190,7 @@ def _certify_negative_fixture(config: CertificationConfig, repo: Path) -> None:
 
 
 OFFICIAL_EXAMPLES: Final = ("official_langgraph_basic", "official_langgraph_conversation")
+PARITY_EXAMPLES: Final = ("official_langgraph_basic", "official_langgraph_calculator")
 GRAPH_NAMES.update(
     official_langgraph_basic="official_basic",
     official_langgraph_conversation="official_conversation",
@@ -202,13 +203,21 @@ class CertificationConfig(_PrimaryCertificationConfig):
     local_host: bool = False
     host_port: int = 7571
     storage_port: int = 15000
+    parity: bool = False
 
 
 def _parse_upstream_arguments(
     parser: argparse.ArgumentParser, argv: list[str] | None
 ) -> argparse.Namespace:
     parser.add_argument("--uv", default=os.environ.get("UV", "uv"))
-    parser.add_argument("--examples", nargs="+", choices=(*PRIMARY_EXAMPLES, *OFFICIAL_EXAMPLES))
+    parser.add_argument(
+        "--examples",
+        nargs="+",
+        choices=(*PRIMARY_EXAMPLES, *OFFICIAL_EXAMPLES, "official_langgraph_calculator"),
+    )
+    parser.add_argument(
+        "--parity", action="store_true", help="Compare wired manifest cases locally; never Azure"
+    )
     parser.add_argument(
         "--local-host", action="store_true", help="Run upstream hosts with key auth"
     )
@@ -216,7 +225,16 @@ def _parse_upstream_arguments(
     parser.add_argument(
         "--storage-port", type=int, default=15000, help="First of three Azurite ports"
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.parity:
+        args.examples = args.examples or PARITY_EXAMPLES
+        if any(example not in PARITY_EXAMPLES for example in args.examples):
+            parser.error(
+                "--parity wires only basic and fake calculator; see report for deferred cases"
+            )
+    elif args.examples and "official_langgraph_calculator" in args.examples:
+        parser.error("calculator requires the explicitly substituted --parity lane")
+    return args
 
 
 def _config_with_upstream(
@@ -238,6 +256,7 @@ def _config_with_upstream(
         local_host=args.local_host,
         host_port=args.host_port,
         storage_port=args.storage_port,
+        parity=args.parity,
     )
 
 
@@ -245,6 +264,8 @@ def _isolated_venv_env(venv: Path) -> dict[str, str]:
     env = {**os.environ, "VIRTUAL_ENV": str(venv), "UV_LINK_MODE": "copy"}
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
+    env["LANGCHAIN_TRACING_V2"] = "false"
+    env["LANGSMITH_TRACING"] = "false"
     env["PATH"] = str(venv / "bin") + os.pathsep + os.environ.get("PATH", "")
     return env
 
@@ -259,7 +280,7 @@ def _smoke(example: str, venv: Path, repo: Path, lane: str) -> tuple[str, str]:
     return _primary_smoke(example, venv, repo, lane)
 
 
-def certify(config: CertificationConfig) -> None:
+def _certify_examples(config: CertificationConfig) -> None:
     repo = Path(__file__).resolve().parents[1]
     config.output_dir.mkdir(parents=True, exist_ok=True)
     _certify_negative_fixture(config, repo)
@@ -270,15 +291,34 @@ def certify(config: CertificationConfig) -> None:
         if example_output.exists():
             shutil.rmtree(example_output)
         example_output.mkdir(parents=True)
-        requirements = repo / "examples" / example / "requirements.txt"
+        requirements_example = (
+            "official_langgraph_basic" if example == "official_langgraph_calculator" else example
+        )
+        requirements = repo / "examples" / requirements_example / "requirements.txt"
         _install(config, requirements, venv)
         env = _venv_env(venv)
         versions = _run([config.uv, "pip", "freeze"], env=env)
-        fake_output, real_output = _smoke(example, venv, repo, config.lane)
+        if config.parity:
+            _run(
+                [
+                    str(venv / "bin/python"),
+                    str(repo / "scripts/certify_upstream_examples.py"),
+                    example,
+                    "--parity",
+                    "--evidence",
+                    str(example_output / "parity.json"),
+                ],
+                env=env,
+                cwd=example_output,
+            )
+            fake_output = (example_output / "parity.json").read_text()
+            real_output = "blocked: no provider authorization; fake-model regression only\n"
+        else:
+            fake_output, real_output = _smoke(example, venv, repo, config.lane)
         (example_output / "installed-versions.txt").write_text(versions)
         (example_output / "fake-route-smoke.txt").write_text(fake_output)
         (example_output / "real-model-construction.txt").write_text(real_output)
-        if config.local_host and example in OFFICIAL_EXAMPLES:
+        if config.local_host and (example in OFFICIAL_EXAMPLES or config.parity):
             _run(
                 [
                     str(venv / "bin/python"),
@@ -290,6 +330,7 @@ def certify(config: CertificationConfig) -> None:
                     str(config.storage_port),
                     "--evidence",
                     str(example_output / "local-host.json"),
+                    *(["--parity"] if config.parity else []),
                 ],
                 env=env,
                 cwd=example_output,
@@ -300,14 +341,33 @@ def certify(config: CertificationConfig) -> None:
             "fake_smoke": f"{example}/fake-route-smoke.txt",
             "real_model": f"{example}/real-model-construction.txt",
         }
-        if config.local_host and example in OFFICIAL_EXAMPLES:
+        if config.local_host and (example in OFFICIAL_EXAMPLES or config.parity):
             summary[example]["local_host"] = f"{example}/local-host.json"
-        print(f"certified {config.lane}: {example}")
+        action = "collected parity observations" if config.parity else "certified"
+        print(f"{action} {config.lane}: {example}")
     (config.output_dir / "summary.json").write_text(
         json.dumps({"lane": config.lane, "python": config.python, "examples": summary}, indent=2)
         + "\n"
     )
     print(f"certification artifacts: {config.output_dir}")
+
+
+def certify(config: CertificationConfig) -> None:
+    if not config.parity:
+        _certify_examples(config)
+        return
+    from parity_report import manifest_report
+
+    config.output_dir.mkdir(parents=True, exist_ok=True)
+    for example in config.examples:
+        for filename in ("parity.json", "local-host.json"):
+            (config.output_dir / example / filename).unlink(missing_ok=True)
+    try:
+        _certify_examples(config)
+    finally:
+        complete = manifest_report(config.output_dir, config.examples, config.local_host)
+    if not complete:
+        raise RuntimeError("parity evidence incomplete; see parity-summary.json")
 
 
 if __name__ == "__main__":
