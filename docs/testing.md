@@ -118,7 +118,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 Use the actual built wheel and free ports. This explicit diagnostic selection
 **exits nonzero**: the official workflow is unsupported through native HTTP,
-not verified parity. It does not change the default basic/calculator selection.
+not verified parity. It preserves the default basic/calculator/Functional API selection.
 The focused transport defect is tracked in
 [#1128](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1128).
 `parity.json` and `local-host.json` retain failed comparisons, fingerprints,
