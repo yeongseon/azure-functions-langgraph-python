@@ -85,11 +85,11 @@
       "backend": "InMemorySaver; preserve unchanged for equivalent baseline/host comparison",
       "input": "{'action_details': 'Transfer $500', 'status': 'pending'}, config thread_id='approval-123'; then Command(resume=True) on same thread. False uses a separate fresh interrupted thread.",
       "expected_behavior": "Interrupt contains question/details and pending state; True resumes to approved, False to rejected. Compare thread identity, replay and invalid/missing resume behavior without promising exactly-once side effects.",
-      "status": "unverified",
-      "evidence": [],
+      "status": "unsupported",
+      "evidence": ["docs/testing.md#official-interrupt-and-resume-local-findings", "tests/test_parity_interrupt_resume.py", "scripts/parity_cases/interrupt_resume.py"],
       "issues": [1111, 1114, 1116],
-      "runner": "Not an existing choice. #1111/#1114 must add baseline/host probes for two calls, Command transport and interrupt payloads, and explicitly classify v3 event support; a plain invoke success is insufficient.",
-      "limitations": ["No hosted Command serialization or v3 event parity demonstrated.", "Process-local checkpoint lifetime only; no Durable/restart or exactly-once certification."]
+      "runner": "Explicit --parity --examples official_langgraph_interrupt selection; optional --local-host. Native original graph/InMemorySaver and v3 driver compared with installed-wheel native handler and Core Tools. Expected nonzero: resume-shaped dicts do not become Command and interrupts stringify. Default parity selection remains basic/calculator.",
+      "limitations": ["Demonstrated unsupported native HTTP Command resume and structured interrupt serialization on candidate 0.15.0 / LangGraph 1.2.25; not local-host verified parity.", "v3 stream_events and checkpoint history have no native HTTP routes. Missing Command resume raises an upstream UnboundLocalError on LangGraph 1.2.25; truthy non-boolean resume is accepted by the unchanged upstream node.", "Process-local checkpoint lifetime only; no Durable/restart or exactly-once certification. Azure not covered: no authorization."]
     },
     {
       "id": "functional-task",

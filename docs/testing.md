@@ -98,15 +98,59 @@ registered-handler observation; with a successful host it is `local-host verifie
 Calculator evidence stays `substituted-partial`, even when its local host passes:
 this is fake-model regression evidence, never original Anthropic parity.
 
-Other manifest cases are explicitly not wired: conversation/Postgres is `blocked`
-(provider authorization and equivalent database fixtures absent); interrupt/resume
-needs Command transport, checkpoint history and v3 probes; streaming needs v2 updates
-and timing probes; parallel Send needs reducer membership and causal-order probes.
-Those three stay `unverified`. Functional API is wired but blocked by scalar
+The explicit interrupt selection below records demonstrated unsupported transport,
+not a passing local-host classification. Other unwired cases: conversation/Postgres is `blocked`
+(provider authorization and equivalent database fixtures absent); streaming needs
+v2 updates and timing probes; parallel Send needs reducer membership and causal-order
+probes. Those two stay `unverified`. Functional API is wired but blocked by scalar
 input/null replay rejection and scalar state loss, documented in its reproduction.
 The legacy fake/Blob conversation checker remains available outside `--parity`,
 but its differing backends cannot establish original Postgres parity. No adapter
 logic is rewritten to make comparisons pass; mismatches require separate findings.
+
+#### Official interrupt and resume local findings
+
+```bash
+make build
+make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+  CERTIFY_ARGS='--parity --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/interrupt-parity'
+```
+
+Use the actual built wheel and free ports. This explicit diagnostic selection
+**exits nonzero**: the official workflow is unsupported through native HTTP,
+not verified parity. It does not change the default basic/calculator selection.
+The focused transport defect is tracked in
+[#1128](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1128).
+`parity.json` and `local-host.json` retain failed comparisons, fingerprints,
+package inventories, source hash, packaging difference and bounded checks;
+`parity-summary.json` fails closed rather than promoting partial observations.
+
+Observed locally on 2026-12-02: candidate wheel **0.15.0**, Python **3.11.15**,
+LangGraph **1.2.25**, checkpoint **4.3.2**, Core Tools **4.8.0**, Azurite **3.35.0**.
+The pinned MIT approval source was fetched at the manifest revision and retained
+in `scripts/upstream_baselines/interrupt-original.txt`. The hosted assembly removes
+only the interactive driver. Both executions keep `InMemorySaver`; a callback
+counts node entries without replacing node functions. There is no model to fake,
+no provider substitution, money transfer or other business side effect.
+
+| Contract | Native original graph | Registered handler and installed-wheel local host |
+| --- | --- | --- |
+| Interrupt | Structured question/details after consuming `initial.output` | HTTP 200, but `__interrupt__` contains string representations, not structured interrupt objects |
+| Pending state | `status=pending`, next node `approval` | State GET preserves both values and next node |
+| Thread identity | Correct thread resumes; another thread leaves original pending | Distinct thread attempt leaves original pending; thread selection is not authenticated ownership |
+| Resume decision | `Command(resume=True)` approves; False rejects on a separate thread | `input={"resume":true/false}` is ordinary state input, not a decoded Command; remains pending |
+| Node replay | Resuming enters approval once again from its beginning; pending checkpoint remains in history | Resume-shaped dict re-enters approval but interrupts again; no completed decision or exactly-once claim |
+| Missing resume | `Command()` raises upstream `UnboundLocalError` on this LangGraph version | Missing or null HTTP input returns 422 |
+| Non-boolean resume | `Command(resume="not-a-boolean")` approves because upstream uses truthiness | Resume-shaped string dict returns 200 but remains pending; not input validation parity |
+| Event/history API | Original v3 initial/resumed outputs consumed; native checkpoint history inspected | No native HTTP `stream_events(version="v3")` or history route; invoke is not v3 event parity |
+
+Local host keyless/wrong-key calls were rejected, the adapter import was proven
+installed, and worker/native dependency inventories matched. Owned process groups,
+temporary keys, logs and emulator storage were cleaned by the existing runner.
+Tests reject missing, mismatched, empty, wrong-case and wrong-level evidence.
+These are local findings only: **Azure not covered: no authorization**. No
+Durable host-restart certification, checkpoint fencing or exactly-once side-effect
+claim is made; those are not established by this process-local graph.
 
 Choose the cheapest level that can actually prove the claim. A mocked test never certifies real Azure behavior, and each level below says what it does not prove.
 
