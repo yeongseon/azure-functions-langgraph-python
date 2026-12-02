@@ -1,0 +1,214 @@
+"""Official updates/v2 parity, without invoke or a provider/model substitution."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import hashlib
+import inspect
+import json
+from pathlib import Path
+import tempfile
+from typing import Final
+
+import anyio
+import azure.functions as func
+from certify_upstream_examples import BASELINES, load_file
+from parity_report import Evidence, Observation, compare, fingerprint
+from pydantic import JsonValue
+
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.protocols import LangGraphLike
+from azure_functions_langgraph.streaming import StreamingLangGraphApp
+
+EXAMPLE: Final = "official_langgraph_streaming"
+SOURCE: Final = BASELINES / "streaming_updates.txt"
+Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
+
+
+def graph() -> LangGraphLike:
+    with tempfile.TemporaryDirectory(prefix="streaming-baseline-") as temporary:
+        path = Path(temporary) / "upstream.py"
+        path.write_text(SOURCE.read_text())
+        result: LangGraphLike = load_file(path, "_official_streaming_updates").graph
+    return result
+
+
+def payloads() -> list[dict[str, JsonValue]]:
+    inputs: list[JsonValue] = [{"topic": "ice cream"}, {"topic": 7}]
+    return [
+        {
+            "input": value,
+            "stream_mode": "updates",
+            "version": "v2",
+            "config": {},
+        }
+        for value in inputs
+    ]
+
+
+def parse_sse(body: str) -> list[JsonValue]:
+    """Strictly parse our finite SSE contract; only correlation IDs are discarded."""
+    events: list[JsonValue] = []
+    for frame in body.replace("\r\n", "\n").strip().split("\n\n"):
+        event_line, data_line = frame.splitlines()
+        if not event_line.startswith("event: ") or not data_line.startswith("data: "):
+            raise RuntimeError("malformed SSE frame")
+        name = event_line.removeprefix("event: ")
+        data = json.loads(data_line.removeprefix("data: "))
+        if name == "error" and not isinstance(data.pop("request_id", None), str):
+            raise RuntimeError("missing error correlation id")
+        events.append({"event": name, "data": data})
+    return events
+
+
+def native() -> list[Observation]:
+    results = []
+    for payload in payloads():
+        events: list[JsonValue] = []
+        error = None
+        try:
+            stream = getattr(graph(), "stream")
+            for part in stream(
+                payload["input"], payload["config"], stream_mode="updates", version="v2"
+            ):
+                events.append({"event": "data", "data": json.loads(json.dumps(part))})
+        except TypeError:
+            error = "TypeError"
+            events.append({"event": "error", "data": {"error": "stream processing failed"}})
+        # Native exhaustion/exception is mapped to the adapter's documented framing,
+        # not falsely described as native LangGraph emitting SSE error/end events.
+        events.append({"event": "end", "data": {}})
+        results.append(Observation(output=None, error=error, events=events))
+    if len(results[0].events) != 3 or results[1].error != "TypeError":
+        raise RuntimeError("native fixtures did not exercise updates and failure")
+    return results
+
+
+def hosted(call: Transport) -> list[Observation]:
+    results = []
+    for payload in payloads():
+        status, body = call("stream", payload)
+        if status != 200:
+            raise RuntimeError("expected SSE HTTP 200")
+        events = parse_sse(body)
+        failed = any(isinstance(event, dict) and event["event"] == "error" for event in events)
+        results.append(
+            Observation(output=None, error="TypeError" if failed else None, events=events)
+        )
+    return results
+
+
+def buffered_transport() -> Transport:
+    app = LangGraphApp()
+    app.register(graph=graph(), name="parity")
+    handler = next(
+        f.get_user_function()
+        for f in app.function_app.get_functions()
+        if f.get_function_name() == "aflg_parity_stream"
+    )
+
+    def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        if operation != "stream":
+            raise RuntimeError("streaming parity must not invoke")
+        response = handler(
+            func.HttpRequest(
+                method="POST",
+                url="/stream",
+                headers={"Content-Type": "application/json"},
+                body=json.dumps(payload).encode(),
+            )
+        )
+        return response.status_code, response.get_body().decode()
+
+    return call
+
+
+class Request:
+    def __init__(self, payload: dict[str, JsonValue]) -> None:
+        self.payload = payload
+
+    async def body(self) -> bytes:
+        return json.dumps(self.payload).encode()
+
+
+def true_transport() -> Transport:
+    app = StreamingLangGraphApp()
+    app.register(graph=graph(), name="parity")
+    handler = next(
+        f.get_user_function()
+        for f in app.function_app.get_functions()
+        if f.get_function_name() == "aflg_parity_stream"
+    )
+
+    async def collect(payload: dict[str, JsonValue]) -> tuple[int, str]:
+        response = await handler(Request(payload))
+        if response.status_code != 200:
+            return response.status_code, response.body.decode()
+        chunks = [chunk async for chunk in response.body_iterator]
+        return response.status_code, "".join(
+            chunk.decode() if isinstance(chunk, bytes) else chunk for chunk in chunks
+        )
+
+    def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        if operation != "stream":
+            raise RuntimeError("streaming parity must not invoke")
+        return anyio.run(collect, payload)
+
+    return call
+
+
+def run(call: Transport | None = None) -> Evidence:
+    from certify_parity import environment
+
+    supports_v2 = "version" in inspect.signature(graph().stream).parameters
+    native_trace = native() if supports_v2 else []
+    buffered = hosted(call or buffered_transport()) if supports_v2 else []
+    comparisons = compare(native_trace, buffered)
+    if supports_v2:
+        status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
+        comparisons["unsupported_v3_rejected"] = status == 422
+        if call is None:
+            comparisons["true_events"] = all(
+                compare(native_trace, hosted(true_transport())).values()
+            )
+    return Evidence(
+        case_id="streaming-updates",
+        level="local-host" if call else "registered-handler",
+        outcome="blocked" if not supports_v2 else "pass" if all(comparisons.values()) else "fail",
+        blocked_reason=None
+        if supports_v2
+        else "blocked: installed LangGraph lacks stream version=v2",
+        comparisons=comparisons,
+        fingerprints={
+            "native": fingerprint([r.model_dump(mode="json") for r in native_trace]),
+            "hosted": fingerprint([r.model_dump(mode="json") for r in buffered]),
+        },
+        environment=environment(),
+        source_diff="",
+        source_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
+        model="none; original deterministic nodes, no substitution",
+        inputs=payloads(),
+    )
+
+
+def stage(app: Path, true_streaming: bool) -> None:
+    import shutil
+
+    from certify_parity import ROOT
+
+    shutil.copyfile(SOURCE, app / "upstream_graph.py")
+    shutil.copyfile(BASELINES / "streaming_updates.LICENSE", app / "streaming_updates.LICENSE")
+    shutil.copyfile(ROOT / "examples/official_langgraph_basic/host.json", app / "host.json")
+    module, cls = (
+        ("azure_functions_langgraph.streaming", "StreamingLangGraphApp")
+        if true_streaming
+        else ("azure_functions_langgraph", "LangGraphApp")
+    )
+    (app / "function_app.py").write_text(
+        f"from {module} import {cls}\nfrom upstream_graph import graph\n"
+        f"langgraph_app = {cls}()\nlanggraph_app.register(graph=graph, name='official_streaming')\n"
+        "app = langgraph_app.function_app\n"
+    )
+    from parity_cases.streaming_delivery import stage_gate
+
+    stage_gate(app, true_streaming)

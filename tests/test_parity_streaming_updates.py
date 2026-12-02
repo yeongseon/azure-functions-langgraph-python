@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def streaming(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
+    monkeypatch.setenv("LANGSMITH_TRACING", "false")
+    spec = importlib.util.spec_from_file_location(
+        "_test_streaming_parity", ROOT / "scripts/parity_cases/streaming_updates.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_streaming_matches_native_without_invoke(streaming: ModuleType) -> None:
+    # Given the original official graph, not an invoke-based substitute.
+    # When both registered stream handlers consume the same updates/v2 inputs.
+    report = streaming.run()
+    # Then both transports preserve the native events or explicitly block old LangGraph.
+    assert report.outcome in {"pass", "blocked"}
+    if report.outcome == "pass":
+        assert all(report.comparisons.values())
+        assert report.fingerprints["native"] == report.fingerprints["hosted"]
+    else:
+        assert "lacks stream version=v2" in report.blocked_reason
+
+
+@pytest.mark.parametrize("mutation", ["payload", "order", "terminal", "event", "missing", "error"])
+def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) -> None:
+    # Given a real transport with corrupted stream evidence.
+    if "version" not in streaming.inspect.signature(streaming.graph().stream).parameters:
+        pytest.skip("LangGraph lacks version=v2")
+    original = streaming.buffered_transport()
+
+    def corrupt(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
+        status, body = original(operation, payload)
+        if status != 200:
+            return status, body
+        frames = body.strip().split("\n\n")
+        if mutation == "payload":
+            body = body.replace("ice cream and cats", "wrong topic")
+        elif mutation == "order":
+            body = "\n\n".join(reversed(frames))
+        elif mutation == "terminal":
+            body = "\n\n".join(frames[:-1])
+        elif mutation == "event":
+            body = body.replace("event: data", "event: updates")
+        elif mutation == "missing":
+            body = "event: end\ndata: {}\n\n"
+        else:
+            body = body.replace("stream processing failed", "wrong error")
+        return status, body
+
+    # When comparing those events, then no mutation can pass.
+    assert streaming.run(corrupt).outcome == "fail"
+
+
+@pytest.mark.parametrize("filename", ["parity.json", "local-host.json", "local-host-true.json"])
+def test_missing_transport_evidence_is_blocked(
+    streaming: ModuleType, tmp_path: Path, filename: str
+) -> None:
+    # Given all evidence except one requested transport.
+    report = importlib.import_module("parity_report")
+    directory = tmp_path / streaming.EXAMPLE
+    directory.mkdir()
+    for name in {"parity.json", "local-host.json", "local-host-true.json"} - {filename}:
+        evidence = streaming.run().model_dump(mode="json")
+        if name != "parity.json":
+            evidence["level"] = "local-host"
+            evidence["comparisons"].pop("true_events", None)
+            evidence["comparisons"].update(delivery_gate=True, delivery_complete=True)
+            evidence["environment"]["transport"] = (
+                "true HTTP streaming" if name == "local-host-true.json" else "buffered SSE"
+            )
+        (directory / name).write_text(json.dumps(evidence))
+    # When reporting the selected local-host case, then missing evidence blocks it.
+    assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True) is False
+    result = json.loads((tmp_path / "parity-summary.json").read_text())
+    case = next(row for row in result["cases"] if row["id"] == "streaming-updates")
+    assert case["status"] == "blocked"
+
+
+def test_buffered_evidence_cannot_impersonate_true_streaming(
+    streaming: ModuleType, tmp_path: Path
+) -> None:
+    # Given valid reports but the same buffered transport in both host files.
+    report = importlib.import_module("parity_report")
+    directory = tmp_path / streaming.EXAMPLE
+    directory.mkdir()
+    data = streaming.run().model_dump(mode="json")
+    (directory / "parity.json").write_text(json.dumps(data))
+    data["level"] = "local-host"
+    data["comparisons"].pop("true_events", None)
+    data["comparisons"].update(delivery_gate=True, delivery_complete=True)
+    data["environment"]["transport"] = "buffered SSE"
+    for name in ("local-host.json", "local-host-true.json"):
+        (directory / name).write_text(json.dumps(data))
+    # When aggregating, then buffered SSE cannot prove true-streaming coverage.
+    assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True) is False
+
+
+def test_delivery_gate_holds_second_node_until_client_releases(streaming: ModuleType) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    delivery = importlib.import_module("parity_cases.streaming_delivery")
+    gate = delivery.DeliveryGate()
+    graph = streaming.graph().with_config(callbacks=[gate])
+    # Given unchanged graph logic with a callback gate at the second node.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        iterator = graph.stream({"topic": "ice cream"}, stream_mode="updates")
+        first = next(iterator)
+        future = pool.submit(list, iterator)
+        try:
+            # When the second node starts, it cannot complete before release.
+            assert gate.entered.wait(5)
+            assert not future.done()
+            assert first == {"refine_topic": {"topic": "ice cream and cats"}}
+        finally:
+            gate.released.set()
+        # Then the original final update is retained after release.
+        assert future.result(timeout=5) == [
+            {"generate_joke": {"joke": "This is a joke about ice cream and cats"}}
+        ]
