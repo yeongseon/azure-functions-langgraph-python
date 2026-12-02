@@ -99,16 +99,19 @@ contract), `blocked` (a named prerequisite prevents execution), and `unsupported
 Historical evidence applies only to its recorded date, versions and transport,
 never automatically to the current wheel. No new cloud or provider run is claimed.
 
-The existing runner does **not** consume this manifest yet. `runner` records its
-current selection or the precise extension needed under the
+The existing runner consumes this manifest with `--parity`, currently wiring the
+basic case and a separately labeled fake-model Quickstart calculator. See the
+[local parity commands and remaining cases](../docs/testing.md#shared-official-example-parity-local-only).
+The manifest's `runner` text records its selection-time baseline and extensions under the
 [shared comparison runner issue](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1111).
 `make certify-examples-published` already includes the basic case and the existing
 fake/Blob conversation substitution; `make certify-examples-candidate WHEEL=<wheel>`
 does the same with a wheel from `make build`. For the existing opt-in host command,
 ports and cleanup, follow the [conversation README](official_langgraph_conversation/README.md#repeatable-published-wheel-and-candidate-check).
-Those checks do not establish original Anthropic/Postgres parity. New selections
-provide native assembly instructions, not new runner choices; do not pass their
-ids to `--examples` until the corresponding comparison work is implemented.
+Those checks do not establish original Anthropic/Postgres parity. In parity mode,
+`--examples` accepts `official_langgraph_basic` and `official_langgraph_calculator`,
+not manifest ids; both run by default. The other five cases remain unwired and
+are reported explicitly. Azure is blocked in the new report, never executed.
 
 ## Picking an example
 

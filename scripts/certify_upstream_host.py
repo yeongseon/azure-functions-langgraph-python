@@ -64,6 +64,13 @@ def child(
 def request(
     port: int, path: str, payload: dict[str, Any] | None = None, key: str = ""
 ) -> tuple[int, dict[str, Any]]:
+    status, body = request_text(port, path, payload, key)
+    return status, json.loads(body) if body else {}
+
+
+def request_text(
+    port: int, path: str, payload: dict[str, Any] | None = None, key: str = ""
+) -> tuple[int, str]:
     connection = HTTPConnection("127.0.0.1", port, timeout=30)
     try:
         headers = {"Content-Type": "application/json"}
@@ -77,7 +84,7 @@ def request(
         )
         response = connection.getresponse()
         body = response.read()
-        return response.status, json.loads(body) if body else {}
+        return response.status, body.decode()
     finally:
         connection.close()
 
@@ -164,9 +171,18 @@ def run(args: argparse.Namespace) -> None:
         root = Path(temporary)
         app = root / "app"
         app.mkdir()
-        for source in (ROOT / "examples" / args.example).iterdir():
-            if source.suffix == ".py" or source.name == "host.json":
-                shutil.copyfile(source, app / source.name)
+        if args.example == "official_langgraph_calculator":
+            from certify_parity import stage_calculator
+
+            stage_calculator(app)
+        else:
+            for source in (ROOT / "examples" / args.example).iterdir():
+                if source.suffix == ".py" or source.name == "host.json":
+                    shutil.copyfile(source, app / source.name)
+        if args.parity:
+            from certify_parity import stage_environment_probe
+
+            stage_environment_probe(app)
         secret_dir = root / "secrets/functions/secrets"
         secret_dir.mkdir(mode=0o700, parents=True)
         key = secrets.token_urlsafe(32)
@@ -238,7 +254,45 @@ def run(args: argparse.Namespace) -> None:
                     if args.example == "official_langgraph_basic"
                     else "official_conversation"
                 )
-                result = verify_calls(args.host_port, name, key)
+                if args.parity:
+                    from certify_parity import payloads
+                    from certify_parity import run as run_parity
+
+                    name = (
+                        "official_basic"
+                        if args.example.endswith("basic")
+                        else "official_calculator"
+                    )
+                    path = f"/api/graphs/{name}"
+                    for rejected_key in ("", "wrong-" + key):
+                        if (
+                            request(
+                                args.host_port,
+                                path + "/invoke",
+                                payloads(args.example)[0],
+                                rejected_key,
+                            )[0]
+                            != 401
+                        ):
+                            raise RuntimeError("unauthorized parity invoke accepted")
+                    result = run_parity(
+                        args.example,
+                        lambda operation, payload: request_text(
+                            args.host_port, path + "/" + operation, payload, key
+                        ),
+                    ).model_dump(mode="json")
+                    status, worker = request(args.host_port, "/api/parity-environment", key=key)
+                    if status != 200 or worker.pop("adapter_installed", False) is not True:
+                        raise RuntimeError("host did not prove an installed adapter")
+                    if any(
+                        worker.get(name) != value
+                        for name, value in result["environment"].items()
+                        if name != "platform"
+                    ):
+                        raise RuntimeError("native and host dependency environments differ")
+                    result["environment"]["worker_versions"] = json.dumps(worker, sort_keys=True)
+                else:
+                    result = verify_calls(args.host_port, name, key)
         result.update(
             {
                 "scope": "local host only; no Azure plan exercised",
@@ -252,6 +306,15 @@ def run(args: argparse.Namespace) -> None:
                 "azurite": _run([azurite_executable, "--version"]).strip(),
             }
         )
+        if args.parity:
+            for field in ("scope", "python", "date", "versions", "core_tools", "azurite"):
+                value = result.pop(field)
+                result["environment"][field] = (
+                    value if isinstance(value, str) else json.dumps(value)
+                )
+            result["environment"]["cleanup"] = (
+                "owned process groups stopped; temporary keys/logs/storage removed on context exit"
+            )
         args.evidence.write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result, indent=2))
 
@@ -259,10 +322,16 @@ def run(args: argparse.Namespace) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "example", choices=("official_langgraph_basic", "official_langgraph_conversation")
+        "example",
+        choices=(
+            "official_langgraph_basic",
+            "official_langgraph_conversation",
+            "official_langgraph_calculator",
+        ),
     )
     parser.add_argument("--host-port", type=int, default=7571)
     parser.add_argument("--storage-port", type=int, default=15000)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--parity", action="store_true")
     install_termination_handlers()
     run(parser.parse_args())

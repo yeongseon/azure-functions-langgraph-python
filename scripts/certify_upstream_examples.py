@@ -91,9 +91,11 @@ def run(example: str) -> dict[str, Any]:
         output = json.loads(response.get_body())["output"]
         if message_contents(output) != message_contents(expected):
             raise RuntimeError("registered handler differs from upstream baseline")
-        if example == "official_langgraph_basic":
-            if not output["extra_field"] == expected["extra_field"] == 10:
-                raise RuntimeError("registered handler differs from upstream extra_field")
+        if (
+            example == "official_langgraph_basic"
+            and not output["extra_field"] == expected["extra_field"] == 10
+        ):
+            raise RuntimeError("registered handler differs from upstream extra_field")
         results.append(message_contents(output))
     expected_contents = (
         [["Hi", "Hello!"]]
@@ -132,4 +134,13 @@ if __name__ == "__main__":
     import azure_functions_langgraph
 
     require_installed_adapter(Path(azure_functions_langgraph.__file__))
-    print(json.dumps(run(sys.argv[1]), indent=2))
+    if "--parity" in sys.argv:
+        import logging
+
+        from certify_parity import run as run_parity
+
+        logging.disable(logging.CRITICAL)
+        report = run_parity(sys.argv[1]).model_dump_json(indent=2)
+        Path(sys.argv[sys.argv.index("--evidence") + 1]).write_text(report + "\n")
+    else:
+        print(json.dumps(run(sys.argv[1]), indent=2))
