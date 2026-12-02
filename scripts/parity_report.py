@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 WIRED: Final = {
     "basic-stategraph": "official_langgraph_basic",
     "calculator-tools": "official_langgraph_calculator",
+    "functional-task": "official_langgraph_functional",
 }
 DEFERRED: Final = {
     "conversation-postgres": (
@@ -22,7 +23,6 @@ DEFERRED: Final = {
         "legacy fake/Blob checks are not equivalent backend evidence"
     ),
     "interrupt-resume": "not wired: Command transport, checkpoint history and v3 probes",
-    "functional-task": "not wired: scalar input and task/checkpoint probes remain follow-up work",
     "streaming-updates": "not wired: v2 updates and incremental timing probes",
     "parallel-send": "not wired: reducer membership and causal ordering probes",
 }
@@ -40,7 +40,7 @@ class Observation(Record):
 
 
 class Evidence(Record):
-    case_id: Literal["basic-stategraph", "calculator-tools"]
+    case_id: Literal["basic-stategraph", "calculator-tools", "functional-task"]
     level: Literal["registered-handler", "local-host"]
     outcome: Literal["pass", "fail", "blocked"]
     blocked_reason: str | None = None
@@ -51,7 +51,8 @@ class Evidence(Record):
     source_sha256: str
     model: str
     inputs: list[dict[str, JsonValue]]
-    backend: Literal["none"] = "none"
+    backend: str = "none"
+    diagnostics: dict[str, JsonValue] = Field(default_factory=dict)
     not_applicable: tuple[str, ...] = (
         "checkpoint state/history: upstream has no checkpointer",
         "interrupt/resume: upstream has no interrupt",
@@ -94,6 +95,8 @@ def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
     evidence = Evidence.model_validate_json(path.read_text())
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
+    if evidence.case_id == "functional-task":
+        raise RuntimeError("functional task/replay parity has no complete hosted evidence")
     expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
     if (
         evidence.case_id != case_id

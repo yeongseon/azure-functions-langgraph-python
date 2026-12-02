@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+import pytest
+
+if TYPE_CHECKING:
+    from pydantic import JsonValue
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def functional(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
+    monkeypatch.setenv("LANGSMITH_TRACING", "false")
+    spec = importlib.util.spec_from_file_location(
+        "parity_cases.functional_task", ROOT / "scripts/parity_cases/functional_task.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_native_task_state_and_checkpoint_replay(functional: ModuleType) -> None:
+    result = functional.native_probe()
+    assert result == {
+        "output": 6,
+        "task_results": [6],
+        "state": 6,
+        "replay": 6,
+        "completed_resume": 6,
+        "history": [{"values": 6, "next": []}, {"values": None, "next": ["my_workflow"]}],
+        "isolated_state": {},
+        "checkpointer_preserved": True,
+    }
+
+
+@pytest.mark.parametrize("value", [3, None])
+def test_scalar_and_null_rejected_before_task_execution(
+    functional: ModuleType, value: int | None
+) -> None:
+    call = functional.handler_transport()
+    status, body = call(
+        "invoke", {"input": value, "config": {"configurable": {"thread_id": "new-thread"}}}
+    )
+    assert status == 422
+    assert json.loads(body)["detail"] == [{"loc": ["input"], "type": "dict_type"}]
+
+
+def test_state_transport_loses_scalar_after_native_preseed(functional: ModuleType) -> None:
+    status, body = functional.handler_transport()("state", {})
+    assert status == 200
+    assert json.loads(body)["values"] == {}
+
+
+def test_registration_succeeds_but_parity_remains_blocked(functional: ModuleType) -> None:
+    evidence = functional.run()
+    assert evidence.case_id == "functional-task"
+    assert evidence.outcome == "blocked"
+    assert evidence.comparisons == {
+        "invoke": False,
+        "replay": False,
+        "state": False,
+        "task_results": False,
+    }
+    assert evidence.fingerprints["native"] != evidence.fingerprints["hosted"]
+
+
+@pytest.mark.parametrize("failure", ["missing", "malformed", "mismatch", "unexpected-success"])
+def test_unexpected_transport_is_never_certified(functional: ModuleType, failure: str) -> None:
+    def broken(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        match failure:
+            case "missing":
+                raise OSError("missing evidence")
+            case "malformed":
+                return 200, "not-json"
+            case "mismatch":
+                return 200, '{"output": 8, "values": 8}'
+            case _:
+                return 200, '{"output": 6, "values": 6}'
+
+    if failure in {"missing", "malformed"}:
+        with pytest.raises((OSError, ValueError)):
+            functional.run(broken)
+    else:
+        assert functional.run(broken).outcome == "fail"
+
+
+def test_failed_native_baseline_cannot_be_reported_as_blocked(
+    functional: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(functional, "native_probe", lambda: {"output": 8})
+    with pytest.raises(RuntimeError, match="native functional"):
+        functional.run()
+
+
+def test_modified_upstream_source_rejected(
+    functional: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "functional_task.py").write_text("raise RuntimeError('changed')")
+    monkeypatch.setattr(functional, "BASELINES", tmp_path)
+    with pytest.raises(RuntimeError, match="fixture changed"):
+        functional.workflow()
+
+
+def test_staged_host_keeps_original_workflow(
+    functional: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    functional.stage(tmp_path)
+    assert (tmp_path / "functional_task.py").read_bytes() == (
+        ROOT / "scripts/upstream_baselines/functional_task.py"
+    ).read_bytes()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    app = importlib.import_module("certify_upstream_examples").load_file(
+        tmp_path / "function_app.py", "_functional_staged_app"
+    )
+    assert "aflg_official_functional_state" in {
+        function.get_function_name() for function in app.app.get_functions()
+    }
+
+
+def test_shared_runner_routes_functional_and_refuses_blocked_evidence(
+    functional: ModuleType, tmp_path: Path
+) -> None:
+    runner = importlib.import_module("certify_parity")
+    report = importlib.import_module("parity_report")
+    example = "official_langgraph_functional"
+    directory = tmp_path / example
+    directory.mkdir()
+    evidence = runner.run(example)
+    assert runner.payloads(example)[0]["input"] == 3
+    (directory / "parity.json").write_text(evidence.model_dump_json())
+    assert report.manifest_report(tmp_path, (example,), False) is False
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    row = next(item for item in summary["cases"] if item["id"] == "functional-task")
+    assert row["status"] == "blocked"
+    assert row["evidence"] == []
+
+
+def test_cli_accepts_functional_only_in_parity_lane(functional: ModuleType) -> None:
+    runner = importlib.import_module("certify_primary_examples")
+    args = ["published", "--examples", "official_langgraph_functional"]
+    with pytest.raises(SystemExit):
+        runner.parse_args(args)
+    assert runner.parse_args([*args, "--parity"]).examples == ("official_langgraph_functional",)
+
+
+def test_forged_pass_cannot_promote_missing_task_evidence(
+    functional: ModuleType, tmp_path: Path
+) -> None:
+    evidence = functional.run().model_dump(mode="json")
+    evidence["outcome"] = "pass"
+    evidence["comparisons"] = {"complete": True}
+    path = tmp_path / "forged.json"
+    path.write_text(json.dumps(evidence))
+    with pytest.raises(RuntimeError, match="no complete hosted evidence"):
+        importlib.import_module("parity_report").require_evidence(
+            path, "functional-task", "registered-handler"
+        )
