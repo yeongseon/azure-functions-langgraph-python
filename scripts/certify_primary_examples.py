@@ -232,14 +232,13 @@ def _parse_upstream_arguments(
     )
     args = parser.parse_args(argv)
     if args.parity:
-        args.examples = args.examples or PARITY_EXAMPLES[:2]
+        args.examples = args.examples or PARITY_EXAMPLES[:3]
         if any(example not in PARITY_EXAMPLES for example in args.examples):
             parser.error("--parity requires a wired official case; see report for deferred cases")
-    elif args.examples and any(
-        example in PARITY_EXAMPLES[1:]
-        for example in args.examples
-    ):
-        parser.error("calculator, functional and interrupt cases require the explicit --parity lane")
+    elif args.examples and any(example in PARITY_EXAMPLES[1:] for example in args.examples):
+        parser.error(
+            "calculator, functional and interrupt cases require the explicit --parity lane"
+        )
     return args
 
 

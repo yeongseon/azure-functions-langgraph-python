@@ -155,6 +155,17 @@ def test_cli_accepts_functional_only_in_parity_lane(functional: ModuleType) -> N
     assert runner.parse_args([*args, "--parity"]).examples == ("official_langgraph_functional",)
 
 
+def test_default_parity_retains_functional_but_requires_explicit_interrupt(
+    functional: ModuleType,
+) -> None:
+    runner = importlib.import_module("certify_primary_examples")
+    assert runner.parse_args(["published", "--parity"]).examples == (
+        "official_langgraph_basic",
+        "official_langgraph_calculator",
+        "official_langgraph_functional",
+    )
+
+
 def test_forged_pass_cannot_promote_missing_task_evidence(
     functional: ModuleType, tmp_path: Path
 ) -> None:
