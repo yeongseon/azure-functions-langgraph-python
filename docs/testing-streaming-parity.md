@@ -1,0 +1,86 @@
+# Official streaming parity (local only)
+
+The `streaming-updates` manifest case selects the official deterministic
+`refine_topic -> generate_joke` graph and **updates / version="v2"** driver.
+Its source and MIT license were fetched at the manifest's immutable docs commit
+`e54c90a1e8f39064161d9ccffe17eda0e5585d40`. The retained Python fence is
+`scripts/upstream_baselines/streaming_updates.txt`; nodes, edges, schema and
+compile are unchanged. Only the driver moves into the probe and Azure app
+registration is added. There is **no model/backend to substitute** here: this
+is not fake-model or original-provider parity.
+
+## Repeat locally
+
+Use the wheel emitted by `make build`:
+
+```bash
+make build
+make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+  CERTIFY_ARGS='--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir /tmp/opencode/streaming-parity'
+```
+
+Omit `--local-host` for independent native graphs versus both registered handlers.
+The existing published lane also accepts this selection. The streaming extension
+is installed in addition to the basic example's dependencies; inventories retain
+the exact resolution. The host requires Core Tools, Azurite, the streaming extra,
+and `PYTHON_ENABLE_INIT_INDEXING=1` for the true-streaming app, as described in
+the [true-streaming example](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/true_streaming_agent).
+The launcher owns its processes, temporary storage, keys and discarded raw logs.
+
+## What is compared
+
+| Surface | Compared contract | Delivery |
+| --- | --- | --- |
+| Native `graph.stream` | Ordered full `StreamPart` payloads: type `updates`, empty namespace, node delta | Python iterator, not HTTP |
+| Classic `LangGraphApp` | `event: data` containing those payloads, then `event: end` with `{}` | **Buffered SSE**, not incremental |
+| Experimental `StreamingLangGraphApp` | Same payloads and ordering, same terminal framing | **True HTTP streaming**, checked independently |
+
+Success is exactly `refine_topic` with `ice cream and cats`, then `generate_joke`
+with `This is a joke about ice cream and cats`, followed by one end frame.
+For `topic=7`, the unchanged first node raises native `TypeError`; hosted HTTP
+starts at 200 and emits a sanitized `error` then `end`. Only `request_id` is
+removed after requiring its presence. Native exhaustion/exception is deliberately
+mapped to this documented framing; native LangGraph does not emit SSE end/error
+frames. Arbitrary exceptions are not swallowed into a matching native error.
+
+The fast graph alone cannot prove flushing. A **separate callback-gated graph
+registration** blocks entry into the second node until the client releases it
+through a local control route. The true-streaming client must receive its first
+data frame while that gate is held. Classic buffered SSE must not deliver before
+release. Both then finish and retain end framing. The client reads HTTP lines
+incrementally, never `response.read()` for this proof. Timeouts bound failure;
+there are no sleeps or artificial delays in upstream nodes. This is a causal
+delivery proof, not a latency benchmark or production throughput claim.
+
+The report requires `parity.json`, `local-host.json` **and**
+`local-host-true.json` when the host is requested, distinct transport labels,
+complete passing comparisons and matching native/hosted fingerprints. Missing,
+malformed, incomplete, reordered, changed or failed evidence never passes.
+Tests mutate event names, payloads, ordering, errors and terminal/missing frames.
+
+## Unsupported and not covered
+
+`version="v2"` on `stream` is **not** `astream_events`/`stream_events` v3.
+The hosted request contract rejects `version="v3"` with HTTP 422. No event API
+is replaced with invoke, and invoke is never called by this case. Older
+LangGraph without explicit stream-version support is reported blocked, not
+silently treated as v1 success. Other modes, tokens, namespaces/subgraphs,
+provider events and checkpoint/restart behavior are not inferred from updates.
+
+**Azure: not covered: no authorization.** No Azure deployment, provider request,
+credential or paid service was used. Disconnect/cancellation is **not covered**;
+[the contributor-reserved cancellation issue](https://github.com/yeongseon/azure-functions-langgraph-python/issues/818)
+remains separate and untouched. No transport redesign or support-tier promotion.
+
+## Recorded local evidence
+
+On 2026-12-03, candidate wheel **0.15.0**, Python **3.11.15**, Core Tools
+**4.8.0**, Azurite **3.35.0** passed both real local hosts (ports
+17571 and 18500–18502). Native and worker dependency inventories matched,
+and the worker proved its adapter import resolved from site-packages.
+Both hosts passed success/error payload ordering, terminal framing, v3 rejection,
+missing/wrong key rejection and the separate causal delivery gates.
+Machine reports are retained locally at `/tmp/opencode/streaming-1116-buffered.json`
+and `/tmp/opencode/streaming-1116-true.json`; these local paths are not permanent
+public artifacts or Azure certification. Re-run the command above for current
+candidate evidence rather than inheriting this historical status.

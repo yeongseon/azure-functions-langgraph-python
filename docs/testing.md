@@ -46,7 +46,9 @@ The existing clean-install certifier consumes the seven-case manifest when
 `--parity` is requested. It currently wires **basic StateGraph** and the
 **Quickstart calculator with an explicitly substituted fake model**, plus a
 [Functional API task reproduction](testing-functional-task.md) that currently
-reports **blocked**, not passing parity. It never
+reports **blocked**, not passing parity, plus
+the [official updates/v2 streaming case](testing-streaming-parity.md) across
+buffered SSE and true HTTP streaming. It never
 deploys to Azure or calls a provider. Every `parity-summary.json` records Azure
 as **not covered by this change / blocked: no authorization**; historical
 manifest evidence is never promoted to evidence for the current wheel.
@@ -100,10 +102,12 @@ this is fake-model regression evidence, never original Anthropic parity.
 
 The explicit interrupt selection below records demonstrated unsupported transport,
 not a passing local-host classification. Other unwired cases: conversation/Postgres is `blocked`
-(provider authorization and equivalent database fixtures absent); streaming needs
-v2 updates and timing probes; parallel Send needs reducer membership and causal-order
-probes. Those two stay `unverified`. Functional API is wired but blocked by scalar
+(provider authorization and equivalent database fixtures absent); parallel Send needs
+reducer membership and causal-order probes and stays `unverified`.
+Functional API is wired but blocked by scalar
 input/null replay rejection and scalar state loss, documented in its reproduction.
+Streaming's separate local evidence and limitations
+are documented in the linked case guide; no Azure claim is added.
 The legacy fake/Blob conversation checker remains available outside `--parity`,
 but its differing backends cannot establish original Postgres parity. No adapter
 logic is rewritten to make comparisons pass; mismatches require separate findings.

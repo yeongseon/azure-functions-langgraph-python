@@ -127,11 +127,11 @@
       "backend": "No checkpointer",
       "input": "{'topic': 'ice cream'}",
       "expected_behavior": "Ordered updates from refine_topic (topic='ice cream and cats') then generate_joke (joke='This is a joke about ice cream and cats'). Compare v2 type/data payloads, terminal/error behavior and actual incremental delivery separately.",
-      "status": "unverified",
-      "evidence": [],
+      "status": "local-host verified",
+      "evidence": ["docs/testing-streaming-parity.md#recorded-local-evidence", "tests/test_parity_streaming_updates.py", "scripts/parity_cases/streaming_updates.py", "scripts/parity_cases/streaming_delivery.py"],
       "issues": [1111, 1116],
-      "runner": "Not an existing choice. #1111/#1116 add event-trace comparison and host timing probes for buffered native SSE and experimental true HTTP streaming as distinct lanes; do not count invoke or basic buffered SSE as this case passing.",
-      "limitations": ["No token streaming, v3 stream_events, disconnect or cancellation proof from this case.", "A deterministic fast graph alone cannot establish incremental delivery; timing/flush probes remain follow-up work. Contributor-reserved #818 is out of scope."]
+      "runner": "--parity --examples official_langgraph_streaming in scripts/certify_primary_examples.py; --local-host requires separate buffered and true-streaming installed-wheel host evidence, including callback-gated delivery. Native/handler traces use updates/version=v2 only; never invoke.",
+      "limitations": ["Local Core Tools only; Azure not covered: no authorization. Existing Stable/Beta/Experimental tiers unchanged.", "No model exists in this upstream scenario; no fake or original-provider parity claim. Callback gating is separate instrumentation, not graph logic.", "No token streaming or astream_events/stream_events v3 API parity; version=v3 is rejected, not substituted with invoke. LangGraph without explicit version support is blocked.", "Disconnect/cancellation not covered; contributor-reserved #818 remains separate and untouched."]
     },
     {
       "id": "parallel-send",

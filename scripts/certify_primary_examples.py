@@ -195,6 +195,7 @@ PARITY_EXAMPLES: Final = (
     "official_langgraph_calculator",
     "official_langgraph_functional",
     "official_langgraph_interrupt",
+    "official_langgraph_streaming",
 )
 GRAPH_NAMES.update(
     official_langgraph_basic="official_basic",
@@ -237,7 +238,8 @@ def _parse_upstream_arguments(
             parser.error("--parity requires a wired official case; see report for deferred cases")
     elif args.examples and any(example in PARITY_EXAMPLES[1:] for example in args.examples):
         parser.error(
-            "calculator, functional and interrupt cases require the explicit --parity lane"
+            "calculator, functional, interrupt and streaming cases "
+            "require the explicit --parity lane"
         )
     return args
 
@@ -302,6 +304,11 @@ def _certify_examples(config: CertificationConfig) -> None:
         requirements = repo / "examples" / requirements_example / "requirements.txt"
         _install(config, requirements, venv)
         env = _venv_env(venv)
+        if example == "official_langgraph_streaming":
+            _run(
+                [config.uv, "pip", "install", "azurefunctions-extensions-http-fastapi>=1.0,<2"],
+                env=env,
+            )
         versions = _run([config.uv, "pip", "freeze"], env=env)
         if config.parity:
             _run(
@@ -324,6 +331,24 @@ def _certify_examples(config: CertificationConfig) -> None:
         (example_output / "fake-route-smoke.txt").write_text(fake_output)
         (example_output / "real-model-construction.txt").write_text(real_output)
         if config.local_host and (example in OFFICIAL_EXAMPLES or config.parity):
+            if example == "official_langgraph_streaming":
+                _run(
+                    [
+                        str(venv / "bin/python"),
+                        str(repo / "scripts/certify_upstream_host.py"),
+                        example,
+                        "--host-port",
+                        str(config.host_port),
+                        "--storage-port",
+                        str(config.storage_port),
+                        "--evidence",
+                        str(example_output / "local-host-true.json"),
+                        "--parity",
+                        "--true-streaming",
+                    ],
+                    env=env,
+                    cwd=example_output,
+                )
             _run(
                 [
                     str(venv / "bin/python"),
@@ -365,7 +390,7 @@ def certify(config: CertificationConfig) -> None:
 
     config.output_dir.mkdir(parents=True, exist_ok=True)
     for example in config.examples:
-        for filename in ("parity.json", "local-host.json"):
+        for filename in ("parity.json", "local-host.json", "local-host-true.json"):
             (config.output_dir / example / filename).unlink(missing_ok=True)
     try:
         _certify_examples(config)

@@ -74,6 +74,7 @@ nav:
       - Development: development.md
       - Testing: testing.md
       - Functional API parity: testing-functional-task.md
+      - Official streaming parity: testing-streaming-parity.md
       - Python 3.15 Candidate Probe: python-315-probe.md
       - API Contract Gate: api-contract-gate.md
       - Release Process: release_process.md
