@@ -171,7 +171,11 @@ def run(args: argparse.Namespace) -> None:
         root = Path(temporary)
         app = root / "app"
         app.mkdir()
-        if args.example == "official_langgraph_calculator":
+        if args.example == "official_langgraph_functional":
+            from parity_cases.functional_task import stage
+
+            stage(app)
+        elif args.example == "official_langgraph_calculator":
             from certify_parity import stage_calculator
 
             stage_calculator(app)
@@ -261,6 +265,8 @@ def run(args: argparse.Namespace) -> None:
                     name = (
                         "official_basic"
                         if args.example.endswith("basic")
+                        else "official_functional"
+                        if args.example.endswith("functional")
                         else "official_calculator"
                     )
                     path = f"/api/graphs/{name}"
@@ -278,7 +284,12 @@ def run(args: argparse.Namespace) -> None:
                     result = run_parity(
                         args.example,
                         lambda operation, payload: request_text(
-                            args.host_port, path + "/" + operation, payload, key
+                            args.host_port,
+                            path + "/threads/functional-state-probe/state"
+                            if operation == "state"
+                            else path + "/" + operation,
+                            None if operation == "state" else payload,
+                            key,
                         ),
                     ).model_dump(mode="json")
                     status, worker = request(args.host_port, "/api/parity-environment", key=key)
@@ -327,6 +338,7 @@ if __name__ == "__main__":
             "official_langgraph_basic",
             "official_langgraph_conversation",
             "official_langgraph_calculator",
+            "official_langgraph_functional",
         ),
     )
     parser.add_argument("--host-port", type=int, default=7571)
