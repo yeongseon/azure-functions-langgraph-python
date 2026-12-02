@@ -17,13 +17,13 @@ WIRED: Final = {
     "calculator-tools": "official_langgraph_calculator",
     "functional-task": "official_langgraph_functional",
     "interrupt-resume": "official_langgraph_interrupt",
+    "streaming-updates": "official_langgraph_streaming",
 }
 DEFERRED: Final = {
     "conversation-postgres": (
         "blocked: no authorized provider or configured Postgres; "
         "legacy fake/Blob checks are not equivalent backend evidence"
     ),
-    "streaming-updates": "not wired: v2 updates and incremental timing probes",
     "parallel-send": "not wired: reducer membership and causal ordering probes",
 }
 AZURE: Final = "not covered by this change / blocked: no authorization"
@@ -40,7 +40,9 @@ class Observation(Record):
 
 
 class Evidence(Record):
-    case_id: Literal["basic-stategraph", "calculator-tools", "functional-task", "interrupt-resume"]
+    case_id: Literal[
+        "basic-stategraph", "calculator-tools", "functional-task", "interrupt-resume", "streaming-updates"
+    ]
     level: Literal["registered-handler", "local-host"]
     outcome: Literal["pass", "fail", "blocked"]
     blocked_reason: str | None = None
@@ -99,6 +101,12 @@ def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
     if evidence.case_id == "functional-task":
         raise RuntimeError("functional task/replay parity has no complete hosted evidence")
     expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
+    if case_id == "streaming-updates":
+        expected |= {"unsupported_v3_rejected"}
+        if level == "registered-handler":
+            expected |= {"true_events"}
+        else:
+            expected |= {"delivery_gate", "delivery_complete"}
     if (
         evidence.case_id != case_id
         or evidence.level != level
@@ -147,9 +155,22 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
                 for level, filename in (
                     ("registered-handler", "parity.json"),
                     *(([("local-host", "local-host.json")]) if local_host else []),
+                    *(
+                        ([("local-host", "local-host-true.json")])
+                        if local_host and case.id == "streaming-updates"
+                        else []
+                    ),
                 ):
                     path = output / example / filename
                     evidence = require_evidence(path, case.id, level)
+                    if case.id == "streaming-updates" and level == "local-host":
+                        expected_transport = (
+                            "true HTTP streaming"
+                            if filename == "local-host-true.json"
+                            else "buffered SSE"
+                        )
+                        if evidence.environment.get("transport") != expected_transport:
+                            raise RuntimeError("missing distinct streaming transport evidence")
                     row["evidence"].append(evidence.model_dump(mode="json"))
                 row["status"] = (
                     "substituted-partial"

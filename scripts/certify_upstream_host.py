@@ -179,6 +179,12 @@ def run(args: argparse.Namespace) -> None:
             from parity_cases.interrupt_resume import stage as stage_interrupt
 
             stage_interrupt(app)
+        elif args.example == "official_langgraph_streaming":
+            from parity_cases.streaming_updates import stage
+
+            stage(app, args.true_streaming)
+            if args.true_streaming:
+                env["PYTHON_ENABLE_INIT_INDEXING"] = "1"
         elif args.example == "official_langgraph_calculator":
             from certify_parity import stage_calculator
 
@@ -191,6 +197,10 @@ def run(args: argparse.Namespace) -> None:
             from certify_parity import stage_environment_probe
 
             stage_environment_probe(app)
+            if args.example.endswith("streaming") and args.true_streaming:
+                from parity_cases.streaming_delivery import stage_environment
+
+                stage_environment(app)
         secret_dir = root / "secrets/functions/secrets"
         secret_dir.mkdir(mode=0o700, parents=True)
         key = secrets.token_urlsafe(32)
@@ -271,22 +281,30 @@ def run(args: argparse.Namespace) -> None:
                         if args.example.endswith("basic")
                         else "official_functional"
                         if args.example.endswith("functional")
+                        else "official_streaming"
+                        if args.example.endswith("streaming")
                         else "official_calculator"
                     )
                     if args.example == "official_langgraph_interrupt":
                         name = "official_interrupt"
+                    if args.example.endswith("streaming"):
+                        from parity_cases.streaming_updates import payloads as stream_payloads
+
+                        probe_payload = stream_payloads()[0]
+                    else:
+                        probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"
                     for rejected_key in ("", "wrong-" + key):
                         if (
                             request(
                                 args.host_port,
-                                path + "/invoke",
-                                payloads(args.example)[0],
+                                path + "/stream",
+                                probe_payload,
                                 rejected_key,
                             )[0]
                             != 401
                         ):
-                            raise RuntimeError("unauthorized parity invoke accepted")
+                            raise RuntimeError("unauthorized parity stream accepted")
                     result = run_parity(
                         args.example,
                         lambda operation, payload: request_text(
@@ -303,13 +321,23 @@ def run(args: argparse.Namespace) -> None:
                             key,
                         ),
                     ).model_dump(mode="json")
+                    if args.example.endswith("streaming"):
+                        from parity_cases.streaming_delivery import probe
+
+                        delivery = probe(args.host_port, key, args.true_streaming)
+                        result["comparisons"].update(delivery)
+                        if not all(delivery.values()):
+                            result["outcome"] = "fail"
+                        result["environment"]["transport"] = (
+                            "true HTTP streaming" if args.true_streaming else "buffered SSE"
+                        )
                     status, worker = request(args.host_port, "/api/parity-environment", key=key)
                     if status != 200 or worker.pop("adapter_installed", False) is not True:
                         raise RuntimeError("host did not prove an installed adapter")
                     if any(
                         worker.get(name) != value
                         for name, value in result["environment"].items()
-                        if name != "platform"
+                        if name not in {"platform", "transport"}
                     ):
                         raise RuntimeError("native and host dependency environments differ")
                     result["environment"]["worker_versions"] = json.dumps(worker, sort_keys=True)
@@ -351,11 +379,13 @@ if __name__ == "__main__":
             "official_langgraph_calculator",
             "official_langgraph_functional",
             "official_langgraph_interrupt",
+            "official_langgraph_streaming",
         ),
     )
     parser.add_argument("--host-port", type=int, default=7571)
     parser.add_argument("--storage-port", type=int, default=15000)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--parity", action="store_true")
+    parser.add_argument("--true-streaming", action="store_true")
     install_termination_handlers()
     run(parser.parse_args())
