@@ -236,6 +236,10 @@ def run(example: str, call: Transport | None = None) -> Evidence:
         from parity_cases.interrupt_resume import run as run_interrupt
 
         return run_interrupt(call)
+    if example == "official_langgraph_streaming":
+        from parity_cases.streaming_updates import run as streaming_run
+
+        return streaming_run(call)
     diff, source_hash = source_info(example)
     blocker = calculator_import_blocker() if example == "official_langgraph_calculator" else None
     native = [] if blocker else native_observations(example)
