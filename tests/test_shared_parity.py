@@ -1,15 +1,31 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 from pathlib import Path
-from typing import Any
+import sys
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.parity_report import Observation, compare, manifest_report, require_evidence
-
 ROOT = Path(__file__).resolve().parents[1]
+
+if TYPE_CHECKING:
+    from scripts.parity_report import Observation, compare, manifest_report, require_evidence
+else:
+    _SPEC = importlib.util.spec_from_file_location(
+        "parity_report", ROOT / "scripts/parity_report.py"
+    )
+    assert _SPEC is not None and _SPEC.loader is not None
+    _REPORT = importlib.util.module_from_spec(_SPEC)
+    sys.modules[_SPEC.name] = _REPORT
+    _SPEC.loader.exec_module(_REPORT)
+    Observation = _REPORT.Observation
+    compare = _REPORT.compare
+    manifest_report = _REPORT.manifest_report
+    require_evidence = _REPORT.require_evidence
 
 
 @pytest.fixture
@@ -21,10 +37,18 @@ def parity(monkeypatch: pytest.MonkeyPatch) -> Any:
     return importlib.import_module("certify_parity")
 
 
+def _require_calculator(parity: ModuleType) -> None:
+    reason = parity.calculator_import_blocker()
+    if reason is not None:
+        pytest.skip(reason)
+
+
 @pytest.mark.parametrize("example", ["official_langgraph_basic", "official_langgraph_calculator"])
 def test_native_and_registered_handler_share_success_error_and_stream_contracts(
     parity: Any, example: str
 ) -> None:
+    if example == "official_langgraph_calculator":
+        _require_calculator(parity)
     evidence = parity.run(example)
     assert evidence.outcome == "pass"
     assert len(evidence.comparisons) == 6
@@ -32,6 +56,7 @@ def test_native_and_registered_handler_share_success_error_and_stream_contracts(
 
 
 def test_calculator_actually_executes_tool_loop(parity: Any) -> None:
+    _require_calculator(parity)
     observation = parity.native_observations("official_langgraph_calculator")[0]
     assert observation.output["llm_calls"] == 2
     messages = observation.output["messages"]
@@ -102,6 +127,7 @@ def test_manifest_does_not_promote_history_or_missing_host_evidence(
 def test_summary_labels_fake_lane_and_leaves_other_cases_unverified(
     parity: Any, tmp_path: Path
 ) -> None:
+    _require_calculator(parity)
     directory = tmp_path / "official_langgraph_calculator"
     directory.mkdir()
     (directory / "parity.json").write_text(parity.run(directory.name).model_dump_json())
@@ -130,6 +156,7 @@ def test_changed_state_is_detected_through_real_transport(parity: Any) -> None:
 def test_report_discards_payloads_and_environment_secrets(
     parity: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _require_calculator(parity)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret-canary")
     report = parity.run("official_langgraph_calculator").model_dump_json()
     assert "secret-canary" not in report
@@ -183,3 +210,47 @@ def test_failed_rerun_cannot_reuse_previous_evidence(
     report = json.loads((tmp_path / "parity-summary.json").read_text())
     assert report["selected_evidence_complete"] is False
     assert report["cases"][0]["status"] == "blocked"
+
+
+def test_incompatible_calculator_import_is_blocked_not_verified(
+    parity: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given the exact upstream import failure, before any graph is executed.
+    def incompatible(name: str) -> ModuleType:
+        raise ImportError(
+            "cannot import name 'ExecutionInfo' from 'langgraph.runtime'",
+            name="langgraph.runtime",
+        )
+
+    monkeypatch.setattr(parity.importlib, "import_module", incompatible)
+    directory = tmp_path / "official_langgraph_calculator"
+    directory.mkdir()
+    # When the runner observes that incompatibility and aggregates its report.
+    evidence = parity.run(directory.name)
+    (directory / "parity.json").write_text(evidence.model_dump_json())
+    complete = manifest_report(tmp_path, (directory.name,), False)
+    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    # Then blocked evidence retains its reason and cannot count as a pass.
+    assert evidence.outcome == "blocked"
+    assert evidence.comparisons == {"complete": False}
+    assert complete is False
+    row = next(case for case in report["cases"] if case["id"] == "calculator-tools")
+    assert row["status"] == "blocked"
+    assert row["reason"] == evidence.blocked_reason
+    assert row["evidence"] == []
+
+
+@pytest.mark.parametrize(
+    "module,symbol", [("langgraph.runtime", "OtherSymbol"), ("other", "ExecutionInfo")]
+)
+def test_calculator_probe_does_not_hide_unrelated_import_failures(
+    parity: ModuleType, monkeypatch: pytest.MonkeyPatch, module: str, symbol: str
+) -> None:
+    # Given an import error other than the confirmed upstream incompatibility.
+    def unrelated(name: str) -> ModuleType:
+        raise ImportError(f"cannot import name '{symbol}' from '{module}'", name=module)
+
+    monkeypatch.setattr(parity.importlib, "import_module", unrelated)
+    # When probing calculator imports, then the unrelated failure still propagates.
+    with pytest.raises(ImportError):
+        parity.calculator_import_blocker()

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from difflib import unified_diff
 import hashlib
+import importlib
 from importlib.metadata import distributions
 import json
 from pathlib import Path
@@ -34,6 +35,22 @@ def environment() -> dict[str, str]:
         "platform": platform.platform(),
         **{dist.metadata["Name"]: dist.version for dist in distributions()},
     }
+
+
+def calculator_import_blocker() -> str | None:
+    try:
+        importlib.import_module("langchain.tools")
+    except ImportError as error:
+        if error.name != "langgraph.runtime" or not str(error).startswith(
+            "cannot import name 'ExecutionInfo' from 'langgraph.runtime'"
+        ):
+            raise
+        return (
+            "blocked: calculator's langchain.tools import requires ExecutionInfo from "
+            "langgraph.runtime; installed LangChain/LangGraph/prebuilt dependencies "
+            "are incompatible"
+        )
+    return None
 
 
 def normalize(value: JsonValue) -> JsonValue:
@@ -204,8 +221,9 @@ def hosted_observations(example: str, call: Transport) -> list[Observation]:
 
 def run(example: str, call: Transport | None = None) -> Evidence:
     diff, source_hash = source_info(example)
-    native = native_observations(example)
-    hosted = hosted_observations(example, call or handler_transport(example))
+    blocker = calculator_import_blocker() if example == "official_langgraph_calculator" else None
+    native = [] if blocker else native_observations(example)
+    hosted = [] if blocker else hosted_observations(example, call or handler_transport(example))
     comparisons = compare(native, hosted)
     case_id: Literal["basic-stategraph", "calculator-tools"] = (
         "basic-stategraph" if example == "official_langgraph_basic" else "calculator-tools"
@@ -213,7 +231,8 @@ def run(example: str, call: Transport | None = None) -> Evidence:
     return Evidence(
         case_id=case_id,
         level="local-host" if call else "registered-handler",
-        outcome="pass" if all(comparisons.values()) else "fail",
+        outcome="blocked" if blocker else "pass" if all(comparisons.values()) else "fail",
+        blocked_reason=blocker,
         comparisons=comparisons,
         fingerprints={
             "native": fingerprint([r.model_dump(mode="json") for r in native]),

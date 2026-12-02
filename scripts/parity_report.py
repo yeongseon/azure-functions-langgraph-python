@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import importlib.util
 import json
@@ -41,7 +42,8 @@ class Observation(Record):
 class Evidence(Record):
     case_id: Literal["basic-stategraph", "calculator-tools"]
     level: Literal["registered-handler", "local-host"]
-    outcome: Literal["pass", "fail"]
+    outcome: Literal["pass", "fail", "blocked"]
+    blocked_reason: str | None = None
     comparisons: dict[str, bool]
     fingerprints: dict[str, str]
     environment: dict[str, str]
@@ -64,6 +66,14 @@ class CaseResult(TypedDict):
     source: dict[str, JsonValue]
 
 
+@dataclass(frozen=True, slots=True)
+class BlockedEvidenceError(RuntimeError):
+    reason: str
+
+    def __str__(self) -> str:
+        return self.reason
+
+
 def fingerprint(value: JsonValue) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -82,6 +92,8 @@ def compare(native: list[Observation], hosted: list[Observation]) -> dict[str, b
 def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
     """A missing, malformed, wrong-case, incomplete or failed report is never a pass."""
     evidence = Evidence.model_validate_json(path.read_text())
+    if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
+        raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
     expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
     if (
         evidence.case_id != case_id
@@ -147,6 +159,10 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
                     if case.id == "calculator-tools"
                     else "native and registered-handler comparison passed"
                 )
+            except BlockedEvidenceError as error:
+                complete = False
+                row["status"] = "blocked"
+                row["reason"] = error.reason
             except (OSError, ValueError, RuntimeError):
                 complete = False
                 row["status"] = "blocked"
