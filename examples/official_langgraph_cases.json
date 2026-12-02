@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "universal_coverage": false,
+  "scope": "Seven representative official Python scenarios only. No universal coverage, exhaustive census, provider/backend matrix, RAG/SQL/multi-agent or dedicated time-travel claim. Paths are repository-relative. Sources and MIT notices fetched at their recorded commits on 2026-12-02; source availability is not execution evidence.",
+  "cases": [
+    {
+      "id": "basic-stategraph",
+      "source": {
+        "revision": "42bc913ad89c7f288667184ae9fc485d9fa28023",
+        "urls": [
+          "https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx",
+          "https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-update-node-py.mdx",
+          "https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-build-graph-py.mdx"
+        ],
+        "attribution": "LangChain official Define and update state guide; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/LICENSE"
+      },
+      "assembly": "Concatenate Python fences in source order; graph is the compiled object. Already retained verbatim in examples/official_langgraph_basic/upstream_graph.py. Invoke with HumanMessage('Hi') natively; use message dict over HTTP. Keep the existing registration shim and requirements.",
+      "dependencies": ["langgraph", "langchain", "typing-extensions", "examples/official_langgraph_basic/requirements.txt (installed adapter/host lane)"],
+      "model": "None; deterministic AIMessage('Hello!') node",
+      "backend": "No checkpointer; stateless",
+      "input": "graph.invoke({'messages': [HumanMessage('Hi')]}); HTTP input: {'messages': [{'role': 'human', 'content': 'Hi'}]}",
+      "expected_behavior": "Message contents Hi, Hello! and extra_field=10; invoke JSON serializes message objects. Buffered stream has two data frames then end.",
+      "status": "Azure verified",
+      "evidence": ["examples/official_langgraph_basic/README.md#current-local-wheel-evidence-2026-11-25", "examples/official_langgraph_basic/README.md#azure-re-verification-2026-11-26", "tests/test_official_langgraph_basic_example.py"],
+      "issues": [1111, 1116],
+      "runner": "Existing --examples official_langgraph_basic selection in scripts/certify_primary_examples.py; published/candidate and optional --local-host. See examples README for Make entry points.",
+      "limitations": ["Historical 0.14.2 evidence, not current candidate certification; one Flex plan/region.", "HTTP dict input differs from native HumanMessage; no reducer normalizes the first message.", "Buffered SSE only, not incremental delivery or event API parity; no persistence or authenticated thread ownership."]
+    },
+    {
+      "id": "calculator-tools",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx"],
+        "attribution": "LangChain official Quickstart, Graph API calculator; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Copy the complete Python fence, including imports, model, add/multiply/divide tools, MessagesState, llm_call, tool_node, should_continue and compile. agent is the compiled graph; final invoke/pretty_print is the native driver, not hosted startup. No graph logic edits.",
+      "dependencies": ["langgraph", "langchain", "langchain-anthropic", "typing-extensions"],
+      "model": "Anthropic claude-sonnet-4-6, temperature=0; requires ANTHROPIC_API_KEY and authorized provider use",
+      "backend": "No checkpointer",
+      "input": "agent.invoke({'messages': [HumanMessage(content='Add 3 and 4.')]})",
+      "expected_behavior": "add receives a=3,b=4 and returns 7; ToolMessage matches tool call id; llm_call -> tool_node -> llm_call -> END; final answer conveys 7. Compare tool/state invariants, not model prose or generated ids.",
+      "status": "unverified",
+      "evidence": [],
+      "issues": [1111, 1112, 1117],
+      "runner": "Not an existing --examples choice. Under #1111/#1112, add installed-wheel app/requirements, baseline and handler comparison plus a scenario host probe preserving agent/tools/model. Keep custom tool_calling_agent OpenAPI tests; fake-provider runs must be separate.",
+      "limitations": ["No original-provider, installed-wheel, host or Azure execution claimed here; credentials/provider authorization not exercised.", "Conditional routing is reused for graph-control coverage; structured output is not selected."]
+    },
+    {
+      "id": "conversation-postgres",
+      "source": {
+        "revision": "15c95b5f33287dff462acb53e1f34aaed69d5c21",
+        "urls": ["https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx"],
+        "attribution": "LangChain official Add memory, Example: using Postgres checkpointer / Sync; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/LICENSE"
+      },
+      "assembly": "Use the complete Sync Python fence inside Example: using Postgres checkpointer (not StateGraph(...) intro). Retain init_chat_model, PostgresSaver context, call_model, MessagesState and compile. Supply a disposable DB URI and run checkpointer.setup() once. Execute both stream_events(version='v3') loops inside the open database context. Hosted assembly must retain the context for app lifetime.",
+      "dependencies": ["langgraph", "langchain", "langchain-anthropic", "langgraph-checkpoint-postgres", "psycopg[binary,pool]"],
+      "model": "Original: Anthropic claude-haiku-4-5-20251001; ANTHROPIC_API_KEY. Existing adaptation: state-aware deterministic fake (not original parity).",
+      "backend": "Original: PostgreSQL via PostgresSaver. Existing adaptation: Blob/Azurite hosted; InMemorySaver native baseline (substituted-partial).",
+      "input": "thread_id='1': messages user \"hi! I'm bob\", then user \"what's my name?\"; separately repeat with a fresh thread to check isolation.",
+      "expected_behavior": "Same thread recalls Bob, message reducer retains earlier turns, fresh thread has no Bob history. Compare checkpoint state/history using isolated equivalent Postgres state; v3 stream.values must not be silently replaced by invoke as streaming proof.",
+      "status": "blocked",
+      "evidence": ["Substitution only (substituted-partial): examples/official_langgraph_conversation/README.md#extraction-and-necessary-deviations", "Substitution local host: examples/official_langgraph_conversation/README.md#recorded-verification-2026-11-25", "Substitution Azure only: examples/official_langgraph_conversation/README.md#azure-verification-2026-11-26"],
+      "issues": [1111, 1113, 1116],
+      "runner": "Existing --examples official_langgraph_conversation runs ONLY the fake/Blob adaptation. Original parity needs #1111/#1113 service/model fixtures, context lifetime wiring and v3 event handling/probes; do not relabel existing results.",
+      "limitations": ["Original execution blocked pending configured Postgres, authorized Anthropic access and shared-runner support; no service or paid-cloud run attempted.", "Existing evidence changes provider, backend and stream_events to invoke; it cannot establish original parity.", "No BaseStore, restart/scale-out recovery, Durable orchestration or checkpoint fencing claim."]
+    },
+    {
+      "id": "interrupt-resume",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx"],
+        "attribution": "LangChain official Interrupts approval example; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Copy the whole Python fence. Keep ApprovalState, approval/proceed/cancel nodes, Command routing and compile(checkpointer=InMemorySaver()). Execute the initial and resumed stream_events(version='v3') calls; consume initial.output before inspecting interrupts. No money is transferred; nodes only return status.",
+      "dependencies": ["langgraph"],
+      "model": "None",
+      "backend": "InMemorySaver; preserve unchanged for equivalent baseline/host comparison",
+      "input": "{'action_details': 'Transfer $500', 'status': 'pending'}, config thread_id='approval-123'; then Command(resume=True) on same thread. False uses a separate fresh interrupted thread.",
+      "expected_behavior": "Interrupt contains question/details and pending state; True resumes to approved, False to rejected. Compare thread identity, replay and invalid/missing resume behavior without promising exactly-once side effects.",
+      "status": "unverified",
+      "evidence": [],
+      "issues": [1111, 1114, 1116],
+      "runner": "Not an existing choice. #1111/#1114 must add baseline/host probes for two calls, Command transport and interrupt payloads, and explicitly classify v3 event support; a plain invoke success is insufficient.",
+      "limitations": ["No hosted Command serialization or v3 event parity demonstrated.", "Process-local checkpoint lifetime only; no Durable/restart or exactly-once certification."]
+    },
+    {
+      "id": "functional-task",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx"],
+        "attribution": "LangChain official Functional API task overview; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Copy the complete Python fence defining checkpointer, @task slow_computation and @entrypoint my_workflow. Append result = my_workflow.invoke(3, {'configurable': {'thread_id': 'workflow-1'}}). Register the entrypoint object directly in later hosted work; do not rewrite as StateGraph.",
+      "dependencies": ["langgraph"],
+      "model": "None",
+      "backend": "InMemorySaver",
+      "input": "Integer 3 and config configurable.thread_id='workflow-1'",
+      "expected_behavior": "Task multiplies input by two; future.result() and entrypoint result equal 6. Compare native/hosted scalar input/output and checkpoint/task results; replay requires separate evidence.",
+      "status": "unverified",
+      "evidence": [],
+      "issues": [1111, 1115],
+      "runner": "Not an existing choice. #1111/#1115 add scalar input/output baseline and handler/host probes against the protocol-based registration; report serialization/protocol mismatches instead of changing the workflow.",
+      "limitations": ["No hosted Functional API evidence yet; current native request shape may not accept this scalar input.", "No interrupt in this selection; interrupt/resume is covered separately. In-memory state does not establish restart recovery."]
+    },
+    {
+      "id": "streaming-updates",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213", "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272"],
+        "attribution": "LangChain official Streaming, simple graph and updates loop; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Concatenate the Python State/refine_topic/generate_joke graph definition at the first source range and the updates graph.stream loop at the second range. Keep stream_mode='updates', version='v2'. Ignore surrounding JS and other stream-mode demonstrations.",
+      "dependencies": ["langgraph"],
+      "model": "None; deterministic string nodes",
+      "backend": "No checkpointer",
+      "input": "{'topic': 'ice cream'}",
+      "expected_behavior": "Ordered updates from refine_topic (topic='ice cream and cats') then generate_joke (joke='This is a joke about ice cream and cats'). Compare v2 type/data payloads, terminal/error behavior and actual incremental delivery separately.",
+      "status": "unverified",
+      "evidence": [],
+      "issues": [1111, 1116],
+      "runner": "Not an existing choice. #1111/#1116 add event-trace comparison and host timing probes for buffered native SSE and experimental true HTTP streaming as distinct lanes; do not count invoke or basic buffered SSE as this case passing.",
+      "limitations": ["No token streaming, v3 stream_events, disconnect or cancellation proof from this case.", "A deterministic fast graph alone cannot establish incremental delivery; timing/flush probes remain follow-up work. Contributor-reserved #818 is out of scope."]
+    },
+    {
+      "id": "parallel-send",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx"],
+        "attribution": "LangChain official Send fan-out/fan-in graph; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Copy the whole Python fence, preserving OverallState/JokeState, operator.add reducer, Send routing and all edges. Append result = graph.invoke({'topic': 'jokes'}). The source uses a deterministic joke_map, not a provider.",
+      "dependencies": ["langgraph", "typing-extensions"],
+      "model": "None; deterministic joke_map",
+      "backend": "No checkpointer",
+      "input": "{'topic': 'jokes'}",
+      "expected_behavior": "generate_topics returns lions/elephants/penguins; three Send workers contribute three jokes through the reducer; best_selected_joke='penguins'. Assert fan-out precedes join and compare joke membership, not arbitrary parallel completion order.",
+      "status": "unverified",
+      "evidence": [],
+      "issues": [1111, 1117],
+      "runner": "Not an existing choice. #1111/#1117 add installed-wheel baseline/handler and host probes for reducer results and causal ordering; reuse calculator conditional routing rather than expanding into every graph pattern.",
+      "limitations": ["No nested subgraph/namespace, arbitrary Send/Command variants, persistence or Azure evidence claimed.", "best_joke is a fixed upstream selector, not model-based ranking."]
+    }
+  ]
+}
