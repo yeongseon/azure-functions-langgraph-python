@@ -9,8 +9,9 @@ seven representative official Python scenarios selected in
 No universal upstream coverage, exhaustive census, provider matrix, or cloud
 certification is claimed.
 
-Status values reflect verified execution on `main`. Work in progress in open
-pull requests is explicitly labeled as not yet merged. In particular, open pull
+Status values reflect verified execution in this repository or recorded historical
+deployments (such as the Basic Azure run on published 0.14.2). Work in progress in
+open pull requests is explicitly labeled as not yet merged. In particular, open pull
 request #1136 tracks a planned CI parity gate roster for basic, calculator, and
 streaming updates scenarios and remains in open PR #1136, not yet merged.
 
@@ -275,7 +276,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 | --- | --- | --- |
 | Native `graph.stream` | Ordered `StreamPart` dicts: `refine_topic` then `generate_joke` | Python iterator |
 | Classic `LangGraphApp` | SSE frames: `event: data` with update payloads, followed by `event: end` with `{}` | Buffered SSE |
-| `StreamingLangGraphApp` | Same SSE framing flushed incrementally across async ASGI chunk boundaries | True HTTP streaming |
+| `StreamingLangGraphApp` | Same SSE framing flushed incrementally before graph completion (verified via delivery gate probe) | True HTTP streaming |
 
 #### Reproducible Validation Commands
 

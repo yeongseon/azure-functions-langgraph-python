@@ -59,13 +59,11 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
     raw_table_rows = [
         line.strip()
         for line in section_text.splitlines()
-        if line.strip().startswith("|")
-        and not line.strip().startswith("| ---")
-        and not line.strip().startswith("| Scenario / API")
+        if "|" in line and "---" not in line and "Scenario / API" not in line
     ]
     parsed_rows = []
     for line in raw_table_rows:
-        cells = [c.strip() for c in line.split("|")[1:-1]]
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
         case_id = cells[0].strip().replace("`", "")
         parsed_rows.append((case_id, cells))
 
@@ -88,7 +86,7 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
         assert case.source.revision in content
 
         manifest_urls = [str(u) for u in case.source.urls]
-        cell_urls = re.findall(r"\[[^\]]+\]\(([^)]+)\)", source_cell)
+        cell_urls = [url for _, url in re.findall(r"(?<!\\)\[([^\]]+)\]\(([^)]+)\)", source_cell)]
         assert cell_urls, f"No source URLs found in table row for {case.id}"
         for url in cell_urls:
             assert url in manifest_urls, f"Unexpected source URL in table row for {case.id}: {url}"
@@ -120,7 +118,10 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
 
         source_line_match = re.search(r"- \*\*Upstream source\*\*:[^\n]+", detail_text)
         assert source_line_match is not None, f"Upstream source line not found for {case.id}"
-        detail_urls = re.findall(r"\[[^\]]+\]\(([^)]+)\)", source_line_match.group(0))
+        detail_urls = [
+            url
+            for _, url in re.findall(r"(?<!\\)\[([^\]]+)\]\(([^)]+)\)", source_line_match.group(0))
+        ]
         assert detail_urls, f"No URLs found in upstream source line for {case.id}"
         for url in detail_urls:
             assert url in manifest_urls, f"Unexpected URL in detailed section for {case.id}: {url}"
@@ -134,9 +135,9 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
                 )
 
     for line in content.splitlines():
-        if "Azure verified" in line and line.strip().startswith("|"):
-            cells = [c.strip() for c in line.split("|")[1:-1]]
-            if len(cells) >= 4 and cells[3] == "Azure verified":
+        if "Azure verified" in line and "|" in line:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 4 and "Azure verified" in cells[3]:
                 cid = cells[0].strip().replace("`", "")
                 assert cid in azure_verified_manifest_ids, (
                     f"Unmanifested scenario '{cid}' claims 'Azure verified'"
