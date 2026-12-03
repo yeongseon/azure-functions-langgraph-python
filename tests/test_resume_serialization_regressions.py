@@ -16,6 +16,14 @@ from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.test_native_resume import invoke
 
 
+@pytest.fixture(params=[LangGraphApp, StreamingLangGraphApp])
+def transport(request: pytest.FixtureRequest) -> type[LangGraphApp] | type[StreamingLangGraphApp]:
+    if request.param is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    result: type[LangGraphApp] | type[StreamingLangGraphApp] = request.param
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class InnerOutput:
     value: int
@@ -38,7 +46,6 @@ class DataclassGraph:
         return self.invoke(input, config)
 
 
-@pytest.mark.parametrize("transport", [LangGraphApp, StreamingLangGraphApp])
 @pytest.mark.parametrize("async_mode", [False, True])
 async def test_nested_dataclass_output_keeps_object_shape(
     transport: type[LangGraphApp] | type[StreamingLangGraphApp], async_mode: bool
@@ -54,6 +61,8 @@ async def test_nested_dataclass_output_keeps_object_shape(
 
 @pytest.mark.parametrize("async_mode", [False, True])
 async def test_streaming_invoke_preserves_set_json_array(async_mode: bool) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+
     class SetGraph:
         def invoke(
             self, input: dict[str, JsonValue], config: dict[str, JsonValue] | None = None
@@ -94,7 +103,6 @@ class TupleOutput:
     ordinary: tuple[int, int]
 
 
-@pytest.mark.parametrize("transport", [LangGraphApp, StreamingLangGraphApp])
 @pytest.mark.parametrize("async_mode", [False, True])
 @pytest.mark.parametrize("dataclass_output", [False, True])
 async def test_tuple_outputs_preserve_prior_json_shape(
@@ -152,7 +160,6 @@ class MixedOutput:
     values: list[Any]
 
 
-@pytest.mark.parametrize("transport", [LangGraphApp, StreamingLangGraphApp])
 @pytest.mark.parametrize("async_mode", [False, True])
 @pytest.mark.parametrize(
     "case", ["keyword-tuple", "price", "set", "nested", "dataclass", "custom-list"]
@@ -199,7 +206,6 @@ async def test_ordinary_outputs_match_main_serialization(
     assert json.loads(response.get_body()) == expected
 
 
-@pytest.mark.parametrize("transport", [LangGraphApp, StreamingLangGraphApp])
 @pytest.mark.parametrize("async_mode", [False, True])
 @pytest.mark.parametrize("key", ["__interrupt__", "interrupts", "dataclass-list"])
 async def test_nested_interrupts_retain_exact_wire_shape(

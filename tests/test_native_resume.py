@@ -22,6 +22,8 @@ from azure_functions_langgraph.streaming import StreamingLangGraphApp
 
 @pytest.fixture(params=[LangGraphApp, StreamingLangGraphApp], ids=["native", "streaming"])
 def app(request: pytest.FixtureRequest) -> LangGraphApp | StreamingLangGraphApp:
+    if request.param is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
     result: LangGraphApp | StreamingLangGraphApp = request.param()
     return result
 
