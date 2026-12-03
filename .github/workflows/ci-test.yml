@@ -188,9 +188,42 @@ jobs:
         if: matrix.python-version == '3.11'
         run: ls -lh coverage.xml
 
+      - name: Check Codecov upload eligibility
+        id: codecov_preflight
+        if: matrix.python-version == '3.11' && github.actor != 'dependabot[bot]'
+        continue-on-error: true
+        env:
+          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          CODECOV_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.CODECOV_TOKEN || '' }}
+        run: |
+          if [ "$IS_FORK_PR" = "true" ]; then
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Codecov upload skipped for a fork PR; repository credentials are not used. The 95% pytest coverage gate is unchanged.'
+            cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Codecov upload skipped (fork PR)
+
+          Repository credentials are not used for fork PR uploads. No upload was attempted.
+          The 95% pytest coverage gate is unchanged; no contributor action is needed.
+          EOF
+          elif [ -z "$CODECOV_TOKEN" ]; then
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Codecov upload skipped because CODECOV_TOKEN is unavailable. The owner must check the repository secret; the 95% pytest coverage gate is unchanged.'
+            cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Codecov upload skipped (token unavailable)
+
+          No upload was attempted because `CODECOV_TOKEN` is empty or unavailable in this event.
+          The owner must check **Settings > Secrets and variables > Actions** and the
+          Codecov repository upload token, then rerun the trusted main-branch CI run.
+          Never print the token. Token validity has not been tested; adopting OIDC
+          instead requires a separate owner decision. The 95% pytest coverage gate is unchanged.
+          EOF
+          else
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload coverage to Codecov
         id: codecov
-        if: matrix.python-version == '3.11' && github.actor != 'dependabot[bot]'
+        if: steps.codecov_preflight.outcome == 'success' && steps.codecov_preflight.outputs.available == 'true'
         continue-on-error: true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -202,15 +235,16 @@ jobs:
           CODECOV_RETRIES: 3
 
       - name: Report Codecov upload failure
-        if: matrix.python-version == '3.11' && github.actor != 'dependabot[bot]' && steps.codecov.outcome == 'failure'
+        if: steps.codecov_preflight.outcome == 'failure' || steps.codecov.outcome == 'failure'
         run: |
-          echo "::warning::Codecov coverage upload failed (non-blocking). Check the upload log and CODECOV_TOKEN repository secret in Settings > Secrets and variables > Actions. The 95% pytest coverage gate is unaffected."
+          echo "::warning::Codecov preflight or upload failed (non-blocking). Check the Codecov step logs and CODECOV_TOKEN repository secret in Settings > Secrets and variables > Actions. The 95% pytest coverage gate is unaffected."
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           ### Codecov upload failed (non-blocking)
 
-          External coverage reporting failed; check the **Upload coverage to Codecov** log.
-          Possible causes include a missing/invalid `CODECOV_TOKEN`, a secret unavailable
-          to a fork PR, or a Codecov/network outage. Repository secrets are unavailable to fork PRs.
+          External coverage reporting failed; check **Check Codecov upload eligibility**
+          and **Upload coverage to Codecov** logs. If an upload was attempted, a nonempty
+          token was supplied, but that does not prove it is valid. Check for rejected
+          credentials, Codecov configuration errors, or a Codecov/network outage.
 
           The owner can obtain the repository upload token from the Codecov dashboard
           and create/update `CODECOV_TOKEN` in **Settings > Secrets and variables > Actions**,
