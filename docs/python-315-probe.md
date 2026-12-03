@@ -62,7 +62,7 @@ resolver may produce different versions and requires a new dated record.
 ```bash
 export UV_PYTHON_INSTALL_DIR="$PWD/.candidate-python"
 export UV_CACHE_DIR="$PWD/.uv-cache"
-uv python install 3.15
+uv python install 3.15.0a8
 # Path obtained in this run; substitute only the actual downloaded interpreter.
 uv venv --seed --python \
   "$UV_PYTHON_INSTALL_DIR/cpython-3.15.0a8-linux-x86_64-gnu/bin/python3.15" .venv-315
@@ -113,16 +113,19 @@ successes do not mean the adapter or an adapter extra installed successfully.
 
 One separate diagnostic used `uv pip install --no-deps` on the unchanged wheel.
 uv accepted it despite its Python bound; `pip check` reported all four direct
-dependencies missing, and importing it failed on missing `azure`. This is not a
-dependency-complete or supported installation. No dependencies were stubbed and
-no successful native graph, SDK client, OpenAPI bridge or official-example
-runtime result is claimed.
+dependencies missing. In that environment, `import azure_functions_langgraph`
+succeeded and reported version `0.15.0`. Importing runtime objects via
+`from azure_functions_langgraph import LangGraphApp` raised `ImportError` caused
+by missing `azure`. This is not a dependency-complete or supported
+installation. No dependencies were stubbed and no successful native graph,
+SDK client, OpenAPI bridge or official-example runtime result is claimed.
 
 ### Commands and retained local evidence
 
-Commands ran from the issue worktree, never from another checkout. The wheel
-path below is the artifact actually built. Failure logs and version inventories
-remain local under `/tmp/opencode/py315`, not release certification artifacts.
+Commands ran from an isolated worktree, with follow-up validation of the
+retained environment confirmed from the workspace. The wheel path below is the
+artifact actually built. Failure logs and version inventories remain local under
+`/tmp/opencode/py315`, not release certification artifacts.
 
 ```bash
 export UV_CACHE_DIR=/tmp/opencode/py315/cache
@@ -161,7 +164,9 @@ The checkpoint dependency commands installed each table entry separately with
 'psycopg[binary]>=3,<4' 'opentelemetry-api>=1.20,<2'` in `storage-probe`.
 `uv pip install --python /tmp/opencode/py315/base-probe/bin/python --no-deps
 dist/azure_functions_langgraph-0.15.0-py3-none-any.whl` was the diagnostic-only
-installation, followed by that venv's `python -m pip check` and package import.
+installation, followed by that venv's `python -m pip check`,
+`python -c 'import azure_functions_langgraph as pkg; print(pkg.__version__)'`, and
+`python -c 'from azure_functions_langgraph import LangGraphApp'`.
 
 ## Metadata and CI disposition
 
