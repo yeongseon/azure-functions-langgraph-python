@@ -94,7 +94,10 @@ def test_explicit_resume_matches_native_execution(comparable_approval: ModuleTyp
     assert evidence.backend == "InMemorySaver"
 
 
-@pytest.mark.parametrize("corruption", ["http-status", "malformed-entry", "null", "missing-value"])
+@pytest.mark.parametrize(
+    "corruption",
+    ["http-status", "malformed-entry", "null", "missing-value", "null-output", "html-error"],
+)
 def test_initial_response_corruption_fails_parity(
     comparable_approval: ModuleType, corruption: str
 ) -> None:
@@ -105,10 +108,14 @@ def test_initial_response_corruption_fails_parity(
     def corrupt_initial(operation: str, payload: dict[str, object]) -> tuple[int, str]:
         status, body = real_call(operation, payload)
         if operation == "invoke" and payload.get("input") == approval.INITIAL:
+            if corruption == "html-error":
+                return 503, "<html>Service unavailable</html>"
             if corruption == "http-status":
                 return 503, body
             decoded = json.loads(body)
-            if corruption == "null":
+            if corruption == "null-output":
+                decoded["output"] = None
+            elif corruption == "null":
                 decoded["output"]["__interrupt__"] = None
             elif corruption == "missing-value":
                 del decoded["output"]["__interrupt__"][0]["value"]

@@ -162,7 +162,13 @@ def hosted_observations(call: Transport) -> list[Observation]:
         thread = "approval-true" if decision else "approval-false"
         config: dict[str, JsonValue] = {"configurable": {"thread_id": thread}}
         initial_status, body = call("invoke", {"input": deepcopy(INITIAL), "config": config})
-        initial_output = json.loads(body)
+        try:
+            initial_response = json.loads(body)
+        except json.JSONDecodeError:
+            initial_response = None
+        initial_output = (
+            initial_response.get("output") if isinstance(initial_response, dict) else None
+        )
         _, body = call("state", {"thread_id": thread})
         pending = json.loads(body)
         call(
@@ -174,7 +180,9 @@ def hosted_observations(call: Transport) -> list[Observation]:
         )
         _, isolated_body = call("state", {"thread_id": thread})
         _, before = call("trace", {})
-        interrupted = initial_output.get("output", {}).get("__interrupt__", [])
+        interrupted = (
+            initial_output.get("__interrupt__") if isinstance(initial_output, dict) else None
+        )
         valid_interrupts = (
             isinstance(interrupted, list)
             and bool(interrupted)

@@ -282,12 +282,13 @@ The `output` field contains the full graph output state.
 
 This is a breaking Native HTTP output and public Python typing change:
 
-- Classic native invoke interrupt entries are now objects with `value` and `id`, not
+- Classic v1 invoke interrupt entries are now objects with `value` and `id`, not
   string representations. Read `output["__interrupt__"][0]["value"]` and
   `["id"]` for v1, or `output["interrupts"][0]` for v2. This also applies to
-  the shape emitted by `StreamingLangGraphApp`'s invoke route. That route already
-  emitted objects, but now normalizes them to exactly `value` and `id`; on newer
-  LangGraph releases it previously also included `response_schema`. Consumers must
+  the shape emitted by classic v2 and `StreamingLangGraphApp`'s invoke route.
+  Those routes already emitted objects, but now normalize them to exactly `value`
+  and `id`; on newer LangGraph releases they previously also included
+  `response_schema`. Consumers of either route must
   no longer rely on that extra field. Stream routes and Durable activity results
   retain their existing serialization.
 - `InvokeRequest.input` is now annotated `dict[str, Any] | None`. Python consumers
