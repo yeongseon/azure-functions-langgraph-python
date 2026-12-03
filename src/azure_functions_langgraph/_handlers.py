@@ -322,9 +322,12 @@ def handle_invoke(
         lock_backend=type(thread_lock).__name__,
         run_id=request_id_from_headers(req.headers),
     )
+    request_model: type[InvokeRequest | NativeJsonInvokeRequest] = (
+        NativeJsonInvokeRequest if getattr(reg, "native_json", False) else InvokeRequest
+    )
     parsed = _parse_native_request(
         req,
-        NativeJsonInvokeRequest if getattr(reg, "native_json", False) else InvokeRequest,
+        request_model,
         has_checkpointer=has_cp,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
@@ -335,7 +338,6 @@ def handle_invoke(
         return _reject(observer, ctx, "invalid_request", parsed)
     request = parsed
 
-    assert isinstance(request, (InvokeRequest, NativeJsonInvokeRequest))
     config, thread_id, cfg_err = plan_run_config(request.config, reg.graph)
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
@@ -590,9 +592,12 @@ async def handle_invoke_async(
         lock_backend=type(thread_lock).__name__,
         run_id=request_id_from_headers(req.headers),
     )
+    request_model: type[InvokeRequest | NativeJsonInvokeRequest] = (
+        NativeJsonInvokeRequest if getattr(reg, "native_json", False) else InvokeRequest
+    )
     parsed = _parse_native_request(
         req,
-        NativeJsonInvokeRequest if getattr(reg, "native_json", False) else InvokeRequest,
+        request_model,
         has_checkpointer=has_cp,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
@@ -612,7 +617,6 @@ async def handle_invoke_async(
     )
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    assert isinstance(request, (InvokeRequest, NativeJsonInvokeRequest))
     version_kwargs = _resolve_version_kwarg(reg.graph.ainvoke, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
