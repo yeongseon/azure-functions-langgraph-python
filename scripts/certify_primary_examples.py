@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from typing import Final, Literal
 
@@ -355,8 +354,13 @@ def _certify_examples(config: CertificationConfig) -> None:
             archives = example_output / "wheels"
             _run(
                 [
-                    sys.executable,
-                    "-m",
+                    config.uv,
+                    "tool",
+                    "run",
+                    "--python",
+                    config.python,
+                    "--from",
+                    "pip",
                     "pip",
                     "download",
                     "--no-deps",

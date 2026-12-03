@@ -232,6 +232,7 @@ def test_published_evidence_hashes_the_archive_reinstalled_before_probes(
     assert identity["filename"] == "azure_functions_langgraph-0.14.2-py3-none-any.whl"
     assert identity["sha256"] == hashlib.sha256(archive).hexdigest()
     download = next(command for command in commands if "download" in command)
+    assert download[:8] == ["uv", "tool", "run", "--python", "3.11", "--from", "pip", "pip"]
     assert "azure-functions-langgraph==0.14.2" in download
     reinstall = next(command for command in commands if "--reinstall" in command)
     assert Path(reinstall[-1]).name == identity["filename"]
