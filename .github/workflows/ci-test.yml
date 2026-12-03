@@ -746,17 +746,51 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install uv
-        run: python -m pip install "uv>=0.9,<1"
+      - name: Install certification tooling
+        run: python -m pip install "uv>=0.9,<1" "pydantic>=2.7.4,<3" packaging
 
       - name: Certify unchanged published requirements
-        run: python scripts/certify_primary_examples.py published --output-dir /tmp/opencode/examples-published
+        run: make certify-examples-published HATCH=python CERTIFY_PYTHON=python CERTIFY_ARGS='--output-dir /tmp/opencode/examples-published'
+
+      - name: Compare published wheel on minimum LangGraph
+        if: ${{ !cancelled() }}
+        run: >-
+          make certify-examples-published HATCH=python CERTIFY_PYTHON=python
+          CERTIFY_ARGS='--parity --dependencies minimum
+          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming
+          --output-dir /tmp/opencode/examples-published/parity-minimum'
+
+      - name: Compare published wheel on current LangGraph
+        if: ${{ !cancelled() }}
+        run: >-
+          make certify-examples-published HATCH=python CERTIFY_PYTHON=python
+          CERTIFY_ARGS='--parity --dependencies current
+          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming
+          --output-dir /tmp/opencode/examples-published/parity-current'
 
       - name: Upload resolver reports and installed versions
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: primary-examples-published-py311
-          path: /tmp/opencode/examples-published/
+          path: |
+            /tmp/opencode/examples-published/parity-*/parity-summary.json
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/parity.json
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/local-host*.json
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/installed-versions.txt
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/wheel-identity.json
+            /tmp/opencode/examples-published/*/installed-versions.txt
+            /tmp/opencode/examples-published/*/wheel-identity.json
+            /tmp/opencode/examples-published/negative-resolution.txt
+            /tmp/opencode/examples-published/summary.json
+            /tmp/opencode/examples-published/*/fake-route-smoke.txt
+            /tmp/opencode/examples-published/*/real-model-construction.txt
+            /tmp/opencode/examples-published/*/dependency-constraints.txt
+            /tmp/opencode/examples-published/parity-*/negative-resolution.txt
+            /tmp/opencode/examples-published/parity-*/summary.json
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/fake-route-smoke.txt
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/real-model-construction.txt
+            /tmp/opencode/examples-published/parity-*/official_langgraph_*/dependency-constraints.txt
           if-no-files-found: error
 
   examples-candidate-wheel:
@@ -780,20 +814,55 @@ jobs:
           name: compatibility-dist
           path: compatibility-dist
 
-      - name: Install uv
-        run: python -m pip install "uv>=0.9,<1"
+      - name: Install certification tooling
+        run: python -m pip install "uv>=0.9,<1" "pydantic>=2.7.4,<3" packaging
 
       - name: Certify candidate wheel with example dependencies
         run: |
           wheel=$(find compatibility-dist -maxdepth 1 -name '*.whl' -print -quit)
           test -n "$wheel"
-          python scripts/certify_primary_examples.py candidate --wheel "$wheel" --output-dir /tmp/opencode/examples-candidate
+          make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="$wheel" \
+            CERTIFY_ARGS='--output-dir /tmp/opencode/examples-candidate'
+
+      - name: Compare candidate wheel on minimum LangGraph
+        if: ${{ !cancelled() }}
+        run: |
+          wheels=(compatibility-dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="${wheels[0]}" \
+            CERTIFY_ARGS='--parity --dependencies minimum --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming --output-dir /tmp/opencode/examples-candidate/parity-minimum'
+
+      - name: Compare candidate wheel on current LangGraph
+        if: ${{ !cancelled() }}
+        run: |
+          wheels=(compatibility-dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="${wheels[0]}" \
+            CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming --output-dir /tmp/opencode/examples-candidate/parity-current'
 
       - name: Upload resolver reports and installed versions
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: primary-examples-candidate-py311
-          path: /tmp/opencode/examples-candidate/
+          path: |
+            /tmp/opencode/examples-candidate/parity-*/parity-summary.json
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/parity.json
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/local-host*.json
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/installed-versions.txt
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/wheel-identity.json
+            /tmp/opencode/examples-candidate/*/installed-versions.txt
+            /tmp/opencode/examples-candidate/*/wheel-identity.json
+            /tmp/opencode/examples-candidate/negative-resolution.txt
+            /tmp/opencode/examples-candidate/summary.json
+            /tmp/opencode/examples-candidate/*/fake-route-smoke.txt
+            /tmp/opencode/examples-candidate/*/real-model-construction.txt
+            /tmp/opencode/examples-candidate/*/dependency-constraints.txt
+            /tmp/opencode/examples-candidate/parity-*/negative-resolution.txt
+            /tmp/opencode/examples-candidate/parity-*/summary.json
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/fake-route-smoke.txt
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/real-model-construction.txt
+            /tmp/opencode/examples-candidate/parity-*/official_langgraph_*/dependency-constraints.txt
           if-no-files-found: error
 
   docs-check:
