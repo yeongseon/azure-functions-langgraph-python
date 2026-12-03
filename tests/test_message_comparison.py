@@ -1,21 +1,26 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import importlib.util
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 import pytest
 
-from tests.example_imports import load_example_file
-
 if TYPE_CHECKING:
     from scripts.message_comparison import normalize_message_ids as normalize_message_ids
 else:
-    normalize_message_ids = load_example_file(
-        Path(__file__).resolve().parents[1] / "scripts/message_comparison.py",
+    _SPEC = importlib.util.spec_from_file_location(
         "_message_comparison",
-    ).normalize_message_ids
+        Path(__file__).resolve().parents[1] / "scripts/message_comparison.py",
+    )
+    assert _SPEC is not None and _SPEC.loader is not None
+    _MODULE = importlib.util.module_from_spec(_SPEC)
+    sys.modules[_SPEC.name] = _MODULE
+    _SPEC.loader.exec_module(_MODULE)
+    normalize_message_ids = _MODULE.normalize_message_ids
 
 AUTO_ID = "lc_01234567-89ab-4cde-8fab-0123456789ab"
 OTHER_AUTO_ID = "lc_abcdef01-2345-4678-9abc-0123456789ab"
