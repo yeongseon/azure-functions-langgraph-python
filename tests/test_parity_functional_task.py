@@ -222,3 +222,21 @@ def test_unrelated_rejection_cannot_certify_envelope_parity(
     evidence = functional.run(corrupt_error)
 
     assert evidence.outcome == "fail"
+
+
+def test_ignored_input_cannot_certify_command_exclusivity(functional: ModuleType) -> None:
+    call = functional.handler_transport()
+
+    def ignore_input(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        forwarded = (
+            {key: value for key, value in payload.items() if key != "input"}
+            if "command" in payload
+            else payload
+        )
+        result: tuple[int, str] = call(operation, forwarded)
+        return result
+
+    evidence = functional.run(ignore_input)
+
+    assert evidence.outcome == "fail"
+    assert evidence.comparisons["both_keys"] is False

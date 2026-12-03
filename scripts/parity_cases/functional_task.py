@@ -110,7 +110,12 @@ def run(call: Transport | None = None) -> Evidence:
         "continuation": {"status": 200, "output": 6},
         "state": {"status": 200, "values": 6},
         "missing_input": {"status": 422, "detail": [{"loc": ["input"], "type": "missing"}]},
-        "both_keys": {"status": 422, "detail": [{"loc": [], "type": "value_error"}]},
+        "both_keys": {
+            "status": 422,
+            "detail": [{"loc": [], "type": "value_error"}],
+            "command_only_status": 200,
+            "command_only_output": 6,
+        },
     }
     for label, payload in zip(("invoke", "continuation"), payloads(), strict=True):
         status, body = transport("invoke", payload)
@@ -119,19 +124,30 @@ def run(call: Transport | None = None) -> Evidence:
     status, body = transport("state", {"thread_id": STATE_THREAD})
     state = json.loads(body)
     hosted["state"] = {"status": status, "values": state.get("values")}
+    command: dict[str, JsonValue] = {
+        "command": {"resume": False},
+        "config": {"configurable": {"thread_id": STATE_THREAD}},
+    }
+    command_status, command_body = transport("invoke", command)
+    command_output = json.loads(command_body)
     for label, invalid in (
         ("missing_input", {}),
-        ("both_keys", {"input": None, "command": {"resume": False}}),
+        ("both_keys", {"input": None, **command}),
     ):
         status, body = transport("invoke", invalid)
         try:
             rejection = json.loads(body)
         except json.JSONDecodeError:
             rejection = None
-        hosted[label] = {
+        rejection_result: dict[str, JsonValue] = {
             "status": status,
             "detail": rejection.get("detail") if isinstance(rejection, dict) else None,
         }
+        if label == "both_keys":
+            rejection_result.update(
+                command_only_status=command_status, command_only_output=command_output.get("output")
+            )
+        hosted[label] = rejection_result
     comparisons = {key: hosted[key] == expected_hosted[key] for key in expected_hosted}
     return Evidence(
         case_id="functional-task",
