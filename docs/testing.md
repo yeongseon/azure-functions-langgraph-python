@@ -149,7 +149,7 @@ to this stateless selection. Existing calculator routing coverage remains unchan
 The new tests can also be discovered by the existing whole-suite installed-wheel
 lane, which imports only `scripts/`, not `src/`; that is not a recorded wheel run.
 Dedicated published/candidate certifier selection, real Core Tools execution and
-the aggregate/CI-gating roster are **deferred**: concurrent #1136 owns shared
+the aggregate/CI-gating roster require **separate follow-up work**, including
 `scripts/parity_report.py` / `parity_policy.py` and example-job roster changes.
 Those files and workflows are intentionally untouched. The aggregate still marks
 this case unverified rather than treating standalone evidence as gate evidence.
