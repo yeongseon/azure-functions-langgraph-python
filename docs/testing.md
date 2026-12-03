@@ -2,6 +2,8 @@
 
 ## Running tests
 
+After completing [Development Setup](development.md#setup):
+
 ```bash
 make test
 ```
