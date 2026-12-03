@@ -36,6 +36,9 @@ def decode_invoke_input(
 ) -> JsonValue | dict[str, Any] | Command[Any]:
     if request.command is not None:
         return Command(resume=request.command.resume)
+    if isinstance(request, InvokeRequest) and request.input is None:
+        message = "Validated invoke request is missing input"
+        raise RuntimeError(message)
     return request.input
 
 
