@@ -42,6 +42,9 @@ Azure OpenAI or requires Azure credentials.
 
 ### Shared official-example parity (local only)
 
+For the public evidence-backed matrix across all representative official scenarios,
+see the [upstream compatibility matrix](upstream-compatibility.md).
+
 The existing clean-install certifier consumes the seven-case manifest when
 `--parity` is requested. It currently wires **basic StateGraph** and the
 **Quickstart calculator with an explicitly substituted fake model**, plus a

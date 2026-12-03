@@ -129,6 +129,7 @@ Read in this order (the [documentation site](https://yeongseon.dev/azure-functio
 2. [5-minute tutorial](docs/tutorial-5-min.md), then [deployment](docs/deployment.md)
 3. [Production guide](docs/production-guide.md) and [security](SECURITY.md)
 4. Reference: [configuration](docs/configuration.md), [usage](docs/usage.md),
+   [upstream LangGraph compatibility matrix](docs/upstream-compatibility.md),
    [adapter reference, optional features and migrations](docs/adapter-reference.md),
    [architecture](docs/architecture.md), [finite SDK support matrix](COMPATIBILITY.md)
    (partial compatibility, not Platform parity)
