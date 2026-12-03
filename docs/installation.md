@@ -67,15 +67,7 @@ dependencies = [
 
 ## Development installation
 
-Clone the repository and install with development dependencies:
-
-```bash
-git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
-cd azure-functions-langgraph-python
-make install
-```
-
-This creates a virtual environment, installs Hatch, and sets up the development environment with all tools (ruff, mypy, pytest, pre-commit).
+To work on the library locally, follow [Development Setup](development.md#setup) for the step-by-step repository setup with Hatch or the local `.venv` bootstrap.
 
 ## Verify installation
 
