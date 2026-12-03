@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+import json
 from types import MappingProxyType
 from typing import Any, Literal, Optional, Self, TypeGuard
 
@@ -98,7 +99,7 @@ def _invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
 class ResumeCommand(BaseModel):
     """Explicit interrupt answer; arbitrary non-null JSON preserves upstream semantics."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+    model_config = ConfigDict(extra="forbid", frozen=True)
     resume: JsonValue = Field(json_schema_extra={"not": {"type": "null"}})
 
     @field_validator("resume")
@@ -107,6 +108,7 @@ class ResumeCommand(BaseModel):
         if value is None:
             message = "resume must not be null"
             raise ValueError(message)
+        json.dumps(value, allow_nan=False)
         return value
 
 
