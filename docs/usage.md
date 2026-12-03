@@ -218,9 +218,6 @@ Content-Type: application/json
     },
     "config": {
         "configurable": {"thread_id": "conversation-1"}
-    },
-    "metadata": {
-        "user_id": "abc-123"
     }
 }
 ```
@@ -230,7 +227,7 @@ Content-Type: application/json
 | `input` | `dict` | `input` OR `command` | Ordinary graph state; supply exactly one non-null alternative |
 | `command` | `{"resume": JSON value}` | `input` OR `command` | Resume an interrupt; `resume` cannot be null and no other command keys are accepted |
 | `config` | `dict` or `null` | For `command` | Resume requires `config.configurable.thread_id` and a graph with checkpointing enabled |
-| `metadata` | `dict` or `null` | No | Additional metadata passed to the run |
+| `version` | `"v1"` or `"v2"` | No | Select the upstream output envelope; v2 requires LangGraph support |
 
 ### Response
 
@@ -251,10 +248,14 @@ The `output` field contains the full graph output state.
 
 This is a breaking Native HTTP output and public Python typing change:
 
-- Native invoke interrupt entries are now objects with `value` and `id`, not
+- Classic native invoke interrupt entries are now objects with `value` and `id`, not
   string representations. Read `output["__interrupt__"][0]["value"]` and
   `["id"]` for v1, or `output["interrupts"][0]` for v2. This also applies to
-  `StreamingLangGraphApp`'s invoke route, not to stream routes or Durable activity results.
+  the shape emitted by `StreamingLangGraphApp`'s invoke route. That route already
+  emitted objects, but now normalizes them to exactly `value` and `id`; on newer
+  LangGraph releases it previously also included `response_schema`. Consumers must
+  no longer rely on that extra field. Stream routes and Durable activity results
+  retain their existing serialization.
 - `InvokeRequest.input` is now annotated `dict[str, Any] | None`. Python consumers
   must check `request.input is not None` before indexing it; command-only requests
   have no input dictionary. Existing dictionary-only HTTP requests remain valid.

@@ -40,8 +40,8 @@
       "baseline": "0.13.0",
       "classification": "breaking",
       "refs": ["#1128", "#1133"],
-      "migration": "Read value/id object fields instead of parsing Interrupt strings in native invoke responses; see docs/usage.md#resume-migration.",
-      "rationale": "Native invoke interrupt entries change from strings to value/id objects, including StreamingLangGraphApp invoke. Consumers must read item.value and item.id rather than parse string representations; see docs/usage.md#resume-migration. Durable activity results and stream routes retain their main behavior. This semantic output change is not exercised by the baseline's non-interrupt HTTP probe."
+      "migration": "Read value/id object fields instead of parsing Interrupt strings in classic invoke responses. StreamingLangGraphApp invoke consumers must not rely on the additional response_schema field present on newer LangGraph releases. See docs/usage.md#resume-migration.",
+      "rationale": "Classic native invoke interrupt entries change from strings to value/id objects. StreamingLangGraphApp invoke already emitted objects but now normalizes to exactly value/id, removing response_schema where upstream provided it. Durable activity results and stream routes retain their main behavior. This semantic output change is not exercised by the baseline's non-interrupt HTTP probe."
     }
   ],
   "schema_version": 1
