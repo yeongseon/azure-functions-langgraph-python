@@ -10,7 +10,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
-from azure_functions_langgraph._json import dumps
+from azure_functions_langgraph._json import dumps, dumps_native_invoke
 from azure_functions_langgraph.contracts import InvokeResponse
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.test_native_resume import invoke
@@ -87,7 +87,7 @@ async def test_streaming_invoke_preserves_set_json_array(async_mode: bool) -> No
 def test_interrupt_encoder_preserves_both_output_keys(key: str) -> None:
     interrupted = Interrupt(value={"answer": [False, 0]}, id="interrupt-id")
 
-    output = json.loads(dumps({"output": {key: (interrupted,)}}))
+    output = json.loads(dumps_native_invoke({"output": {key: (interrupted,)}}))
 
     assert output == {"output": {key: [{"value": {"answer": [False, 0]}, "id": "interrupt-id"}]}}
 

@@ -27,7 +27,7 @@ from azure_functions_langgraph._execution_plan import (
     negotiate_version,
     plan_run_config,
 )
-from azure_functions_langgraph._json import dumps, encode_interrupts
+from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
 from azure_functions_langgraph._run_authorization import (
     native_authorization_status,
@@ -244,10 +244,19 @@ def _parse_native_request(
     except (ValueError, RecursionError):
         return _error_response(400, "Invalid JSON body")
 
+    if model in (InvokeRequest, NativeJsonInvokeRequest):
+        from azure_functions_langgraph._validation import validate_resume_structure
+
+        if error := validate_resume_structure(
+            body, max_depth=max_input_depth, max_nodes=max_input_nodes
+        ):
+            return _error_response(400, error)
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
-        details = sanitized_validation_errors(exc)
+        details = sanitized_validation_errors(
+            exc, redact_command=model in (InvokeRequest, NativeJsonInvokeRequest)
+        )
         logger.debug("Native request validation failed: %s", details)
         return _error_response(422, details)
 
@@ -328,7 +337,7 @@ def handle_invoke(
     parsed = _parse_native_request(
         req,
         request_model,
-        has_checkpointer=has_cp,
+        has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -376,7 +385,7 @@ def handle_invoke(
             if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
             else _serialize_graph_output(result)
         )
-        body = dumps({"output": output}, allow_nan=False)
+        body = dumps_native_invoke({"output": output}, allow_nan=False)
     except Exception as exc:
         logger.exception("Graph %s invoke failed", reg.name)
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
@@ -598,7 +607,7 @@ async def handle_invoke_async(
     parsed = _parse_native_request(
         req,
         request_model,
-        has_checkpointer=has_cp,
+        has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -657,7 +666,7 @@ async def handle_invoke_async(
                 if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
                 else _serialize_graph_output(result)
             )
-            body = dumps({"output": output}, allow_nan=False)
+            body = dumps_native_invoke({"output": output}, allow_nan=False)
         except Exception as exc:
             logger.exception("Graph %s ainvoke failed", reg.name)
             safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)

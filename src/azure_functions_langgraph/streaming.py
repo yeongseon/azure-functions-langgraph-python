@@ -192,7 +192,7 @@ async def _read_json_body(req: Any, *, max_request_body_bytes: int) -> Any:
         return _JsonError(413, size_err)
     try:
         return json.loads(raw_body) if raw_body else {}
-    except ValueError:
+    except (ValueError, RecursionError):
         return _JsonError(400, "Invalid JSON body")
 
 
@@ -217,10 +217,19 @@ def _validate_request(
 
     Returns the validated model instance, or a ``_JsonError`` on failure.
     """
+    if model in (InvokeRequest, NativeJsonInvokeRequest):
+        from azure_functions_langgraph._validation import validate_resume_structure
+
+        if error := validate_resume_structure(
+            body, max_depth=max_input_depth, max_nodes=max_input_nodes
+        ):
+            return _JsonError(400, error)
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
-        details = sanitized_validation_errors(exc)
+        details = sanitized_validation_errors(
+            exc, redact_command=model in (InvokeRequest, NativeJsonInvokeRequest)
+        )
         logger.debug("Streaming request validation failed: %s", details)
         return _JsonError(422, details)
     rejection = admit_request_structure(
@@ -793,7 +802,7 @@ class StreamingLangGraphApp:
         parsed = _validate_request(
             body,
             NativeJsonInvokeRequest if reg.native_json else InvokeRequest,
-            has_checkpointer=has_cp,
+            has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
             max_input_depth=self.max_input_depth,
             max_input_nodes=self.max_input_nodes,

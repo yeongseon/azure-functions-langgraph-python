@@ -161,7 +161,7 @@ def hosted_observations(call: Transport) -> list[Observation]:
     for decision in (True, False):
         thread = "approval-true" if decision else "approval-false"
         config: dict[str, JsonValue] = {"configurable": {"thread_id": thread}}
-        _, body = call("invoke", {"input": deepcopy(INITIAL), "config": config})
+        initial_status, body = call("invoke", {"input": deepcopy(INITIAL), "config": config})
         initial_output = json.loads(body)
         _, body = call("state", {"thread_id": thread})
         pending = json.loads(body)
@@ -175,6 +175,19 @@ def hosted_observations(call: Transport) -> list[Observation]:
         _, isolated_body = call("state", {"thread_id": thread})
         _, before = call("trace", {})
         interrupted = initial_output.get("output", {}).get("__interrupt__", [])
+        valid_interrupts = (
+            isinstance(interrupted, list)
+            and bool(interrupted)
+            and all(
+                isinstance(item, dict)
+                and "value" in item
+                and isinstance(item.get("id"), str)
+                and bool(item["id"])
+                for item in interrupted
+            )
+        )
+        if not valid_interrupts:
+            interrupted = []
         interrupt_ids = [item.get("id") for item in interrupted if isinstance(item, dict)]
         identity_preserved = (
             bool(interrupt_ids)
@@ -199,11 +212,7 @@ def hosted_observations(call: Transport) -> list[Observation]:
             Observation(
                 output={
                     "initial": {
-                        "interrupts": [
-                            item["value"]
-                            for item in initial_output.get("output", {}).get("__interrupt__", [])
-                            if isinstance(item, dict) and isinstance(item.get("id"), str)
-                        ],
+                        "interrupts": [item["value"] for item in interrupted],
                         "values": pending.get("values"),
                         "next": pending.get("next"),
                         "thread": thread,
@@ -212,7 +221,15 @@ def hosted_observations(call: Transport) -> list[Observation]:
                     "saved_final": final.get("values"),
                     "next": final.get("next"),
                 },
-                error=None if resume_status == 200 else f"HTTP {resume_status}",
+                error=(
+                    f"Initial HTTP {initial_status}"
+                    if initial_status != 200
+                    else "Malformed initial interrupts"
+                    if not valid_interrupts
+                    else f"HTTP {resume_status}"
+                    if resume_status != 200
+                    else None
+                ),
                 events=[
                     {"negative_http_statuses": negatives},
                     {"isolated": json.loads(isolated_body).get("values") == INITIAL},

@@ -100,8 +100,9 @@ registered-handler observation; with a successful host it is `local-host verifie
 Calculator evidence stays `substituted-partial`, even when its local host passes:
 this is fake-model regression evidence, never original Anthropic parity.
 
-The explicit interrupt selection below records demonstrated unsupported transport,
-not a passing local-host classification. Other unwired cases: conversation/Postgres is `blocked`
+The explicit interrupt selection below now supports structured interrupts and resume
+commands; the earlier unsupported-transport result is retained as historical evidence.
+Other unwired cases: conversation/Postgres is `blocked`
 (provider authorization and equivalent database fixtures absent); parallel Send needs
 reducer membership and causal-order probes and stays `unverified`.
 Functional API is wired but blocked by scalar
@@ -120,16 +121,20 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
   CERTIFY_ARGS='--parity --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/interrupt-parity'
 ```
 
-Use the actual built wheel and free ports. This explicit diagnostic selection
-**exits nonzero**: the official workflow is unsupported through native HTTP,
-not verified parity. It preserves the default basic/calculator/Functional API selection.
-The focused transport defect is tracked in
+Use the actual built wheel and free ports. With the resume fix and a capable
+LangGraph version, the interrupt parity comparison passes: it checks structured
+interrupt values/IDs, HTTP success, both resume decisions and saved final state.
+The command exits zero when both registered-handler and installed-wheel local-host
+comparisons pass; it still fails closed for corrupt responses or unsupported
+capabilities. It preserves the default basic/calculator/Functional API selection.
+The focused transport defect was tracked in
 [#1128](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1128).
 `parity.json` and `local-host.json` retain failed comparisons, fingerprints,
 package inventories, source hash, packaging difference and bounded checks;
 `parity-summary.json` fails closed rather than promoting partial observations.
 
-Observed locally on 2026-12-02: candidate wheel **0.15.0**, Python **3.11.15**,
+**Historical nonzero result (before the resume fix), observed locally on 2026-12-02:**
+candidate wheel **0.15.0**, Python **3.11.15**,
 LangGraph **1.2.25**, checkpoint **4.3.2**, Core Tools **4.8.0**, Azurite **3.35.0**.
 The interrupt payload/output findings below apply to this recorded dependency
 environment, not every supported LangGraph release. In the minimum-supported
@@ -147,7 +152,7 @@ only the interactive driver. Both executions keep `InMemorySaver`; a callback
 counts node entries without replacing node functions. There is no model to fake,
 no provider substitution, money transfer or other business side effect.
 
-| Contract | Native original graph | Registered handler and installed-wheel local host |
+| Historical contract (2026-12-02) | Native original graph | Registered handler and installed-wheel local host before the resume fix |
 | --- | --- | --- |
 | Interrupt | Structured question/details after consuming `initial.output` | HTTP 200, but `__interrupt__` contains string representations, not structured interrupt objects |
 | Pending state | `status=pending`, next node `approval` | State GET preserves both values and next node |

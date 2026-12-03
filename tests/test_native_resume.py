@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from typing import Literal, TypedDict
@@ -96,10 +97,8 @@ async def test_pause_preserves_structured_interrupt(
 ) -> None:
     # Given a real graph whose interrupt carries nested JSON.
     graph = approval_graph()
-    import langgraph.types
-
-    if not hasattr(langgraph.types, "GraphOutput"):
-        pytest.skip("LangGraph 1.0 does not expose versioned output")
+    if version == "v2" and "version" not in inspect.signature(graph.invoke).parameters:
+        pytest.skip("LangGraph does not expose the v2 output capability")
     app.register(graph, "approval", async_mode=async_mode)
 
     # When the registered route pauses the graph.
@@ -116,7 +115,11 @@ async def test_pause_preserves_structured_interrupt(
     # Then value and identity survive in the version-specific output envelope.
     assert response.status_code == 200
     output = json.loads(response.get_body())["output"]
-    interrupts = output["__interrupt__"] if "__interrupt__" in output else output["interrupts"]
+    key = "interrupts" if version == "v2" else "__interrupt__"
+    assert ("__interrupt__" if version == "v2" else "interrupts") not in output
+    interrupts = output[key]
+    state = output["value"] if version == "v2" else {k: v for k, v in output.items() if k != key}
+    assert state == {"status": "pending"}
     saved = graph.get_state({"configurable": {"thread_id": "pause"}}).tasks[0].interrupts[0]
     assert interrupts == [{"value": saved.value, "id": saved.id}]
 
