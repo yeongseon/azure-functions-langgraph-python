@@ -60,7 +60,7 @@ the selected Blob topology and all infrastructure defaults remain unchanged.
 
 ## Prerequisites
 
-Bash, git, Python 3.11, repository development environment (see [Development Setup](development.md#setup)), Azure CLI with Bicep, Functions Core Tools v4, a logged-in
+Bash, git, Python 3.11, Azure CLI with Bicep, Functions Core Tools v4, a logged-in
 Azure subscription supporting Flex in Korea Central, and permission to create
 resources and app-identity role assignments **inside your dedicated group**.
 Verification uses pytest, requests and Pydantic from the repository dev environment.
