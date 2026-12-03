@@ -61,7 +61,8 @@ from azure_functions_langgraph._execution_plan import (
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
-from azure_functions_langgraph._json import dumps, encode_interrupts
+from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
+from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph._topology import (
     build_topology_plan,
     check_declared_lock_backend,
@@ -166,6 +167,7 @@ class _StreamRegistration:
     request_model: type[Any] | None = None
     response_model: type[Any] | None = None
     allowed_configurable_keys: frozenset[str] = frozenset()
+    native_json: bool = False
 
 
 def _validate_optional_model(model: type[Any] | None, label: str) -> None:
@@ -215,7 +217,7 @@ def _validate_request(
 
     Returns the validated model instance, or a ``_JsonError`` on failure.
     """
-    if model is InvokeRequest:
+    if model in (InvokeRequest, NativeJsonInvokeRequest):
         from azure_functions_langgraph._validation import validate_resume_structure
 
         if error := validate_resume_structure(
@@ -225,7 +227,9 @@ def _validate_request(
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
-        details = sanitized_validation_errors(exc, redact_command=model is InvokeRequest)
+        details = sanitized_validation_errors(
+            exc, redact_command=model in (InvokeRequest, NativeJsonInvokeRequest)
+        )
         logger.debug("Streaming request validation failed: %s", details)
         return _JsonError(422, details)
     rejection = admit_request_structure(
@@ -542,6 +546,7 @@ class StreamingLangGraphApp:
         response_model: type[Any] | None = None,
         async_mode: bool = False,
         allowed_configurable_keys: Iterable[str] = frozenset(),
+        native_json: bool = False,
     ) -> None:
         """Register a compiled LangGraph graph (mirrors ``LangGraphApp.register``).
 
@@ -554,6 +559,8 @@ class StreamingLangGraphApp:
             request_model: Optional Pydantic model class for request body (metadata only).
             response_model: Optional Pydantic model class for response body (metadata only).
             async_mode: Route invoke/stream through the async graph methods.
+            native_json: Opt in to arbitrary JSON invoke input/output, including
+                explicit null continuation. Stream requests retain their dict contract.
             allowed_configurable_keys: Explicit client-selectable keys beneath
                 ``config.configurable``, in addition to ``thread_id``. Internal
                 ``__*`` names and top-level execution controls remain forbidden.
@@ -591,6 +598,7 @@ class StreamingLangGraphApp:
             request_model=request_model,
             response_model=response_model,
             allowed_configurable_keys=frozenset(allowed_configurable_keys),
+            native_json=native_json,
         )
         self._function_app = None
 
@@ -793,7 +801,7 @@ class StreamingLangGraphApp:
             return self._reject(JSONResponse, observer, ctx, "invalid_request", body)
         parsed = _validate_request(
             body,
-            InvokeRequest,
+            NativeJsonInvokeRequest if reg.native_json else InvokeRequest,
             has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
             max_input_depth=self.max_input_depth,
@@ -862,6 +870,18 @@ class StreamingLangGraphApp:
                 except BaseException as exc:
                     execution_error = exc
                     raise
+            if reg.native_json:
+                result = (
+                    _serialize_graph_output(result) if dataclasses.is_dataclass(result) else result
+                )
+                return JSONResponse(
+                    content=json.loads(
+                        dumps_native_invoke(
+                            {"output": result}, allow_nan=False, dataclass_values=True
+                        )
+                    ),
+                    status_code=200,
+                )
             output = _serialize_graph_output(result)
             return JSONResponse(
                 content={

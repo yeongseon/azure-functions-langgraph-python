@@ -106,11 +106,11 @@
       "backend": "InMemorySaver",
       "input": "Integer 3 and config configurable.thread_id='workflow-1'",
       "expected_behavior": "Task multiplies input by two; future.result() and entrypoint result equal 6. Compare native/hosted scalar input/output and checkpoint/task results; replay requires separate evidence.",
-      "status": "blocked",
+      "status": "baseline-only",
       "evidence": ["docs/testing-functional-task.md", "tests/test_parity_functional_task.py"],
       "issues": [1111, 1115],
-      "runner": "--parity --examples official_langgraph_functional; native invoke/task/checkpoint/replay baseline and direct Pregel registration, with optional --local-host. Reports blocked rather than passing on scalar invoke/null replay rejection and scalar state loss. See docs/testing-functional-task.md for reproduction and recorded local evidence.",
-      "limitations": ["Pregel registration succeeds; native HTTP InvokeRequest rejects scalar 3 and null replay with 422 dict_type, blocking hosted invoke/task/replay comparison.", "After a native-only preseed on a separate thread, hosted state values={} loses native scalar 6; this is a serialization mismatch, not successful hosted execution.", "No interrupt in this selection; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure: not covered: no authorization."]
+      "runner": "--parity --examples official_langgraph_functional; unchanged official task/entrypoint and InMemorySaver, registered with native_json=True. Compares scalar invoke, scalar state and same-thread null continuation plus invalid-envelope rejection. Optional --local-host stages the same opt-in but requires fresh installed-wheel host evidence.",
+      "limitations": ["Default dict-only registrations intentionally retain legacy behavior. Current source tests establish registered-handler behavior, not a fresh local-host or Azure result.", "Native-only baseline inspects task writes and historical replay; hosted evidence covers completed same-thread continuation only. Historical replay needs checkpoint_id in config and explicit allowlisting; hosted task writes/history are not inspected.", "No interrupt in this selection; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure: not covered: no authorization."]
     },
     {
       "id": "streaming-updates",

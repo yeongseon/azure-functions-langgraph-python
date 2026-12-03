@@ -43,13 +43,15 @@ async def test_nonfinite_resume_is_rejected_before_execution(
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("native_json", [False, True])
 async def test_deep_resume_returns_safe_depth_error(
     app: LangGraphApp | StreamingLangGraphApp,
     async_mode: bool,
+    native_json: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Given a payload deeper than both the admission and Pydantic recursion limits.
-    app.register(approval_graph(), "approval", async_mode=async_mode)
+    app.register(approval_graph(), "approval", async_mode=async_mode, native_json=native_json)
     value: JsonValue = "private-value"
     for _ in range(300):
         value = {"private-client-key": value}
@@ -77,14 +79,16 @@ def test_platform_command_error_retains_main_location() -> None:
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("native_json", [False, True])
 async def test_recursive_resume_validation_redacts_locations(
     app: LangGraphApp | StreamingLangGraphApp,
     async_mode: bool,
+    native_json: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Given an intentionally higher application limit than Pydantic's recursion limit.
     app.max_input_depth = 500
-    app.register(approval_graph(), "approval", async_mode=async_mode)
+    app.register(approval_graph(), "approval", async_mode=async_mode, native_json=native_json)
     value: JsonValue = False
     for _ in range(300):
         value = {"private-client-key": value}
