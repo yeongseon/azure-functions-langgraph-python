@@ -114,7 +114,7 @@ not manifest ids. Other cases have explicit diagnostic selections described in
 the testing guide. The deterministic `parallel-send` case has standalone
 native/registered-handler tests for execution state, reducer membership and
 causal ordering; see [parallel Send parity](../docs/testing.md#official-parallel-send-standalone-parity).
-Its shared certifier/aggregate roster integration is deferred to concurrent #1136,
+Its shared certifier/aggregate roster integration requires separate follow-up work,
 so it is not an `--examples` choice and the aggregate still reports it unverified.
 Azure is blocked in the new report, never executed.
 
