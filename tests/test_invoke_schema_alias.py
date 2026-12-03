@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import AliasChoices, Field, JsonValue
+from pydantic import AliasChoices, AliasPath, Field, JsonValue
 import pytest
 
 from azure_functions_langgraph.contracts import InvokeRequest
@@ -38,6 +38,7 @@ def test_alias_choices_schema_and_null_command_roundtrip() -> None:
     for name in ("payload", "data"):
         request = AliasedRequest.model_validate({name: {"answer": False}, "command": None})
         assert request.input == {"answer": False}
+        assert schema["oneOf"][1]["properties"][name] == {"type": "null"}
 
 
 def test_input_alias_accepts_null_command() -> None:
@@ -47,3 +48,14 @@ def test_input_alias_accepts_null_command() -> None:
     request = AliasedRequest.model_validate({"payload": {}, "command": None})
 
     assert request.input == {}
+
+
+def test_nested_input_alias_accepts_null_command() -> None:
+    class AliasedRequest(InvokeRequest):
+        input: dict[str, JsonValue] = Field(validation_alias=AliasPath("payload", "state"))
+
+    request = AliasedRequest.model_validate(
+        {"payload": {"state": {"answer": False}}, "command": None}
+    )
+
+    assert request.input == {"answer": False}

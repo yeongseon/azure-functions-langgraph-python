@@ -75,6 +75,7 @@ def _invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
         {
             "required": [command_name, config_name],
             "properties": {
+                **{name: {"type": "null"} for name in _field_input_names(model, "input")},
                 input_name: {"type": "null"},
                 command_name: command_schema,
                 config_name: {
@@ -138,7 +139,13 @@ class InvokeRequest(BaseModel):
             command_key = next(
                 (key for key in _field_input_names(cls, "command") if key in data), "command"
             )
-            if data.get(input_key) is not None and data.get(command_key) is None:
+            input_alias = cls.model_fields["input"].validation_alias
+            input_value = (
+                input_alias.search_dict_for_path(data)
+                if isinstance(input_alias, AliasPath)
+                else data.get(input_key)
+            )
+            if input_value is not None and data.get(command_key) is None:
                 return {key: value for key, value in data.items() if key != command_key}
             if data.get(command_key) is not None and data.get(input_key) is None:
                 return {key: value for key, value in data.items() if key != input_key}
