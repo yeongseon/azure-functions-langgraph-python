@@ -234,7 +234,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 - **Upstream source**: [LangChain Functional API overview](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) and [task-exec snippet](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-exec-py.mdx), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
 - **License**: MIT. Copyright (c) 2025 LangChain.
-- **Original contract**: Workflow defined with `@entrypoint` and `@task` accepting scalar integer 3 and returning 6, with input replay on null.
+- **Original contract**: Workflow defined with `@entrypoint` and `@task` accepting scalar integer 3 and returning 6 (separate repository probe exercises input replay on null).
 - **Status on main**: **blocked** on published 0.14.2 and candidate 0.15.0.
 - **Open pull request note**: Support for scalar and non-dict JSON bodies in Functional API workflows is in open PR #1134, not yet merged (verifies same-thread continuation while historical checkpoint replay remains unverified).
 
@@ -289,7 +289,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
   CERTIFY_ARGS='--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir /tmp/opencode/streaming-parity'
 ```
 
-- **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-03 (with `langgraph==1.2.25` and `azurefunctions-extensions-http-fastapi==1.0.1` resolved in local machine reports); documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
+- **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-03; documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
 - **Limitations**: Azure cloud hosting is not covered. Version v3 event streaming is rejected. Token-by-token LLM streaming was not exercised by this deterministic scenario; the adapter accepts `stream_mode="messages"` separately.
 
 ---
@@ -316,4 +316,4 @@ Different tests establish different claims. Mocked tests do not prove local host
 | Mocked app contracts | Route dispatch, validation, response format | Real graph execution or storage semantics | `make test` |
 | Registered handler probe | In-memory execution of compiled graph via handler | Azure Functions worker serialization or HTTP transport | `make test` |
 | Local Functions Core Tools host | Real Functions host process, worker serialization, HTTP status | Cloud networking, Managed Identity, production scale | `make host-smoke`, `--local-host` parity lanes |
-| Real Azure deployment | Live cloud execution on a specific Azure plan | Other plans, unexercised routes, unverified versions | `.github/workflows/e2e-azure.yml` release gate (local check: `make e2e-azure`) |
+| Real Azure deployment | Live cloud execution on a specific Azure plan | Other plans, unexercised routes, unverified versions | `.github/workflows/e2e-azure.yml` release gate (deployed endpoints: `make e2e-azure`) |

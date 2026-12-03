@@ -88,7 +88,7 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
         assert case.source.revision in content
 
         manifest_urls = [str(u) for u in case.source.urls]
-        cell_urls = re.findall(r"\[[^\]]+\]\((https://[^\)]+)\)", source_cell)
+        cell_urls = re.findall(r"\[[^\]]+\]\(([^)]+)\)", source_cell)
         assert cell_urls, f"No source URLs found in table row for {case.id}"
         for url in cell_urls:
             assert url in manifest_urls, f"Unexpected source URL in table row for {case.id}: {url}"
@@ -120,7 +120,7 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
 
         source_line_match = re.search(r"- \*\*Upstream source\*\*:[^\n]+", detail_text)
         assert source_line_match is not None, f"Upstream source line not found for {case.id}"
-        detail_urls = re.findall(r"\[[^\]]+\]\((https?://[^\)]+)\)", source_line_match.group(0))
+        detail_urls = re.findall(r"\[[^\]]+\]\(([^)]+)\)", source_line_match.group(0))
         assert detail_urls, f"No URLs found in upstream source line for {case.id}"
         for url in detail_urls:
             assert url in manifest_urls, f"Unexpected URL in detailed section for {case.id}: {url}"
