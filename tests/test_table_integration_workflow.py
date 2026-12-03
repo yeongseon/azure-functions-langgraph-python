@@ -10,6 +10,7 @@ check that the filter covers every module that uses the store run lock (#832).
 from __future__ import annotations
 
 import ast
+import importlib.util
 from pathlib import Path
 import shlex
 import subprocess
@@ -19,13 +20,15 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from tools import check_junit
-
 ROOT = Path(__file__).resolve().parents[1]
 TABLE_WORKFLOW = ROOT / ".github" / "workflows" / "ci-table-integration.yml"
 COSMOS_WORKFLOW = ROOT / ".github" / "workflows" / "ci-cosmos-integration.yml"
 CHECK_JUNIT = ROOT / "tools" / "check_junit.py"
 SOURCE = ROOT / "src" / "azure_functions_langgraph"
+_spec = importlib.util.spec_from_file_location("check_junit_tool", CHECK_JUNIT)
+assert _spec and _spec.loader
+check_junit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check_junit)
 
 # The ThreadStore methods that take, renew, release and reclaim the run lock of a thread. Real
 # Table behavior of these is only exercised by the Azurite lane, so the modules that use them
