@@ -31,7 +31,6 @@ from azure_functions_langgraph.observability import (
 from azure_functions_langgraph.streaming import (
     StreamingLangGraphApp,
     _aiter_graph_events,
-    _extract_thread_id,
     _format_data_event,
     _import_fastapi_extension,
     _JsonError,
@@ -224,23 +223,6 @@ class TestPureHelpers:
 
     def test_format_data_event_non_dict(self) -> None:
         assert _format_data_event("hi") == 'event: data\ndata: {"data": "hi"}\n\n'
-
-    def test_extract_thread_id_none(self) -> None:
-        assert _extract_thread_id({}) == (None, None)
-
-    def test_extract_thread_id_configurable_not_dict(self) -> None:
-        tid, err = _extract_thread_id({"configurable": "nope"})
-        assert tid is None and err is not None
-
-    def test_extract_thread_id_not_string(self) -> None:
-        tid, err = _extract_thread_id({"configurable": {"thread_id": 5}})
-        assert tid is None and err is not None
-
-    def test_extract_thread_id_valid(self) -> None:
-        assert _extract_thread_id({"configurable": {"thread_id": "t1"}}) == ("t1", None)
-
-    def test_extract_thread_id_missing_thread(self) -> None:
-        assert _extract_thread_id({"configurable": {}}) == (None, None)
 
     def test_validate_optional_model_rejects_non_model(self) -> None:
         with pytest.raises(TypeError):

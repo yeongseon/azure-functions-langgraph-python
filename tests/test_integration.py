@@ -444,42 +444,9 @@ class TestNativeState:
         assert state_data["values"]["history"] == ["Hello, Grace!"]
         assert state_data["values"]["last_reply"] == "Hello, Grace!"
         assert state_data["next"] == []
-
-    def test_state_cross_check_with_direct_get_state(self) -> None:
-        """HTTP state endpoint matches direct graph.get_state() on stable fields."""
-        saver = MemorySaver()
-        graph = _build_graph(checkpointer=saver)
-        app = _make_app(graph)
-        fa = app.function_app
-
-        invoke_fn = _get_fn(fa, "aflg_agent_invoke")
-        state_fn = _get_fn(fa, "aflg_agent_state")
-
-        # Invoke
-        req = _post(
-            "/api/graphs/agent/invoke",
-            {
-                "input": {"user_text": "Ivy", "history": [], "turn_count": 0},
-                "config": {"configurable": {"thread_id": "xcheck-1"}},
-            },
-        )
-        invoke_fn(req)
-
-        # HTTP state
-        state_req = _get(
-            "/api/graphs/agent/threads/xcheck-1/state",
-            thread_id="xcheck-1",
-        )
-        http_resp = state_fn(state_req)
-        http_state = json.loads(http_resp.get_body())
-
-        # Direct get_state
-        config = {"configurable": {"thread_id": "xcheck-1"}}
-        snapshot = graph.get_state(config)
-
-        # Cross-check stable fields
-        assert http_state["values"] == snapshot.values
-        assert http_state["next"] == list(snapshot.next)
+        snapshot = graph.get_state({"configurable": {"thread_id": "state-t1"}})
+        assert state_data["values"] == snapshot.values
+        assert state_data["next"] == list(snapshot.next)
 
 
 class TestNativeErrors:
@@ -1134,21 +1101,6 @@ class TestAsyncNativeStream:
         resp = await handler(req)
         assert resp.status_code == 501
 
-    async def test_async_stream_byte_cap_emits_error_frame(self) -> None:
-        """Exceeding the buffered byte cap emits an SSE error frame."""
-        graph = _PureAsyncGraph()
-        app = _make_async_app(graph, max_stream_response_bytes=10)
-        handler = _get_fn(app.function_app, "aflg_agent_stream")
-
-        req = _post(
-            "/api/graphs/agent/stream",
-            {"input": {"user_text": "Jo"}, "stream_mode": "values"},
-        )
-        resp = await handler(req)
-        assert resp.status_code == 200
-        frames = _parse_sse_frames(resp.get_body().decode())
-        assert any(f["event"] == "error" for f in frames)
-
     async def test_async_stream_failure_emits_error_frame(self) -> None:
         """An exception raised mid-stream emits an SSE error frame."""
         graph = _FailingAsyncGraph()
@@ -1626,6 +1578,8 @@ class TestObserverAsync:
             )
         )
         assert resp.status_code == 200
+        frames = _parse_sse_frames(resp.get_body().decode())
+        assert any(f["event"] == "error" for f in frames)
         assert obs.names == ["started", "failed"]
 
 
