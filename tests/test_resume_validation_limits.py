@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph._validation import sanitized_validation_errors
+from azure_functions_langgraph.platform.contracts import RunCreate
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.test_native_resume import approval_graph, invoke
 
@@ -46,6 +48,13 @@ async def test_deep_resume_returns_safe_depth_error(
     assert "maximum nesting depth" in json.loads(response.get_body())["detail"]
     assert "private-client-key" not in response.get_body().decode() + caplog.text
     assert "private-value" not in response.get_body().decode() + caplog.text
+
+
+def test_platform_command_error_retains_main_location() -> None:
+    with pytest.raises(ValidationError) as caught:
+        RunCreate.model_validate({"assistant_id": "graph", "command": []})
+
+    assert sanitized_validation_errors(caught.value) == [{"loc": ["command"], "type": "dict_type"}]
 
 
 @pytest.mark.parametrize("async_mode", [False, True])

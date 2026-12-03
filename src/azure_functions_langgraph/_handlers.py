@@ -253,7 +253,7 @@ def _parse_native_request(
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
-        details = sanitized_validation_errors(exc)
+        details = sanitized_validation_errors(exc, redact_command=model is InvokeRequest)
         logger.debug("Native request validation failed: %s", details)
         return _error_response(422, details)
 

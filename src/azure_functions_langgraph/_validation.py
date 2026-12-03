@@ -25,11 +25,15 @@ class ValidationErrorDetail(TypedDict):
     type: str
 
 
-def sanitized_validation_errors(exc: ValidationError) -> list[ValidationErrorDetail]:
+def sanitized_validation_errors(
+    exc: ValidationError, *, redact_command: bool = False
+) -> list[ValidationErrorDetail]:
     """Return stable validation metadata without values, URLs, or context."""
     return [
         {
-            "loc": ["body", "command"] if error["loc"][:1] == ("command",) else list(error["loc"]),
+            "loc": ["body", "command"]
+            if redact_command and error["loc"][:1] == ("command",)
+            else list(error["loc"]),
             "type": error["type"],
         }
         for error in exc.errors(include_input=False, include_url=False, include_context=False)
