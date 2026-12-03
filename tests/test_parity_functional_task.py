@@ -10,6 +10,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.protocols import InvocableGraph
+
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
@@ -45,35 +48,87 @@ def test_native_task_state_and_checkpoint_replay(functional: ModuleType) -> None
     }
 
 
-@pytest.mark.parametrize("value", [3, None])
-def test_scalar_and_null_rejected_before_task_execution(
-    functional: ModuleType, value: int | None
+def test_host_transport_reads_the_invoked_thread(
+    functional: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    host = importlib.import_module("certify_upstream_host")
     call = functional.handler_transport()
-    status, body = call(
-        "invoke", {"input": value, "config": {"configurable": {"thread_id": "new-thread"}}}
+
+    def request_text(
+        port: int, path: str, payload: dict[str, JsonValue] | None, key: str
+    ) -> tuple[int, str]:
+        if path.endswith("/state"):
+            if path != "/api/graphs/official_functional/threads/workflow-1/state":
+                return 200, '{"values": {}}'
+            state_result: tuple[int, str] = call("state", {})
+            return state_result
+        invoke_result: tuple[int, str] = call("invoke", payload or {})
+        return invoke_result
+
+    monkeypatch.setattr(host, "request_text", request_text)
+    evidence = functional.run(
+        lambda operation, payload: host.parity_request(
+            7775, "/api/graphs/official_functional", operation, payload, "key"
+        )
     )
-    assert status == 422
-    assert json.loads(body)["detail"] == [{"loc": ["input"], "type": "dict_type"}]
+    assert evidence.outcome == "pass"
 
 
-def test_state_transport_loses_scalar_after_native_preseed(functional: ModuleType) -> None:
-    status, body = functional.handler_transport()("state", {})
+def test_scalar_and_null_continue_same_thread(functional: ModuleType) -> None:
+    call = functional.handler_transport()
+    for value in (3, None):
+        status, body = call(
+            "invoke", {"input": value, "config": {"configurable": {"thread_id": "workflow-1"}}}
+        )
+        assert status == 200
+        assert json.loads(body) == {"output": 6}
+
+
+def test_state_transport_preserves_scalar_after_hosted_invoke(functional: ModuleType) -> None:
+    call = functional.handler_transport()
+    call("invoke", functional.payloads()[0])
+    status, body = call("state", {})
     assert status == 200
-    assert json.loads(body)["values"] == {}
+    assert json.loads(body)["values"] == 6
 
 
-def test_registration_succeeds_but_parity_remains_blocked(functional: ModuleType) -> None:
+def test_registration_verifies_scalar_and_continuation(functional: ModuleType) -> None:
     evidence = functional.run()
     assert evidence.case_id == "functional-task"
-    assert evidence.outcome == "blocked"
+    assert evidence.outcome == "pass"
     assert evidence.comparisons == {
-        "invoke": False,
-        "replay": False,
-        "state": False,
-        "task_results": False,
+        "invoke": True,
+        "continuation": True,
+        "state": True,
+        "missing_input": True,
+        "both_keys": True,
     }
-    assert evidence.fingerprints["native"] != evidence.fingerprints["hosted"]
+    assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
+
+
+def test_legacy_wheel_records_blocked_evidence_and_stages_host(
+    functional: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    register = LangGraphApp.register
+
+    def legacy_register(self: LangGraphApp, graph: InvocableGraph, name: str) -> None:
+        register(self, graph, name)
+
+    monkeypatch.setattr(LangGraphApp, "register", legacy_register)
+
+    evidence = functional.run()
+    functional.stage(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    staged = importlib.import_module("certify_upstream_examples").load_file(
+        tmp_path / "function_app.py", "_functional_legacy_app"
+    )
+
+    assert evidence.outcome == "blocked"
+    assert evidence.blocked_reason
+    assert evidence.comparisons["invoke"] is False
+    assert "aflg_official_functional_invoke" in {
+        function.get_function_name() for function in staged.app.get_functions()
+    }
 
 
 @pytest.mark.parametrize("failure", ["missing", "malformed", "mismatch", "unexpected-success"])
@@ -129,7 +184,7 @@ def test_staged_host_keeps_original_workflow(
     }
 
 
-def test_shared_runner_routes_functional_and_refuses_blocked_evidence(
+def test_shared_runner_routes_functional_and_accepts_complete_evidence(
     functional: ModuleType, tmp_path: Path
 ) -> None:
     runner = importlib.import_module("certify_parity")
@@ -140,10 +195,22 @@ def test_shared_runner_routes_functional_and_refuses_blocked_evidence(
     evidence = runner.run(example)
     assert runner.payloads(example)[0]["input"] == 3
     (directory / "parity.json").write_text(evidence.model_dump_json())
-    assert report.manifest_report(tmp_path, (example,), False) is False
+    lane = "minimum" if evidence.environment["langgraph"] == "1.0.0" else "current"
+    assert report.manifest_report(tmp_path, (example,), False, dependencies=lane) is True
     summary = json.loads((tmp_path / "parity-summary.json").read_text())
     row = next(item for item in summary["cases"] if item["id"] == "functional-task")
-    assert row["status"] == "blocked"
+    assert row["status"] == "baseline-only"
+    assert len(row["evidence"]) == 1
+
+
+def test_unselected_functional_case_is_unverified(functional: ModuleType, tmp_path: Path) -> None:
+    report = importlib.import_module("parity_report")
+
+    report.manifest_report(tmp_path, ("official_langgraph_basic",), False)
+
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    row = next(item for item in summary["cases"] if item["id"] == "functional-task")
+    assert row["status"] == "unverified"
     assert row["evidence"] == []
 
 
@@ -174,7 +241,42 @@ def test_forged_pass_cannot_promote_missing_task_evidence(
     evidence["comparisons"] = {"complete": True}
     path = tmp_path / "forged.json"
     path.write_text(json.dumps(evidence))
-    with pytest.raises(RuntimeError, match="no complete hosted evidence"):
+    with pytest.raises(RuntimeError, match="missing or failed parity evidence"):
         importlib.import_module("parity_report").require_evidence(
             path, "functional-task", "registered-handler"
         )
+
+
+@pytest.mark.parametrize(
+    "body", ["<html>invalid</html>", '{"detail":[]}', '{"detail":[{"loc":[],"type":"missing"}]}']
+)
+def test_unrelated_rejection_cannot_certify_envelope_parity(
+    functional: ModuleType, body: str
+) -> None:
+    call = functional.handler_transport()
+
+    def corrupt_error(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, original = call(operation, payload)
+        return (422, body) if status == 422 else (status, original)
+
+    evidence = functional.run(corrupt_error)
+
+    assert evidence.outcome == "fail"
+
+
+def test_ignored_input_cannot_certify_command_exclusivity(functional: ModuleType) -> None:
+    call = functional.handler_transport()
+
+    def ignore_input(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        forwarded = (
+            {key: value for key, value in payload.items() if key != "input"}
+            if "command" in payload
+            else payload
+        )
+        result: tuple[int, str] = call(operation, forwarded)
+        return result
+
+    evidence = functional.run(ignore_input)
+
+    assert evidence.outcome == "fail"
+    assert evidence.comparisons["both_keys"] is False

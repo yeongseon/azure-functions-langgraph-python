@@ -13,8 +13,19 @@ def dumps(value: Any, *, allow_nan: bool = True) -> str:
     return json.dumps(value, default=_default, allow_nan=allow_nan)
 
 
-def dumps_native_invoke(value: Any, *, allow_nan: bool = True) -> str:
-    return json.dumps(value, default=_native_invoke_default, allow_nan=allow_nan)
+def dumps_native_invoke(
+    value: Any, *, allow_nan: bool = True, dataclass_values: bool = False
+) -> str:
+    def encode(item: Any) -> Any:
+        if (
+            dataclass_values
+            and dataclasses.is_dataclass(item)
+            and not isinstance(item, (type, Interrupt))
+        ):
+            return dataclasses.asdict(item)
+        return _native_invoke_default(item)
+
+    return json.dumps(value, default=encode, allow_nan=allow_nan)
 
 
 def _native_invoke_default(value: Any) -> Any:

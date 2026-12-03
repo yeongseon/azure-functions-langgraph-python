@@ -21,6 +21,13 @@
   ],
   "changes": [
     {
+      "id": "added:azure_functions_langgraph:LangGraphApp.register(native_json)",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1132"],
+      "rationale": "An optional keyword-only native_json=False selects a separate JSON invoke/state contract only for opted-in registrations. Existing dict input, non-dict output wrapping, state coercion and default OpenAPI are unchanged. Custom inner model references remain supported. StreamingLangGraphApp has the same additive invoke option; stream request contracts do not change."
+    },
+    {
       "id": "changed:azure_functions_langgraph:InvokeRequest.input.annotation",
       "baseline": "0.13.0",
       "classification": "breaking",

@@ -110,9 +110,9 @@ def require_evidence(
         policy.require_dependencies(evidence.environment, dependencies)
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
-    if evidence.case_id == "functional-task":
-        raise RuntimeError("functional task/replay parity has no complete hosted evidence")
     expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
+    if case_id == "functional-task":
+        expected = {"invoke", "continuation", "state", "missing_input", "both_keys"}
     if case_id == "streaming-updates":
         expected |= {"unsupported_v3_rejected"}
         if level == "registered-handler":
@@ -177,11 +177,6 @@ def manifest_report(
         if example is None:
             row["reason"] = DEFERRED[case.id]
             row["status"] = "blocked" if case.id == "conversation-postgres" else "unverified"
-        elif example not in examples and case.id == "functional-task":
-            row["status"] = "blocked"
-            row["reason"] = (
-                "known main blocker; not probed in this run: scalar input/replay/state transport"
-            )
         elif example in examples:
             path = output / example / "parity.json"
             level = "registered-handler"

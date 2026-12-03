@@ -16,7 +16,7 @@ import logging
 from typing import Any, Protocol, TypeVar
 
 import azure.functions as func
-from pydantic import ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
@@ -28,6 +28,7 @@ from azure_functions_langgraph._execution_plan import (
     plan_run_config,
 )
 from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
+from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
 from azure_functions_langgraph._run_authorization import (
     native_authorization_status,
     native_authorization_status_async,
@@ -203,7 +204,7 @@ class _ParsableRequest(Protocol):
     """Structural type for the native invoke/stream request bodies."""
 
     @property
-    def input(self) -> dict[str, Any] | None: ...
+    def input(self) -> JsonValue | dict[str, Any]: ...
 
     config: dict[str, Any] | None
 
@@ -243,7 +244,7 @@ def _parse_native_request(
     except (ValueError, RecursionError):
         return _error_response(400, "Invalid JSON body")
 
-    if model is InvokeRequest:
+    if model in (InvokeRequest, NativeJsonInvokeRequest):
         from azure_functions_langgraph._validation import validate_resume_structure
 
         if error := validate_resume_structure(
@@ -253,7 +254,9 @@ def _parse_native_request(
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
-        details = sanitized_validation_errors(exc, redact_command=model is InvokeRequest)
+        details = sanitized_validation_errors(
+            exc, redact_command=model in (InvokeRequest, NativeJsonInvokeRequest)
+        )
         logger.debug("Native request validation failed: %s", details)
         return _error_response(422, details)
 
@@ -328,9 +331,12 @@ def handle_invoke(
         lock_backend=type(thread_lock).__name__,
         run_id=request_id_from_headers(req.headers),
     )
+    request_model: type[InvokeRequest | NativeJsonInvokeRequest] = (
+        NativeJsonInvokeRequest if getattr(reg, "native_json", False) else InvokeRequest
+    )
     parsed = _parse_native_request(
         req,
-        InvokeRequest,
+        request_model,
         has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
@@ -374,7 +380,12 @@ def handle_invoke(
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
         result = reg.graph.invoke(decode_invoke_input(request), config=run_config, **version_kwargs)
         check_ownership_guard(guard)
-        body = dumps_native_invoke({"output": _serialize_graph_output(result)}, allow_nan=False)
+        output = (
+            result
+            if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
+            else _serialize_graph_output(result)
+        )
+        body = dumps_native_invoke({"output": output}, allow_nan=False)
     except Exception as exc:
         logger.exception("Graph %s invoke failed", reg.name)
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
@@ -590,9 +601,12 @@ async def handle_invoke_async(
         lock_backend=type(thread_lock).__name__,
         run_id=request_id_from_headers(req.headers),
     )
+    request_model: type[InvokeRequest | NativeJsonInvokeRequest] = (
+        NativeJsonInvokeRequest if getattr(reg, "native_json", False) else InvokeRequest
+    )
     parsed = _parse_native_request(
         req,
-        InvokeRequest,
+        request_model,
         has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
@@ -647,7 +661,12 @@ async def handle_invoke_async(
                 decode_invoke_input(request), config=run_config, **version_kwargs
             )
             check_ownership_guard(guard)
-            body = dumps_native_invoke({"output": _serialize_graph_output(result)}, allow_nan=False)
+            output = (
+                result
+                if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
+                else _serialize_graph_output(result)
+            )
+            body = dumps_native_invoke({"output": output}, allow_nan=False)
         except Exception as exc:
             logger.exception("Graph %s ainvoke failed", reg.name)
             safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
@@ -884,13 +903,19 @@ def handle_state(
         logger.exception("Graph %s get_state failed for thread %s", reg.name, thread_id)
         return _error_response(500, "Internal error while retrieving thread state")
 
-    values = snapshot.values if isinstance(snapshot.values, dict) else {}
+    values = (
+        snapshot.values
+        if getattr(reg, "native_json", False) or isinstance(snapshot.values, dict)
+        else {}
+    )
     next_nodes: list[str] = list(snapshot.next) if hasattr(snapshot, "next") else []
     metadata = (
         dict(snapshot.metadata) if hasattr(snapshot, "metadata") and snapshot.metadata else None
     )
 
-    return _state_response(values, next_nodes, metadata)
+    return _state_response(
+        values, next_nodes, metadata, native_json=getattr(reg, "native_json", False)
+    )
 
 
 async def handle_state_async(
@@ -924,19 +949,37 @@ async def handle_state_async(
         logger.exception("Graph %s aget_state failed for thread %s", reg.name, thread_id)
         return _error_response(500, "Internal error while retrieving thread state")
 
-    values = snapshot.values if isinstance(snapshot.values, dict) else {}
+    values = (
+        snapshot.values
+        if getattr(reg, "native_json", False) or isinstance(snapshot.values, dict)
+        else {}
+    )
     next_nodes: list[str] = list(snapshot.next) if hasattr(snapshot, "next") else []
     metadata = (
         dict(snapshot.metadata) if hasattr(snapshot, "metadata") and snapshot.metadata else None
     )
-    return _state_response(values, next_nodes, metadata)
+    return _state_response(
+        values, next_nodes, metadata, native_json=getattr(reg, "native_json", False)
+    )
 
 
 def _state_response(
-    values: dict[str, Any], next_nodes: list[str], metadata: dict[str, Any] | None
+    values: JsonValue | dict[str, Any],
+    next_nodes: list[str],
+    metadata: dict[str, Any] | None,
+    *,
+    native_json: bool = False,
 ) -> func.HttpResponse:
-    response = StateResponse(values=values, next=next_nodes, metadata=metadata)
     try:
+        response: BaseModel
+        if native_json:
+            response = NativeJsonStateResponse(values=values, next=next_nodes, metadata=metadata)
+        else:
+            response = StateResponse(
+                values=values if isinstance(values, dict) else {},
+                next=next_nodes,
+                metadata=metadata,
+            )
         body = dumps(response.model_dump(), allow_nan=False)
     except (TypeError, ValueError):
         logger.exception("Thread state could not be serialized as JSON")

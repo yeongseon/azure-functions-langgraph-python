@@ -30,6 +30,19 @@ STORAGE_KEY = (
 )
 
 
+def parity_request(
+    port: int, path: str, operation: str, payload: dict[str, Any], key: str
+) -> tuple[int, str]:
+    route = (
+        "/api/parity-trace"
+        if operation == "trace"
+        else path + "/threads/" + str(payload["thread_id"]) + "/state"
+        if operation == "state"
+        else path + "/" + operation
+    )
+    return request_text(port, route, None if operation in {"state", "trace"} else payload, key)
+
+
 @contextmanager
 def child(
     command: list[str], directory: Path, env: dict[str, str]
@@ -302,18 +315,8 @@ def run(args: argparse.Namespace) -> None:
                             raise RuntimeError("unauthorized parity stream accepted")
                     result = run_parity(
                         args.example,
-                        lambda operation, payload: request_text(
-                            args.host_port,
-                            "/api/parity-trace"
-                            if operation == "trace"
-                            else path + "/threads/functional-state-probe/state"
-                            if operation == "state"
-                            and args.example == "official_langgraph_functional"
-                            else path + "/threads/" + str(payload["thread_id"]) + "/state"
-                            if operation == "state"
-                            else path + "/" + operation,
-                            None if operation in {"state", "trace"} else payload,
-                            key,
+                        lambda operation, payload: parity_request(
+                            args.host_port, path, operation, payload, key
                         ),
                     ).model_dump(mode="json")
                     if args.example.endswith("streaming"):

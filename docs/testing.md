@@ -172,8 +172,10 @@ Other unwired cases: conversation/Postgres is `blocked`
 (provider authorization and equivalent database fixtures absent). Parallel Send has
 [standalone native/registered-handler probes](#official-parallel-send-standalone-parity),
 but stays `unverified` in the shared aggregate until roster integration is completed.
-Functional API is wired but blocked by scalar
-input/null replay rejection and scalar state loss, documented in its reproduction.
+Functional API parity now uses `native_json=True` and checks scalar input/output,
+same-thread null continuation, scalar state and structured invalid-envelope errors.
+The scalar input/null replay rejection and scalar state loss in its earlier
+reproduction are historical findings from before this opt-in transport.
 Streaming's separate local evidence and limitations
 are documented in the linked case guide; no Azure claim is added.
 The legacy fake/Blob conversation checker remains available outside `--parity`,
