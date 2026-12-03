@@ -87,9 +87,10 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 ```
 
 Use the actual wheel from `make build`. Omit `--local-host` for the cheaper
-native/registered-handler comparison. Published wheels lacking `native_json` do
-not implement this new registration option; use historical reports below for their
-results. `parity.json`, optional `local-host.json`, resolved package inventories
+native/registered-handler comparison. Published wheels lacking `native_json` use
+their legacy registration and record blocked evidence rather than aborting on an
+unsupported keyword; historical reports below retain their original findings.
+`parity.json`, optional `local-host.json`, resolved package inventories
 and `parity-summary.json` record only evidence actually collected. Complete
 scalar/state/continuation comparisons plus invalid-envelope rejection are required;
 this does not certify hosted task-write inspection or historical checkpoint replay.
