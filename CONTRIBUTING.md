@@ -97,7 +97,8 @@ gate; existing review and merge requirements remain unchanged.
 ## Development Workflow
 
 Choose the [issue or direct-PR path](#issue-or-direct-pr) first. For changes that
-need a local checkout (rather than the small-correction web-editor path):
+need a local checkout (rather than the small-correction web-editor path), follow
+[Development Setup](docs/development.md#setup) to set up your environment, then:
 
 1. Create a branch from `main`.
    ```bash

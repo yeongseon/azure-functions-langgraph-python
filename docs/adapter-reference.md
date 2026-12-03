@@ -363,6 +363,7 @@ environment. From the repository root, after `make bootstrap PYTHON=python3.11`,
 keep Hatch environments isolated under this checkout:
 
 ```bash
+unset HATCH_ENV_TYPE_VIRTUAL_PATH
 export HATCH_DATA_DIR="$PWD/.hatch-data"
 export HATCH="$PWD/.venv/bin/hatch"
 make install
