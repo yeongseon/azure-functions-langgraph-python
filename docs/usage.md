@@ -172,7 +172,10 @@ dictionary-only input, legacy non-dictionary output wrapping and state coercion
 remain unchanged for existing registrations.
 
 The opt-in accepts scalar, list, object, `null`, `false` and `0` inputs without
-truthiness coercion. For a workflow doubling its argument, `{"input":3}` returns
+truthiness coercion. Non-finite numbers (`NaN` and positive/negative infinity),
+including nested values, are not JSON input and are rejected before graph execution:
+400 when the Functions JSON decoder rejects them, otherwise 422 during validation.
+For a workflow doubling its argument, `{"input":3}` returns
 `{"output":6}`. State inspection preserves `{"values":6,"next":[],"metadata":...}`.
 Use the required thread config when the workflow has a checkpointer.
 `{"input":null,"config":{"configurable":{"thread_id":"workflow-1"}}}` passes
@@ -195,7 +198,9 @@ Both apps support the opt-in for sync/async invoke. Only classic `LangGraphApp`
 exposes state inspection; `/stream` request contracts are unchanged on both apps.
 OpenAPI uses exclusive `oneOf` branches requiring each key and forbidding the
 other. Optional custom request/response models still describe the inner payload
-with component references; they remain metadata-only. This is additive opt-in
+with component references; typed invoke envelopes also accept explicit null for
+continuation. Custom graph models remain metadata-only at the route boundary.
+This is additive opt-in
 behavior, not a migration of existing clients or the default OpenAPI schema.
 
 ### Resuming interrupts
