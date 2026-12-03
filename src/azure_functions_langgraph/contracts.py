@@ -241,11 +241,12 @@ def build_invoke_request_model(
 
     base = NativeJsonInvokeRequest if native_json else InvokeRequest
     if _is_model_type(input_model):
+        input_annotation: Any = input_model | None if native_json else input_model
         return create_model(
             f"InvokeRequest_{input_model.__name__}",
             __base__=base,
             input=(
-                input_model,
+                input_annotation,
                 Field(default=None, description="Input to the graph"),
             ),
             config=(

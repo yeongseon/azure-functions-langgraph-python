@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import azure.functions as func
 from langchain_core.messages import AIMessage
-from pydantic import JsonValue, RootModel, TypeAdapter, ValidationError
+from pydantic import Field, JsonValue, RootModel, TypeAdapter, ValidationError
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
@@ -44,6 +44,7 @@ async def test_native_state_messages_use_legacy_json_encoder(async_mode: bool) -
 
 def test_custom_root_input_schema_accepts_null_continuation() -> None:
     model = build_invoke_request_model(RootModel[int], native_json=True)
+    assert model.model_validate({"input": None}).model_dump()["input"] is None
     assert NativeJsonInvokeRequest.model_validate({"input": None}).input is None
     branches = model.model_json_schema()["properties"]["input"]["anyOf"]
     assert_schema_reference(branches[0], "#/$defs/RootModel_int_", "Input to the graph")
@@ -116,3 +117,47 @@ async def test_native_json_disabled_checkpoint_rejects_command(
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("transport", [LangGraphApp, StreamingLangGraphApp])
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), {"secret-key": float("-inf")}])
+async def test_nonfinite_input_is_rejected_before_graph_execution(
+    transport: type[LangGraphApp] | type[StreamingLangGraphApp],
+    async_mode: bool,
+    value: JsonValue,
+) -> None:
+    if transport is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    calls: list[JsonValue] = []
+
+    class RecordingGraph(JsonGraph):
+        def invoke(self, input: JsonValue, config: dict[str, JsonValue] | None = None) -> JsonValue:
+            calls.append(input)
+            return 6
+
+        async def ainvoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> JsonValue:
+            return self.invoke(input, config)
+
+    app = transport()
+    app.register(RecordingGraph(), "approval", native_json=True, async_mode=async_mode)
+
+    response = await invoke(app, {"input": value}, async_mode)
+
+    assert response.status_code in {400, 422}
+    assert calls == []
+    assert "secret-key" not in response.get_body().decode()
+
+
+@pytest.mark.parametrize("by_alias", [False, True])
+def test_native_json_schema_accepts_input_alias(by_alias: bool) -> None:
+    class Aliased(NativeJsonInvokeRequest):
+        input: JsonValue = Field(alias="payload")
+
+    schema = Aliased.model_json_schema(by_alias=by_alias)
+
+    name = "payload" if by_alias else "input"
+    assert schema["oneOf"][0]["required"] == [name]
+    assert schema["oneOf"][1]["not"] == {"required": [name]}

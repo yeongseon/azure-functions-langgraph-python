@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Annotated, Any, Self
 
 from pydantic import (
@@ -16,22 +17,42 @@ from pydantic import (
     model_validator,
 )
 
-from azure_functions_langgraph.contracts import InvokeRequest, LangGraphVersion, ResumeCommand
+from azure_functions_langgraph.contracts import (
+    InvokeRequest,
+    LangGraphVersion,
+    ResumeCommand,
+    _field_input_names,
+)
 
 
-def native_invoke_schema(schema: dict[str, Any]) -> None:
+def native_invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
     """Describe key presence, not truthiness, including explicit null input."""
-    input_schema = schema["properties"]["input"]
+    properties = schema["properties"]
+    names = {
+        name: next(
+            candidate
+            for candidate in (*_field_input_names(model, name), field.serialization_alias)
+            if isinstance(candidate, str) and candidate in properties
+        )
+        for name, field in model.model_fields.items()
+        if name in {"input", "command", "config"}
+    }
+    input_name, command_name, config_name = (names[name] for name in ("input", "command", "config"))
+    input_schema = properties[input_name]
     if "$ref" in input_schema or "allOf" in input_schema:
-        schema["properties"]["input"] = {"anyOf": [input_schema, {"type": "null"}]}
+        properties[input_name] = {"anyOf": [input_schema, {"type": "null"}]}
+    elif "anyOf" in input_schema and model.model_fields["input"].annotation != JsonValue:
+        for branch in input_schema["anyOf"]:
+            if branch.get("type") != "null" and "description" in input_schema:
+                branch["description"] = input_schema["description"]
     schema["oneOf"] = [
-        {"required": ["input"], "not": {"required": ["command"]}},
+        {"required": [input_name], "not": {"required": [command_name]}},
         {
-            "required": ["command", "config"],
-            "not": {"required": ["input"]},
+            "required": [command_name, config_name],
+            "not": {"required": [input_name]},
             "properties": {
-                "command": schema["properties"]["command"]["anyOf"][0],
-                "config": {
+                command_name: properties[command_name]["anyOf"][0],
+                config_name: {
                     "type": "object",
                     "required": ["configurable"],
                     "properties": {
@@ -58,6 +79,9 @@ def _validate_json_input(value: Any, _handler: ValidatorFunctionWrapHandler) -> 
             pending.extend(item.values())
         elif isinstance(item, list):
             pending.extend(item)
+        elif isinstance(item, float) and not math.isfinite(item):
+            message = "Input numbers must be finite JSON values"
+            raise ValueError(message)
         elif item is not None and not isinstance(item, (str, bool, int, float)):
             message = "Input must be a JSON value"
             raise ValueError(message)
