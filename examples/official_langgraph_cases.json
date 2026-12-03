@@ -142,17 +142,17 @@
         "license": "MIT",
         "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
       },
-      "assembly": "Copy the whole Python fence, preserving OverallState/JokeState, operator.add reducer, Send routing and all edges. Append result = graph.invoke({'topic': 'jokes'}). The source uses a deterministic joke_map, not a provider.",
+      "assembly": "Whole Python fence retained unchanged in scripts/upstream_baselines/parallel_send.txt, with adjacent parallel_send.LICENSE; sha256 6496d5108891e5274963956dfe521ceb16f1be3eab733693e4617baa347063e9. Preserve OverallState/JokeState, operator.add reducer, Send routing and all edges. The standalone harness invokes {'topic': 'jokes'} and streams values/updates on independent graph instances. The source uses a deterministic joke_map, not a provider.",
       "dependencies": ["langgraph", "typing-extensions"],
       "model": "None; deterministic joke_map",
       "backend": "No checkpointer",
       "input": "{'topic': 'jokes'}",
       "expected_behavior": "generate_topics returns lions/elephants/penguins; three Send workers contribute three jokes through the reducer; best_selected_joke='penguins'. Assert fan-out precedes join and compare joke membership, not arbitrary parallel completion order.",
-      "status": "unverified",
-      "evidence": [],
+      "status": "baseline-only",
+      "evidence": ["docs/testing.md#official-parallel-send-standalone-parity", "tests/test_parity_parallel_send.py", "scripts/parity_cases/parallel_send.py"],
       "issues": [1111, 1117],
-      "runner": "Not an existing choice. #1111/#1117 add installed-wheel baseline/handler and host probes for reducer results and causal ordering; reuse calculator conditional routing rather than expanding into every graph pattern.",
-      "limitations": ["No nested subgraph/namespace, arbitrary Send/Command variants, persistence or Azure evidence claimed.", "best_joke is a fixed upstream selector, not model-based ranking."]
+      "runner": "Standalone parity_cases.parallel_send.run() and tests/test_parity_parallel_send.py compare native and registered-handler invoke/values/updates. Deterministic original graph, no substitution. Not a certify_primary_examples --examples choice: shared roster/schema and aggregate/CI-gating integration deferred to concurrent #1136. Existing whole-suite installed-wheel discovery can collect the tests, but no wheel or Core Tools execution is claimed here.",
+      "limitations": ["Registered-handler local evidence only, not local-host verified; the shared aggregate still reports parallel-send unverified because its roster is intentionally unchanged.", "No nested subgraph/namespace, arbitrary Send/Command variants, persistence or Azure evidence claimed. State means complete execution values, not checkpoint state/history; upstream has no checkpointer.", "best_joke is a fixed upstream selector, not model-based ranking. Routing is observed as exactly three distinct worker updates between generate_topics and best_joke; this does not prove wall-clock overlap or incremental delivery."]
     }
   ]
 }
