@@ -146,6 +146,18 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
 
 def test_matrix_doc_labels_unmerged_prs() -> None:
     content = MATRIX_DOC.read_text(encoding="utf-8")
-    for pr_num in (1133, 1134, 1136, 1141):
+    for pr_num in (1133, 1134):
         pattern = rf"open PR #{pr_num}, not yet merged"
         assert re.search(pattern, content)
+    for pr_num in (1136, 1141):
+        pattern = rf"open PR #{pr_num}, not yet merged"
+        assert not re.search(pattern, content)
+
+
+def test_matrix_doc_describes_merged_ci_roster() -> None:
+    content = MATRIX_DOC.read_text(encoding="utf-8")
+    assert "#1136" in content
+    assert "CI parity gate roster" in content
+    assert "basic StateGraph" in content
+    assert "calculator tools" in content
+    assert "streaming updates" in content
