@@ -109,8 +109,8 @@ def run(call: Transport | None = None) -> Evidence:
         "invoke": {"status": 200, "output": 6},
         "continuation": {"status": 200, "output": 6},
         "state": {"status": 200, "values": 6},
-        "missing_input": {"status": 422},
-        "both_keys": {"status": 422},
+        "missing_input": {"status": 422, "detail": [{"loc": ["input"], "type": "missing"}]},
+        "both_keys": {"status": 422, "detail": [{"loc": [], "type": "value_error"}]},
     }
     for label, payload in zip(("invoke", "continuation"), payloads(), strict=True):
         status, body = transport("invoke", payload)
@@ -123,8 +123,15 @@ def run(call: Transport | None = None) -> Evidence:
         ("missing_input", {}),
         ("both_keys", {"input": None, "command": {"resume": False}}),
     ):
-        status, _ = transport("invoke", invalid)
-        hosted[label] = {"status": status}
+        status, body = transport("invoke", invalid)
+        try:
+            rejection = json.loads(body)
+        except json.JSONDecodeError:
+            rejection = None
+        hosted[label] = {
+            "status": status,
+            "detail": rejection.get("detail") if isinstance(rejection, dict) else None,
+        }
     comparisons = {key: hosted[key] == expected_hosted[key] for key in expected_hosted}
     return Evidence(
         case_id="functional-task",
@@ -140,7 +147,8 @@ def run(call: Transport | None = None) -> Evidence:
         inputs=payloads(),
         not_applicable=(
             "interrupt/resume: selected upstream workflow contains no interrupt",
-            "hosted task writes/history and historical checkpoint replay: not inspected; checkpoint_id requires explicit config allowlisting",
+            "hosted task writes/history and historical checkpoint replay: not inspected; "
+            "checkpoint_id requires explicit config allowlisting",
         ),
         diagnostics={"native": native, "hosted": hosted},
     )

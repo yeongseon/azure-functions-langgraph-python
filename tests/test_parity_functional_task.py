@@ -205,3 +205,20 @@ def test_forged_pass_cannot_promote_missing_task_evidence(
         importlib.import_module("parity_report").require_evidence(
             path, "functional-task", "registered-handler"
         )
+
+
+@pytest.mark.parametrize(
+    "body", ["<html>invalid</html>", '{"detail":[]}', '{"detail":[{"loc":[],"type":"missing"}]}']
+)
+def test_unrelated_rejection_cannot_certify_envelope_parity(
+    functional: ModuleType, body: str
+) -> None:
+    call = functional.handler_transport()
+
+    def corrupt_error(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, original = call(operation, payload)
+        return (422, body) if status == 422 else (status, original)
+
+    evidence = functional.run(corrupt_error)
+
+    assert evidence.outcome == "fail"
