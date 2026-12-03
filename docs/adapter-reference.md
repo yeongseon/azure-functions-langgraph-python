@@ -447,13 +447,7 @@ langgraph
 azure-functions-langgraph
 ```
 
-For local development:
-
-```bash
-git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
-cd azure-functions-langgraph
-pip install -e .[dev]
-```
+For local development, follow [Development Setup](development.md#setup) for the step-by-step repository setup with Hatch or the local `.venv` bootstrap.
 
 ## Quick Start
 
@@ -1285,10 +1279,11 @@ Azure scan measurements are in #797; the index's real-Azure evidence is recorded
 
 ```python
 store = AzureTableThreadStore.from_connection_string(
-    conn, "langgraphthreads",
-    status_index=True,                      # write hints; read them only while the marker is ready
-    status_index_offset_cap=200,            # deeper offsets scan instead
-    status_index_state_ttl_seconds=30.0,    # how long a process caches the marker
+    conn,
+    "langgraphthreads",
+    status_index=True,  # write hints; read them only while the marker is ready
+    status_index_offset_cap=200,  # deeper offsets scan instead
+    status_index_state_ttl_seconds=30.0,  # how long a process caches the marker
 )
 ```
 
