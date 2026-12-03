@@ -46,28 +46,80 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
     content = MATRIX_DOC.read_text(encoding="utf-8")
 
     manifest_ids = [c.id for c in manifest.cases]
+    azure_verified_manifest_ids = {c.id for c in manifest.cases if c.status == "Azure verified"}
 
-    table_lines = [
+    section_match = re.search(
+        r"## Representative Scenario Matrix\s*\n\n(.*?)(?=\n## |\Z)",
+        content,
+        re.DOTALL,
+    )
+    assert section_match is not None, "Scenario matrix section not found"
+    section_text = section_match.group(1)
+
+    raw_table_rows = [
         line.strip()
-        for line in content.splitlines()
-        if any(line.strip().startswith(f"| `{cid}`") for cid in manifest_ids)
+        for line in section_text.splitlines()
+        if line.strip().startswith("|")
+        and not line.strip().startswith("| ---")
+        and not line.strip().startswith("| Scenario / API")
     ]
     parsed_rows = []
-    for line in table_lines:
+    for line in raw_table_rows:
         cells = [c.strip() for c in line.split("|")[1:-1]]
-        case_id = cells[0].replace("`", "")
+        case_id = cells[0].strip().replace("`", "")
         parsed_rows.append((case_id, cells))
 
     table_ids = [r[0] for r in parsed_rows]
-    assert table_ids == manifest_ids
+    assert table_ids == manifest_ids, (
+        f"Table scenario IDs {table_ids} do not match manifest IDs {manifest_ids}"
+    )
 
     for case, (_, cells) in zip(manifest.cases, parsed_rows, strict=True):
         status_cell = cells[3]
-        assert status_cell == case.status
+        assert status_cell == case.status, (
+            f"Status mismatch for {case.id}: table={status_cell!r}, manifest={case.status!r}"
+        )
+        if status_cell == "Azure verified":
+            assert case.id in azure_verified_manifest_ids
+
         source_cell = cells[1]
         assert case.source.revision[:7] in source_cell
         assert f"(`{case.id}`)" in content
         assert case.source.revision in content
+
+        manifest_urls = [str(u) for u in case.source.urls]
+        cell_urls = re.findall(r"\((https://[^\)]+)\)", source_cell)
+        assert cell_urls, f"No source URLs found in table row for {case.id}"
+        for url in cell_urls:
+            assert url in manifest_urls, f"Unexpected source URL in table row for {case.id}: {url}"
+        primary_url = manifest_urls[0]
+        assert primary_url in source_cell, (
+            f"Expected primary source URL {primary_url} in table row for {case.id}"
+        )
+
+        section_pattern = rf"### [^\n]*\(`{re.escape(case.id)}`\)(.*?)(?=\n### |\n## |\Z)"
+        detail_match = re.search(section_pattern, content, re.DOTALL)
+        assert detail_match is not None, f"Detailed section for {case.id} not found"
+        detail_text = detail_match.group(1)
+
+        source_line_match = re.search(r"- \*\*Upstream source\*\*:[^\n]+", detail_text)
+        assert source_line_match is not None, f"Upstream source line not found for {case.id}"
+        detail_urls = re.findall(r"\((https://[^\)]+)\)", source_line_match.group(0))
+        assert detail_urls, f"No URLs found in upstream source line for {case.id}"
+        for url in detail_urls:
+            assert url in manifest_urls, f"Unexpected URL in detailed section for {case.id}: {url}"
+        assert primary_url in source_line_match.group(0), (
+            f"Expected primary source URL {primary_url} in detailed section for {case.id}"
+        )
+
+    for line in content.splitlines():
+        if "Azure verified" in line and line.strip().startswith("|"):
+            cells = [c.strip() for c in line.split("|")[1:-1]]
+            if len(cells) >= 4 and cells[3] == "Azure verified":
+                cid = cells[0].strip().replace("`", "")
+                assert cid in azure_verified_manifest_ids, (
+                    f"Unmanifested scenario '{cid}' claims 'Azure verified'"
+                )
 
 
 def test_matrix_doc_labels_unmerged_prs() -> None:

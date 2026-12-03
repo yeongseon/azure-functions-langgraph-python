@@ -23,8 +23,8 @@ remains in open PR #1136, not yet merged.
 | `conversation-postgres` | [Add memory (Postgres sync)](https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx) (`15c95b5`) | Anthropic `claude-haiku-4-5-20251001` / `PostgresSaver` | blocked | None for original Postgres/Anthropic run; separate adaptation with fake model and Azure Blob checkpointer exists | Model replaced with deterministic fake; backend replaced with Azure Blob Saver; `stream_events` replaced with invoke | Blocked: no configured PostgreSQL service or authorized Anthropic access; adaptation does not establish Postgres parity |
 | `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | unsupported | Demonstrated unsupported transport on candidate `0.15.0` with LangGraph `1.2.25` (`tests/test_parity_interrupt_resume.py`) | Interactive driver removed; graph registered as HTTP endpoint | Unsupported: HTTP `{"resume": true}` treated as state rather than `Command(resume=...)`; interrupts stringified; fixes in open PR #1133, not yet merged |
 | `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | blocked | Reproduced and verified blocked on published `0.14.2` and candidate `0.15.0` (`docs/testing-functional-task.md`) | Interactive driver removed; entrypoint registered as Pregel object | Blocked: HTTP invoke and replay reject scalar input with 422 `dict_type`; hosted state loses scalar value; fixes in open PR #1134, not yet merged |
-| `streaming-updates` | [Streaming updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | Local Core Tools passed for both buffered SSE and true HTTP streaming on candidate `0.15.0` (2026-12-03) | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp` | Local Core Tools only; Azure deployment not covered; token streaming and `version="v3"` streaming not supported |
-| `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | unverified | None on `main` | None on `main`; parity case and host probes are in open PR #1141, not yet merged | Unverified: fan-out reducer membership and causal ordering probes are in open PR #1141, not yet merged |
+| `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | Local Core Tools passed for both buffered SSE and true HTTP streaming on candidate `0.15.0` (2026-12-03) | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp` | Local Core Tools only; Azure deployment not covered; token streaming was not exercised by this deterministic scenario; version="v3" streaming is not supported |
+| `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | unverified | None on `main` | None on `main`; parity case and registered-handler probes are in open PR #1141, not yet merged | Unverified: fan-out reducer membership and causal ordering probes are in open PR #1141, not yet merged |
 
 ## Detailed Scenario Records
 
@@ -32,7 +32,7 @@ remains in open PR #1136, not yet merged.
 
 - **Upstream source**: [LangChain Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx), revision `42bc913ad89c7f288667184ae9fc485d9fa28023`.
 - **License**: MIT. Copyright (c) 2025 LangChain.
-- **Original contract**: A single-node StateGraph (`node`) with `State(messages=..., extra_field=...)` that appends a greeting message and increments an integer field.
+- **Original contract**: A single-node StateGraph (`node`) with `State(messages=..., extra_field=...)` that appends a greeting message and sets `extra_field` to 10.
 - **Status on main**: **Azure verified** (historical published 0.14.2 on Flex Consumption).
 
 #### Original versus Hosted Wiring Diff
@@ -43,14 +43,17 @@ from langchain.messages import AnyMessage, AIMessage
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph
 
+
 class State(TypedDict):
     messages: list[AnyMessage]
     extra_field: int
+
 
 def node(state: State):
     messages = state["messages"]
     new_message = AIMessage("Hello!")
     return {"messages": messages + [new_message], "extra_field": 10}
+
 
 builder = StateGraph(State)
 builder.add_node(node)
@@ -59,6 +62,7 @@ graph = builder.compile()
 
 # Upstream baseline run
 from langchain.messages import HumanMessage
+
 result = graph.invoke({"messages": [HumanMessage("Hi")]})
 # Returns: {"messages": [HumanMessage("Hi"), AIMessage("Hello!")], "extra_field": 10}
 
@@ -79,7 +83,7 @@ app = langgraph_app.function_app
 
 ```bash
 # Unit test for basic example
-hatch run pytest tests/test_official_langgraph_basic_example.py -v
+make test
 
 # Candidate example certification (requires built wheel)
 make build
@@ -127,7 +131,7 @@ fake_model = CalculatorModel()
 
 ```bash
 # Run fake-model tool loop verification offline
-hatch run pytest tests/test_shared_parity.py -k calculator -v
+make test
 
 # Run local parity check for calculator (fake model only)
 make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
@@ -169,7 +173,7 @@ from azure_functions_langgraph.checkpointers.azure_blob import AzureBlobCheckpoi
 
 ```bash
 # Unit test for the Blob checkpointer adaptation
-hatch run pytest tests/test_official_langgraph_conversation_example.py -v
+make test
 
 # Candidate check for the Blob checkpointer adaptation
 make build
@@ -203,7 +207,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 ```bash
 # Run local interrupt and resume diagnostic suite
-hatch run pytest tests/test_parity_interrupt_resume.py -v
+make test
 
 # Run local parity certifier (exits nonzero on main due to unsupported HTTP transport)
 make build
@@ -235,7 +239,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 ```bash
 # Run Functional API parity test suite
-hatch run pytest tests/test_parity_functional_task.py -v
+make test
 
 # Run local parity certifier (exits nonzero on main due to blocked scalar input)
 make build
@@ -249,7 +253,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 ### Streaming Updates (`streaming-updates`)
 
-- **Upstream source**: [LangChain Streaming guide, updates mode](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
+- **Upstream source**: [LangChain Streaming guide graph definition](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
 - **License**: MIT. Copyright (c) 2025 LangChain.
 - **Original contract**: Deterministic two-node graph (`refine_topic -> generate_joke`) streamed with `stream_mode="updates", version="v2"`.
 - **Status on main**: **local-host verified** for both buffered SSE and true HTTP streaming under local Azure Functions Core Tools.
@@ -266,7 +270,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 ```bash
 # Run offline streaming parity tests
-hatch run pytest tests/test_parity_streaming_updates.py -v
+make test
 
 # Run local host verification for streaming updates (Core Tools 4.8.0, candidate wheel)
 make build
@@ -275,7 +279,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 ```
 
 - **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0`, `azure-functions==1.26.0`, `langgraph==1.2.25`, `langchain==1.5.2`, `langchain-core==1.8.5`, `langgraph-checkpoint==4.3.2`, `azurefunctions-extensions-http-fastapi==1.0.1` on 2026-12-03; documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
-- **Limitations**: Azure cloud hosting is not covered. Version v3 event streaming is rejected. Token-by-token LLM streaming is not part of this deterministic scenario.
+- **Limitations**: Azure cloud hosting is not covered. Version v3 event streaming is rejected. Token-by-token LLM streaming was not exercised by this deterministic scenario; the adapter accepts `stream_mode="messages"` separately.
 
 ---
 
@@ -285,7 +289,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 - **License**: MIT. Copyright (c) 2025 LangChain.
 - **Original contract**: Graph fans out multiple tasks via `Send("generate_joke", {"subject": topic})`, aggregating joke strings through an `operator.add` reducer before selecting the best joke.
 - **Status on main**: **unverified**.
-- **Open pull request note**: Parallel Send parity cases, test fixtures, and host probes are in open PR #1141, not yet merged.
+- **Open pull request note**: Parallel Send parity cases, test fixtures, and registered-handler probes are in open PR #1141, not yet merged.
 
 #### Reproducible Validation Commands
 
@@ -299,6 +303,6 @@ Different tests establish different claims. Mocked tests do not prove local host
 | Level | Proves | Does not prove | Typical command |
 | --- | --- | --- | --- |
 | Mocked app contracts | Route dispatch, validation, response format | Real graph execution or storage semantics | `make test` |
-| Registered handler probe | In-memory execution of compiled graph via handler | Azure Functions worker serialization or HTTP transport | `hatch run pytest tests/test_parity_*.py` |
+| Registered handler probe | In-memory execution of compiled graph via handler | Azure Functions worker serialization or HTTP transport | `make test` |
 | Local Functions Core Tools host | Real Functions host process, worker serialization, HTTP status | Cloud networking, Managed Identity, production scale | `make host-smoke`, `--local-host` parity lanes |
-| Real Azure deployment | Live cloud execution on a specific Azure plan | Other plans, unexercised routes, unverified versions | `make e2e-azure` (release gate) |
+| Real Azure deployment | Live cloud execution on a specific Azure plan | Other plans, unexercised routes, unverified versions | `.github/workflows/e2e-azure.yml` release gate (local check: `make e2e-azure`) |
