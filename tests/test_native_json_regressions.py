@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import azure.functions as func
 from langchain_core.messages import AIMessage
+from langgraph.types import Interrupt
 from pydantic import AliasChoices, Field, JsonValue, RootModel, TypeAdapter, ValidationError
 import pytest
 
@@ -16,6 +20,63 @@ from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.conftest import assert_schema_reference
 from tests.test_native_json import JsonGraph
 from tests.test_native_resume import approval_graph, invoke
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_native_streaming_preserves_dataclass_interrupt_prompt(async_mode: bool) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+
+    @dataclass(frozen=True)
+    class Prompt:
+        question: str
+
+    class Graph:
+        def invoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> dict[str, tuple[Interrupt, ...]]:
+            return {"__interrupt__": (Interrupt(value=Prompt("Continue?"), id="approval"),)}
+
+        async def ainvoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> dict[str, tuple[Interrupt, ...]]:
+            return self.invoke(input, config)
+
+    app = StreamingLangGraphApp()
+    app.register(Graph(), "approval", native_json=True, async_mode=async_mode)
+
+    response = await invoke(app, {"input": {}}, async_mode)
+
+    assert response.status_code == 200
+    assert json.loads(response.get_body())["output"]["__interrupt__"] == [
+        {"value": {"question": "Continue?"}, "id": "approval"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "setup", ["value = []; value.append(value)", "value = {}; value['x'] = value"]
+)
+def test_cyclic_python_input_is_rejected_without_hanging(setup: str) -> None:
+    # A subprocess bounds the regression: the original iterative validator never returns.
+    code = (
+        "from azure_functions_langgraph._native_json import NativeJsonInvokeRequest\n"
+        "from pydantic import ValidationError\n"
+        f"{setup}\n"
+        "try:\n"
+        "    NativeJsonInvokeRequest.model_validate({'input': value})\n"
+        "except ValidationError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise AssertionError('cyclic input accepted')\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, timeout=5)
+
+
+def test_repeated_acyclic_container_is_valid_json() -> None:
+    child: list[JsonValue] = [1]
+
+    request = NativeJsonInvokeRequest.model_validate({"input": [child, child]})
+
+    assert request.input == [[1], [1]]
 
 
 @pytest.mark.parametrize("async_mode", [False, True])

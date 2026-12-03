@@ -83,16 +83,26 @@ def native_invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None
 
 
 def _validate_json_input(value: Any, _handler: ValidatorFunctionWrapHandler) -> Any:
-    pending = [value]
+    pending = [(value, False)]
+    ancestors: set[int] = set()
     while pending:
-        item = pending.pop()
+        item, leaving = pending.pop()
+        if leaving:
+            ancestors.remove(id(item))
+            continue
+        if isinstance(item, (dict, list)):
+            if id(item) in ancestors:
+                message = "Input must not contain circular references"
+                raise ValueError(message)
+            ancestors.add(id(item))
+            pending.append((item, True))
         if isinstance(item, dict):
             if not all(isinstance(key, str) for key in item):
                 message = "JSON object keys must be strings"
                 raise ValueError(message)
-            pending.extend(item.values())
+            pending.extend((child, False) for child in item.values())
         elif isinstance(item, list):
-            pending.extend(item)
+            pending.extend((child, False) for child in item)
         elif isinstance(item, float) and not math.isfinite(item):
             message = "Input numbers must be finite JSON values"
             raise ValueError(message)

@@ -875,7 +875,11 @@ class StreamingLangGraphApp:
                     _serialize_graph_output(result) if dataclasses.is_dataclass(result) else result
                 )
                 return JSONResponse(
-                    content=json.loads(dumps_native_invoke({"output": result}, allow_nan=False)),
+                    content=json.loads(
+                        dumps_native_invoke(
+                            {"output": result}, allow_nan=False, dataclass_values=True
+                        )
+                    ),
                     status_code=200,
                 )
             output = _serialize_graph_output(result)
