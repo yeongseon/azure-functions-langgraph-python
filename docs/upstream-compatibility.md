@@ -11,8 +11,7 @@ certification is claimed.
 
 Status values reflect verified execution in this repository or recorded historical
 deployments, such as the Basic Azure run on published 0.14.2. Work in progress in
-open pull requests is labeled as not yet merged. Pull requests #1133 and #1134
-remain open and not yet merged.
+open pull requests is labeled as not yet merged when applicable.
 
 Merged pull request #1136 established an installed-wheel CI parity gate roster
 for three scenarios: basic StateGraph, calculator tools with a deterministic fake
@@ -32,8 +31,8 @@ work.
 | `basic-stategraph` | [Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx) (`42bc913`) | None (deterministic `AIMessage`) / stateless | Azure verified | Historical published `0.14.2` on Flex Consumption (`koreacentral`, 2026-11-26, exact deployed packages uncaptured); local wheel `0.14.2` and unit tests | HTTP JSON dict input replaces native `HumanMessage`; buffered SSE instead of incremental delivery | Single Flex plan/region historical check; no persistence or authenticated thread ownership |
 | `calculator-tools` | [Quickstart calculator](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx) (`e54c90a`) | Anthropic `claude-sonnet-4-6` / stateless | unverified | None for original Anthropic execution; local fake-model test in `tests/test_shared_parity.py` (`substituted-partial`) | Model substituted with deterministic fake in test lane; interactive driver removed | Original provider unverified pending authorized Anthropic credentials; fake-model test is not provider parity |
 | `conversation-postgres` | [Add memory (Postgres sync)](https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx) (`15c95b5`) | Anthropic `claude-haiku-4-5-20251001` / `PostgresSaver` | blocked | None for original Postgres/Anthropic run; separate adaptation with fake model and Azure Blob checkpointer exists | Model replaced with deterministic fake; backend replaced with Azure Blob Saver; `stream_events` replaced with invoke | Blocked: no configured PostgreSQL service or authorized Anthropic access; adaptation does not establish Postgres parity |
-| `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | unsupported | Demonstrated unsupported transport on candidate `0.15.0` with LangGraph `1.2.25` (`tests/test_parity_interrupt_resume.py`) | Interactive driver removed; graph registered as HTTP endpoint | Unsupported: HTTP `{"input": {"resume": true}, "config": {"configurable": {"thread_id": "approval-123"}}}` treated as state rather than `Command(resume=...)`; interrupts stringified; fixes in open PR #1133, not yet merged |
-| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | blocked | Reproduced and verified blocked on published `0.14.2` and candidate `0.15.0` (`docs/testing-functional-task.md`) | Entrypoint registered directly as Pregel object | Blocked: HTTP invoke rejects scalar input and null replay with 422 `dict_type`; hosted state loses scalar value; fixes in open PR #1134, not yet merged |
+| `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | baseline-only | Registered-handler structured interrupt/resume parity in `tests/test_parity_interrupt_resume.py` and `scripts/parity_cases/interrupt_resume.py`; documented in `docs/testing.md` | Interactive driver removed; graph registered as HTTP endpoint; explicit `command.resume` payload | Registered-handler baseline only; no installed-wheel Core Tools host run claimed; no v3 `stream_events` route; process-local memory only; Azure deployment not covered |
+| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | baseline-only | Registered-handler scalar invoke and continuation in `tests/test_parity_functional_task.py`; documented in `docs/testing-functional-task.md` | Entrypoint registered directly with opt-in `native_json=True`; scalar JSON payload | Registered-handler baseline only; opt-in required; default registration rejects non-dict input; same-thread continuation verified while historical replay not claimed; no Core Tools or Azure deployment claimed |
 | `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | Local Core Tools passed for both buffered SSE and true HTTP streaming on candidate `0.15.0` (2026-12-03) | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp` | Local Core Tools only; Azure deployment not covered; token streaming was not exercised by this deterministic scenario; version="v3" streaming is not supported |
 | `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | baseline-only | Standalone registered-handler parity tests in `tests/test_parity_parallel_send.py` and `scripts/parity_cases/parallel_send.py` | Interactive script runner omitted; graph registered under `LangGraphApp` and invoked with JSON input | Registered-handler baseline only; no Core Tools host run, aggregate CI-gating roster integration, or Azure deployment claimed |
 
@@ -213,31 +212,31 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 - **Upstream source**: [LangChain Interrupts approval example](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
 - **License**: MIT. Copyright (c) 2025 LangChain.
 - **Original contract**: Graph pauses at an approval interrupt; resumes with `Command(resume=True)` or `Command(resume=False)` on the same thread.
-- **Status on main**: **unsupported** on candidate 0.15.0 with LangGraph 1.2.25.
-- **Open pull request note**: Native HTTP `Command` resume decoding and structured interrupt serialization are in open PR #1133, not yet merged.
+- **Status on main**: **baseline-only**.
 
-#### Observable Differences on Main
+#### Original versus Hosted Comparison
 
 | Contract | Native original graph | Registered handler on main |
 | --- | --- | --- |
-| Interrupt payload | Structured question and details dict | `__interrupt__` contains string representation, not structured objects |
-| Resume decision | `Command(resume=True)` resumes node to approved | HTTP `input={"resume": true}` treated as state input; graph remains pending |
-| Missing resume | `Command()` raises upstream `UnboundLocalError` | Missing input returns HTTP 422 |
-| Event API | `stream_events(version="v3")` initial and resumed streams | No native HTTP route for v3 stream events |
+| Interrupt payload | Structured question and details dict | Encoded as `{"value": ..., "id": ...}` under `output.__interrupt__` (v1) or `output.interrupts` (with `"version": "v2"` on LangGraph 1.1+) |
+| Resume decision | `Command(resume=True)` approves; False rejects on a separate thread | POST `/api/graphs/{name}/invoke` with `{"command": {"resume": true}, "config": {"configurable": {"thread_id": "approval-123"}}}` (or `false` to reject) |
+| Missing resume | `Command()` raises upstream `UnboundLocalError` on LangGraph 1.2.25 | Missing input/command, null resume, or extra command keys return sanitized HTTP 422 |
+| Event API | `stream_events(version="v3")` initial and resumed streams | No native HTTP route for v3 stream events; invoke response returns structured interrupt state |
 
 #### Reproducible Validation Commands
 
 ```bash
-# Run local interrupt and resume diagnostic suite
+# Run local interrupt and resume parity test suite
 make test
 
-# Run local parity certifier (exits nonzero on main due to unsupported HTTP transport)
+# Run parity certifier (compares registered handler against native baseline)
 make build
 make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/interrupt-parity'
+  CERTIFY_ARGS='--parity --examples official_langgraph_interrupt --output-dir /tmp/opencode/interrupt-parity'
 ```
 
-- **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, LangGraph `1.2.25`, checkpoint `4.3.2`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-02; documented in [`docs/testing.md`](testing.md#official-interrupt-and-resume-local-findings). Diagnostics confirm that native HTTP invoke does not decode resume payloads into LangGraph `Command` objects on `main`.
+- **Recorded evidence**: Registered-handler structured interrupt and resume tests in `tests/test_parity_interrupt_resume.py` and `scripts/parity_cases/interrupt_resume.py`; documented in [`docs/testing.md`](testing.md#official-interrupt-and-resume-local-findings) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. The test suite exercises initial interrupt pausing with structured value and checkpoint-stable id, state inspection on paused threads, resume to approved and rejected branches on isolated threads, and re-entry verification.
+- **Limitations**: Evidence covers the registered-handler baseline only. No new installed-wheel Core Tools host run is claimed. LangGraph 1.0.0 lacks executable v3 graph streaming; actual capability probes block dependent parity tests, never counting a skip as verified evidence. No native HTTP routes exist for v3 `stream_events` or checkpoint history. Process-local `InMemorySaver` lifetime only; no Durable host-restart or exactly-once certification. Azure deployment is not covered.
 
 ---
 
@@ -246,16 +245,16 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 - **Upstream source**: [LangChain Functional API overview](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) and [task-exec snippet](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-exec-py.mdx), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
 - **License**: MIT. Copyright (c) 2025 LangChain.
 - **Original contract**: Workflow defined with `@entrypoint` and `@task` accepting scalar integer 3 and returning 6 (separate repository probe exercises input replay on null).
-- **Status on main**: **blocked** on published 0.14.2 and candidate 0.15.0.
-- **Open pull request note**: Support for scalar and non-dict JSON bodies in Functional API workflows is in open PR #1134, not yet merged (verifies same-thread continuation while historical checkpoint replay remains unverified).
+- **Status on main**: **baseline-only**.
 
-#### Observable Differences on Main
+#### Original versus Hosted Comparison
 
-| Probe | Native workflow | Hosted HTTP on main |
+| Probe | Native workflow | Hosted HTTP on main with `native_json=True` |
 | --- | --- | --- |
-| Invoke scalar `3` | Returns `6` | HTTP 422 `detail=[{"loc":["input"],"type":"dict_type"}]` |
-| Replay with null input | Returns `6` | HTTP 422 `detail=[{"loc":["input"],"type":"dict_type"}]` |
-| State after native preseed | Scalar `6` | HTTP 200, but `values={}` loses scalar value |
+| Invoke scalar `3` | Returns `6` | HTTP 200, `output=6` |
+| Continuation with null input | Returns `6` | HTTP 200, passes `None` on same thread and returns completed result `6` |
+| State inspection | Scalar `6` | HTTP 200, `values=6` preserved in state response |
+| Invalid / missing envelope | Raises error / requires input | Returns HTTP 422 when neither key or both `input` and `command` keys are supplied |
 
 #### Reproducible Validation Commands
 
@@ -263,13 +262,14 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 # Run Functional API parity test suite
 make test
 
-# Run local parity certifier (exits nonzero on main due to blocked scalar input)
+# Run local parity certifier (compares registered handler with native_json=True)
 make build
 make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_functional --local-host --host-port 7775 --storage-port 17750 --output-dir /tmp/opencode/functional-candidate'
+  CERTIFY_ARGS='--parity --examples official_langgraph_functional --output-dir /tmp/opencode/functional-candidate'
 ```
 
-- **Recorded evidence**: Published `0.14.2` and candidate `0.15.0` on Python `3.11.15`, LangGraph `1.2.25`, checkpoint `4.3.2`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-02; documented in [`docs/testing-functional-task.md`](testing-functional-task.md).
+- **Recorded evidence**: Registered-handler scalar invoke and continuation tests in `tests/test_parity_functional_task.py` and `scripts/parity_cases/functional_task.py`; documented in [`docs/testing-functional-task.md`](testing-functional-task.md) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. Testing validates scalar integer input `3` returning `6`, scalar state preservation `values=6`, and explicit null on the same thread returning `6`.
+- **Limitations**: Default registrations require dictionary input; Functional API scalar input requires registering with opt-in `native_json=True`. Evidence covers registered-handler behavior, not a fresh local Core Tools host run or Azure deployment. Same-thread null continuation is verified, but historical replay via `checkpoint_id` and hosted task-write inspection are not claimed. The selected workflow has no interrupt; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure deployment is not covered.
 
 ---
 
