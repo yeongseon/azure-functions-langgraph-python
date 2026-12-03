@@ -53,6 +53,7 @@ def test_native_command_resumes_original_graph(
     assert observation.output == {
         "initial": {
             "interrupts": [approval.QUESTION],
+            "invoke_values": approval.INITIAL,
             "values": approval.INITIAL,
             "next": ["approval"],
             "thread": "approval-true" if index == 0 else "approval-false",
@@ -96,7 +97,16 @@ def test_explicit_resume_matches_native_execution(comparable_approval: ModuleTyp
 
 @pytest.mark.parametrize(
     "corruption",
-    ["http-status", "malformed-entry", "null", "missing-value", "null-output", "html-error"],
+    [
+        "http-status",
+        "malformed-entry",
+        "null",
+        "missing-value",
+        "null-output",
+        "html-error",
+        "missing-state",
+        "corrupt-state",
+    ],
 )
 def test_initial_response_corruption_fails_parity(
     comparable_approval: ModuleType, corruption: str
@@ -119,6 +129,10 @@ def test_initial_response_corruption_fails_parity(
                 decoded["output"]["__interrupt__"] = None
             elif corruption == "missing-value":
                 del decoded["output"]["__interrupt__"][0]["value"]
+            elif corruption == "missing-state":
+                del decoded["output"]["status"]
+            elif corruption == "corrupt-state":
+                decoded["output"]["status"] = "approved"
             else:
                 decoded["output"]["__interrupt__"].append("malformed-interrupt")
             return status, json.dumps(decoded)
