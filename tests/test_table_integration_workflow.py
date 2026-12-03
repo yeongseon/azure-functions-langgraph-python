@@ -10,6 +10,7 @@ check that the filter covers every module that uses the store run lock (#832).
 from __future__ import annotations
 
 import ast
+import importlib.util
 from pathlib import Path
 import shlex
 import subprocess
@@ -24,6 +25,10 @@ TABLE_WORKFLOW = ROOT / ".github" / "workflows" / "ci-table-integration.yml"
 COSMOS_WORKFLOW = ROOT / ".github" / "workflows" / "ci-cosmos-integration.yml"
 CHECK_JUNIT = ROOT / "tools" / "check_junit.py"
 SOURCE = ROOT / "src" / "azure_functions_langgraph"
+_spec = importlib.util.spec_from_file_location("check_junit_tool", CHECK_JUNIT)
+assert _spec and _spec.loader
+check_junit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check_junit)
 
 # The ThreadStore methods that take, renew, release and reclaim the run lock of a thread. Real
 # Table behavior of these is only exercised by the Azurite lane, so the modules that use them
@@ -181,7 +186,6 @@ def test_junit_validator_counts_nested_suite_cases_once(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("xml", "expected_error"),
     [
-        ("<not-closed", "ParseError"),
         (
             """<testsuites><testsuite tests="0" failures="0" errors="0" skipped="0" />
             </testsuites>""",
@@ -244,14 +248,26 @@ def test_junit_validator_rejects_invalid_or_incomplete_reports(
     tmp_path: Path,
     xml: str,
     expected_error: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     report = tmp_path / "results.xml"
     report.write_text(xml)
 
+    _, *areas = _validator_arguments(TABLE_WORKFLOW)
+    result = check_junit.main([str(report), *areas])
+
+    assert result == 1
+    assert expected_error in capsys.readouterr().err
+
+
+def test_junit_cli_rejects_malformed_xml(tmp_path: Path) -> None:
+    report = tmp_path / "results.xml"
+    report.write_text("<not-closed")
+
     result = _validate_junit(report)
 
-    assert result.returncode != 0
-    assert expected_error in result.stderr
+    assert result.returncode == 1
+    assert "ParseError" in result.stderr
 
 
 def test_junit_validator_rejects_missing_report(tmp_path: Path) -> None:
@@ -318,15 +334,16 @@ def test_cosmos_lane_accepts_a_report_where_every_cosmos_test_passed(tmp_path: P
     ],
 )
 def test_cosmos_lane_rejects_reports_that_do_not_prove_the_tests_ran(
-    tmp_path: Path, xml: str, expected_error: str
+    tmp_path: Path, xml: str, expected_error: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     report = tmp_path / "results.xml"
     report.write_text(xml)
 
-    result = _validate_junit(report, COSMOS_WORKFLOW)
+    _, *areas = _validator_arguments(COSMOS_WORKFLOW)
+    result = check_junit.main([str(report), *areas])
 
-    assert result.returncode == 1
-    assert expected_error in result.stderr
+    assert result == 1
+    assert expected_error in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -377,15 +394,15 @@ def test_check_junit_enforces_every_area_when_a_name_repeats(
     ],
 )
 def test_check_junit_fails_closed_on_a_missing_or_non_integer_counter(
-    tmp_path: Path, counters: str
+    tmp_path: Path, counters: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     report = tmp_path / "results.xml"
     report.write_text(f'<testsuite {counters}><testcase classname="{COSMOS_CLASS}"/></testsuite>')
 
-    result = _check_junit(str(report), "--area", f"Cosmos={COSMOS_CLASS}")
+    result = check_junit.main([str(report), "--area", f"Cosmos={COSMOS_CLASS}"])
 
-    assert result.returncode == 1
-    assert "invalid or unreadable JUnit report:" in result.stderr
+    assert result == 1
+    assert "invalid or unreadable JUnit report:" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

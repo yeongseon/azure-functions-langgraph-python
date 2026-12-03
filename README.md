@@ -13,7 +13,9 @@ This is a deployment adapter, not an agent builder or a replacement for LangGrap
 
 ## Installation
 
-Python 3.11–3.14 is supported. Azure Functions hosting support depends on the
+The package supports Python 3.11–3.14. Python 3.15 remains outside the declared
+range; see the [installation probe evidence](docs/python-315-probe.md).
+Azure Functions hosting support depends on the
 selected plan/runtime; see [deployment](docs/deployment.md).
 
 ```bash
