@@ -120,3 +120,23 @@ def test_added_cross_doc_links_and_anchors_resolve() -> None:
             assert anchor in _anchors(text), (source, anchor)
     for target in re.findall(r"\]\((docs/[a-z0-9_-]+\.md)\)", README):
         assert (ROOT / target).is_file(), target
+
+
+def test_publish_excludes_the_local_virtual_environment() -> None:
+    # Given: the tutorial app's publish metadata
+    funcignore = (ROOT / "examples" / "simple_agent" / ".funcignore").read_text()
+
+    # Then: a virtual environment created inside the example is not uploaded
+    assert [line.strip() for line in funcignore.splitlines() if line.strip()] == [".venv/"]
+
+
+def test_tutorial_links_to_the_optional_capability_table() -> None:
+    # Given/When: stripping code fences, comments, backtick spans and indented blocks
+    prose = re.sub(r"(?:```|~~~).*?(?:```|~~~)", "", TUTORIAL, flags=re.DOTALL)
+    prose = re.sub(r"<!--.*?-->", "", prose, flags=re.DOTALL)
+    prose = re.sub(r"`[^`]*`", "", prose, flags=re.DOTALL)
+    prose = re.sub(r"^(?: {4}|\t).*", "", prose, flags=re.MULTILINE)
+
+    # Then: an active Markdown link to the optional capability table is present
+    pattern = r"(?<![!\\\[])\[[^\]\n]+\]\(configuration\.md#choose-an-optional-capability\)"
+    assert re.search(pattern, prose)
