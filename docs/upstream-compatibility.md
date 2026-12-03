@@ -337,7 +337,7 @@ from azure_functions_langgraph import LangGraphApp
 langgraph_app = LangGraphApp()
 langgraph_app.register(graph=graph, name="parallel_send")
 
-# Handled via registered invoke, values, and updates endpoints
+# Handled via registered invoke and stream (stream_mode="values" or "updates") endpoints
 # Input: {"input": {"topic": "jokes"}}
 # Response output: {"topic": "jokes", "subjects": [...], "jokes": [...], "best_selected_joke": "penguins"}
 ```
@@ -347,9 +347,6 @@ langgraph_app.register(graph=graph, name="parallel_send")
 ```bash
 # Run standalone parallel Send parity tests
 make test
-
-# Or run the parity test file directly
-pytest tests/test_parity_parallel_send.py
 ```
 
 - **Recorded evidence**: `tests/test_parity_parallel_send.py` and `scripts/parity_cases/parallel_send.py` compare native LangGraph execution and registered-handler endpoints. The test suite exercises invoke output, intermediate `values` execution states (initial input, generated subjects, the reduced state containing all three jokes, and the final selector), and causal ordering across the `updates` stream (`generate_topics` followed by three distinct `generate_joke` contributions, then `best_joke`). Upstream source code is retained unchanged in `scripts/upstream_baselines/parallel_send.txt` with its license notice in `scripts/upstream_baselines/parallel_send.LICENSE`.
