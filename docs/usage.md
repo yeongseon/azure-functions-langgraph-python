@@ -162,6 +162,40 @@ storage. Operators remain responsible for coordinating those writers.
 
 ## Invoke endpoint
 
+### Native JSON inputs and outputs
+
+Register an official Functional API `@entrypoint` directly with
+`app.register(workflow, "workflow", native_json=True)`. The default is `False`:
+dictionary-only input, legacy non-dictionary output wrapping and state coercion
+remain unchanged for existing registrations.
+
+The opt-in accepts scalar, list, object, `null`, `false` and `0` inputs without
+truthiness coercion. For a workflow doubling its argument, `{"input":3}` returns
+`{"output":6}`. State inspection preserves `{"values":6,"next":[],"metadata":...}`.
+Use the required thread config when the workflow has a checkpointer.
+`{"input":null,"config":{"configurable":{"thread_id":"workflow-1"}}}` passes
+`None` to LangGraph to continue the latest checkpoint. A completed workflow can
+return its saved result without re-executing tasks. Historical replay is different:
+it needs a selected `checkpoint_id` and explicit registration allowlisting via
+`allowed_configurable_keys=frozenset({"checkpoint_id"})`; the Functional API
+handler probe does not verify historical replay.
+
+Exactly one **key** must be supplied: an empty body object or both `input` and
+`command` return sanitized 422 errors, even when either value is null. The legacy
+null-alternative tolerance described below applies only with `native_json=False`.
+When serializing a Pydantic envelope use `model_dump(exclude_unset=True)` (or
+`model_dump_json(exclude_unset=True)`), not `exclude_none`, so explicit null survives
+and absent alternatives remain absent. Resume commands, structured interrupts and
+v2 GraphOutput retain their existing shape. Config admission, authorization,
+thread locks and request/structure limits are shared with the default path.
+
+Both apps support the opt-in for sync/async invoke. Only classic `LangGraphApp`
+exposes state inspection; `/stream` request contracts are unchanged on both apps.
+OpenAPI uses exclusive `oneOf` branches requiring each key and forbidding the
+other. Optional custom request/response models still describe the inner payload
+with component references; they remain metadata-only. This is additive opt-in
+behavior, not a migration of existing clients or the default OpenAPI schema.
+
 ### Resuming interrupts
 
 The native `/invoke` body requires exactly one of `input` (a JSON object) or

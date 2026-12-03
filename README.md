@@ -63,6 +63,13 @@ one of `input` or `command`; `input: {"resume": true}` remains ordinary graph st
 Paused runs return HTTP 200 with structured interrupt values and IDs. See
 [resuming interrupts](docs/usage.md#resuming-interrupts).
 
+Functional API entrypoints and other non-dictionary graphs can opt in per
+registration: `app.register(workflow, "workflow", native_json=True)`.
+Invoke accepts any JSON `input` (including explicit null continuation), preserves
+scalar/list output as `{"output":6}`, and preserves scalar state values.
+The default dictionary contract is unchanged. See
+[native JSON inputs and outputs](docs/usage.md#native-json-inputs-and-outputs).
+
 For upstream provenance and separately recorded Azure deployment evidence, see
 the [official LangGraph example](examples/official_langgraph_basic/).
 

@@ -102,9 +102,9 @@ def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
     evidence = Evidence.model_validate_json(path.read_text())
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
-    if evidence.case_id == "functional-task":
-        raise RuntimeError("functional task/replay parity has no complete hosted evidence")
     expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
+    if case_id == "functional-task":
+        expected = {"invoke", "continuation", "state", "missing_input", "both_keys"}
     if case_id == "streaming-updates":
         expected |= {"unsupported_v3_rejected"}
         if level == "registered-handler":

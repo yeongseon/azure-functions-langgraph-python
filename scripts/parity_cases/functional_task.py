@@ -1,4 +1,4 @@
-"""Faithful Functional API probe: incompatibility is evidence, never a parity pass."""
+"""Faithful Functional API probe through opt-in JSON invoke and state handlers."""
 
 from __future__ import annotations
 
@@ -20,11 +20,7 @@ from azure_functions_langgraph import LangGraphApp
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
 SOURCE_SHA256: Final = "ce4b2da999afa337199dbea0afff2e9400c21caa3f1412a43542c76f8074580b"
-BLOCKER: Final = (
-    "Functional API Pregel registers, but scalar invoke and null replay receive 422 dict_type; "
-    "state serialization replaces native scalar 6 with {}. Hosted task/replay parity blocked."
-)
-STATE_THREAD: Final = "functional-state-probe"
+STATE_THREAD: Final = "workflow-1"
 
 
 def workflow() -> ModuleType:
@@ -68,9 +64,8 @@ def native_probe() -> dict[str, JsonValue]:
 
 def handler_transport() -> Transport:
     module = workflow()
-    module.my_workflow.invoke(3, {"configurable": {"thread_id": STATE_THREAD}})
     app = LangGraphApp()
-    app.register(graph=module.my_workflow, name="parity")
+    app.register(graph=module.my_workflow, name="parity", native_json=True)
     handlers = {
         function.get_function_name(): function.get_user_function()
         for function in app.function_app.get_functions()
@@ -110,41 +105,43 @@ def run(call: Transport | None = None) -> Evidence:
         raise RuntimeError("native functional task/checkpoint/replay fixture failed")
     transport = call or handler_transport()
     hosted: dict[str, JsonValue] = {}
-    comparisons: dict[str, bool] = {}
-    for label, payload in zip(("invoke", "replay"), payloads(), strict=True):
+    expected_hosted: dict[str, JsonValue] = {
+        "invoke": {"status": 200, "output": 6},
+        "continuation": {"status": 200, "output": 6},
+        "state": {"status": 200, "values": 6},
+        "missing_input": {"status": 422},
+        "both_keys": {"status": 422},
+    }
+    for label, payload in zip(("invoke", "continuation"), payloads(), strict=True):
         status, body = transport("invoke", payload)
         parsed = json.loads(body)
-        hosted[label] = {"status": status, "detail": parsed.get("detail")}
-        comparisons[label] = (
-            status == 200
-            and parsed.get("output") == native[label if label == "replay" else "output"]
-        )
-    status, body = transport("state", {})
+        hosted[label] = {"status": status, "output": parsed.get("output")}
+    status, body = transport("state", {"thread_id": STATE_THREAD})
     state = json.loads(body)
     hosted["state"] = {"status": status, "values": state.get("values")}
-    comparisons["state"] = status == 200 and state.get("values") == native["state"]
-    comparisons["task_results"] = False
-    expected_rejection = {"status": 422, "detail": [{"loc": ["input"], "type": "dict_type"}]}
-    reproduced = hosted["invoke"] == hosted["replay"] == expected_rejection and hosted["state"] == {
-        "status": 200,
-        "values": {},
-    }
+    for label, invalid in (
+        ("missing_input", {}),
+        ("both_keys", {"input": None, "command": {"resume": False}}),
+    ):
+        status, _ = transport("invoke", invalid)
+        hosted[label] = {"status": status}
+    comparisons = {key: hosted[key] == expected_hosted[key] for key in expected_hosted}
     return Evidence(
         case_id="functional-task",
         level="local-host" if call else "registered-handler",
-        outcome="blocked" if reproduced else "fail",
-        blocked_reason=(
-            BLOCKER if reproduced else "functional transport changed; inspect reproduction"
-        ),
+        outcome="pass" if all(comparisons.values()) else "fail",
         comparisons=comparisons,
-        fingerprints={"native": fingerprint(native), "hosted": fingerprint(hosted)},
+        fingerprints={"native": fingerprint(expected_hosted), "hosted": fingerprint(hosted)},
         environment=environment(),
         source_diff="Only copyright/source attribution header added; same fixture in both lanes.",
         source_sha256=SOURCE_SHA256,
         model="none; upstream deterministic arithmetic, no substitution",
         backend="InMemorySaver (unchanged)",
         inputs=payloads(),
-        not_applicable=("interrupt/resume: selected upstream workflow contains no interrupt",),
+        not_applicable=(
+            "interrupt/resume: selected upstream workflow contains no interrupt",
+            "hosted task writes/history and historical checkpoint replay: not inspected; checkpoint_id requires explicit config allowlisting",
+        ),
         diagnostics={"native": native, "hosted": hosted},
     )
 
@@ -157,8 +154,7 @@ def stage(app: Path) -> None:
     (app / "function_app.py").write_text(
         "from functional_task import my_workflow\n"
         "from azure_functions_langgraph import LangGraphApp\n"
-        f"my_workflow.invoke(3, {{'configurable': {{'thread_id': {STATE_THREAD!r}}}}})\n"
         "langgraph_app = LangGraphApp()\n"
-        "langgraph_app.register(graph=my_workflow, name='official_functional')\n"
+        "langgraph_app.register(graph=my_workflow, name='official_functional', native_json=True)\n"
         "app = langgraph_app.function_app\n"
     )

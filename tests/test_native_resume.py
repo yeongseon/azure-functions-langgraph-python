@@ -22,6 +22,8 @@ from azure_functions_langgraph.streaming import StreamingLangGraphApp
 
 @pytest.fixture(params=[LangGraphApp, StreamingLangGraphApp], ids=["native", "streaming"])
 def app(request: pytest.FixtureRequest) -> LangGraphApp | StreamingLangGraphApp:
+    if request.param is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
     result: LangGraphApp | StreamingLangGraphApp = request.param()
     return result
 
@@ -94,6 +96,10 @@ async def test_pause_preserves_structured_interrupt(
 ) -> None:
     # Given a real graph whose interrupt carries nested JSON.
     graph = approval_graph()
+    import langgraph.types
+
+    if not hasattr(langgraph.types, "GraphOutput"):
+        pytest.skip("LangGraph 1.0 does not expose versioned output")
     app.register(graph, "approval", async_mode=async_mode)
 
     # When the registered route pauses the graph.

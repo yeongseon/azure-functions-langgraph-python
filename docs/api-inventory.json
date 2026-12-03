@@ -295,7 +295,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False) -> None"
             },
             {
               "kind": "method",
@@ -654,7 +654,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False) -> None"
             }
           ],
           "name": "StreamingLangGraphApp",
@@ -739,6 +739,12 @@
       "tier_basis": "private module"
     },
     {
+      "module": "azure_functions_langgraph._native_json",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
       "module": "azure_functions_langgraph._readiness",
       "public": false,
       "tier": "Internal",
@@ -811,7 +817,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False) -> None"
             },
             {
               "kind": "method",
@@ -1672,7 +1678,7 @@
           "kind": "function",
           "methods": [],
           "name": "build_invoke_request_model",
-          "signature": "(input_model: type[Any] | None) -> type[BaseModel]"
+          "signature": "(input_model: type[Any] | None, *, native_json: bool=False) -> type[BaseModel]"
         },
         {
           "bases": [],
@@ -1686,7 +1692,7 @@
           "kind": "function",
           "methods": [],
           "name": "build_invoke_response_model",
-          "signature": "(output_model: type[Any] | None) -> type[BaseModel]"
+          "signature": "(output_model: type[Any] | None, *, native_json: bool=False) -> type[BaseModel]"
         },
         {
           "bases": [],
@@ -4220,7 +4226,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False) -> None"
             }
           ],
           "name": "StreamingLangGraphApp",

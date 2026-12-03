@@ -17,8 +17,10 @@ from typing import Any, NamedTuple
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
+from pydantic import JsonValue
 
 from azure_functions_langgraph._endpoint import _is_model_type
+from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph._validation import (
     validate_input_structure,
     validate_native_config,
@@ -29,10 +31,11 @@ from azure_functions_langgraph.contracts import InvokeRequest
 VERSION_UNSUPPORTED_STATUS = 422
 
 
-def decode_invoke_input(request: InvokeRequest) -> dict[str, Any] | Command[Any]:
+def decode_invoke_input(
+    request: InvokeRequest | NativeJsonInvokeRequest,
+) -> JsonValue | dict[str, Any] | Command[Any]:
     if request.command is not None:
         return Command(resume=request.command.resume)
-    assert request.input is not None
     return request.input
 
 
@@ -189,7 +192,8 @@ def admit_request_structure(
     """
     structure_err = validate_input_structure(
         request.command.resume
-        if isinstance(request, InvokeRequest) and request.command is not None
+        if isinstance(request, (InvokeRequest, NativeJsonInvokeRequest))
+        and request.command is not None
         else request.input,
         max_depth=max_depth,
         max_nodes=max_nodes,

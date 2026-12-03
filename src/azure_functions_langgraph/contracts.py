@@ -181,7 +181,9 @@ def _is_model_type(model: object) -> TypeGuard[type[BaseModel]]:
     return isinstance(model, type) and issubclass(model, BaseModel)
 
 
-def build_invoke_request_model(input_model: type[Any] | None) -> type[BaseModel]:
+def build_invoke_request_model(
+    input_model: type[Any] | None, *, native_json: bool = False
+) -> type[BaseModel]:
     """Wrap a graph-input model in the ``invoke`` transport envelope.
 
     Returns an envelope accepting exactly one of ``input`` or ``command``.
@@ -189,11 +191,17 @@ def build_invoke_request_model(input_model: type[Any] | None) -> type[BaseModel]
     Pydantic model. A request body is required even when its input model's fields
     are optional.
     """
+    from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
+
+    base = NativeJsonInvokeRequest if native_json else InvokeRequest
     if _is_model_type(input_model):
         return create_model(
             f"InvokeRequest_{input_model.__name__}",
-            __base__=InvokeRequest,
-            input=(input_model, Field(default=None, description="Input to the graph")),
+            __base__=base,
+            input=(
+                input_model,
+                Field(default=None, description="Input to the graph"),
+            ),
             config=(
                 Optional[dict[str, Any]],  # noqa: UP045
                 Field(
@@ -212,10 +220,12 @@ def build_invoke_request_model(input_model: type[Any] | None) -> type[BaseModel]
                 ),
             ),
         )
-    return InvokeRequest
+    return base
 
 
-def build_invoke_response_model(output_model: type[Any] | None) -> type[BaseModel]:
+def build_invoke_response_model(
+    output_model: type[Any] | None, *, native_json: bool = False
+) -> type[BaseModel]:
     """Wrap a graph-output model in the ``invoke`` response envelope.
 
     Returns a model equivalent to ``{"output": <output_model>}``. Falls back to
@@ -227,6 +237,10 @@ def build_invoke_response_model(output_model: type[Any] | None) -> type[BaseMode
             f"InvokeResponse_{output_model.__name__}",
             output=(output_model, Field(description="Graph output state")),
         )
+    if native_json:
+        from azure_functions_langgraph._native_json import NativeJsonInvokeResponse
+
+        return NativeJsonInvokeResponse
     return InvokeResponse
 
 
