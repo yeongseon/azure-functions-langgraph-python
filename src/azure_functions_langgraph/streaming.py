@@ -61,7 +61,7 @@ from azure_functions_langgraph._execution_plan import (
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
-from azure_functions_langgraph._json import dumps, encode_interrupts
+from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph._topology import (
     build_topology_plan,
@@ -875,7 +875,8 @@ class StreamingLangGraphApp:
                     _serialize_graph_output(result) if dataclasses.is_dataclass(result) else result
                 )
                 return JSONResponse(
-                    content=json.loads(dumps({"output": result}, allow_nan=False)), status_code=200
+                    content=json.loads(dumps_native_invoke({"output": result}, allow_nan=False)),
+                    status_code=200,
                 )
             output = _serialize_graph_output(result)
             return JSONResponse(

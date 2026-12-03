@@ -15,7 +15,7 @@ from azure_functions_langgraph.contracts import build_invoke_request_model
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.conftest import assert_schema_reference
 from tests.test_native_json import JsonGraph
-from tests.test_native_resume import invoke
+from tests.test_native_resume import approval_graph, invoke
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
@@ -96,3 +96,23 @@ def test_v2_test_skips_kwargs_only_floor(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.delattr(langgraph.types, "GraphOutput", raising=False)
     with pytest.raises(pytest.skip.Exception):
         tests.require_v2_output()
+
+
+@pytest.mark.parametrize("transport", [LangGraphApp, StreamingLangGraphApp])
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_native_json_disabled_checkpoint_rejects_command(
+    transport: type[LangGraphApp] | type[StreamingLangGraphApp], async_mode: bool
+) -> None:
+    if transport is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    app = transport()
+    graph = approval_graph().copy(update={"checkpointer": False})
+    app.register(graph, "approval", native_json=True, async_mode=async_mode)
+
+    response = await invoke(
+        app,
+        {"command": {"resume": False}, "config": {"configurable": {"thread_id": "disabled"}}},
+        async_mode,
+    )
+
+    assert response.status_code == 422
