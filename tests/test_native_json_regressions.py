@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import azure.functions as func
 from langchain_core.messages import AIMessage
-from pydantic import Field, JsonValue, RootModel, TypeAdapter, ValidationError
+from pydantic import AliasChoices, Field, JsonValue, RootModel, TypeAdapter, ValidationError
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
@@ -161,3 +161,23 @@ def test_native_json_schema_accepts_input_alias(by_alias: bool) -> None:
     name = "payload" if by_alias else "input"
     assert schema["oneOf"][0]["required"] == [name]
     assert schema["oneOf"][1]["not"] == {"required": [name]}
+
+
+def test_native_json_schema_excludes_every_input_alias() -> None:
+    class Aliased(NativeJsonInvokeRequest):
+        input: JsonValue = Field(default=None, validation_alias=AliasChoices("payload", "data"))
+
+    schema = Aliased.model_json_schema()
+
+    assert schema["oneOf"][1]["not"] == {
+        "anyOf": [{"required": ["payload"]}, {"required": ["data"]}]
+    }
+    for name in ("payload", "data"):
+        with pytest.raises(ValidationError):
+            Aliased.model_validate(
+                {
+                    name: 0,
+                    "command": {"resume": False},
+                    "config": {"configurable": {"thread_id": "t"}},
+                }
+            )

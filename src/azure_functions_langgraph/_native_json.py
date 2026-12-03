@@ -6,6 +6,7 @@ import math
 from typing import Annotated, Any, Self
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -38,6 +39,19 @@ def native_invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None
         if name in {"input", "command", "config"}
     }
     input_name, command_name, config_name = (names[name] for name in ("input", "command", "config"))
+    exclusions: dict[str, Any] = {}
+    for field_name in ("input", "command"):
+        aliases = (
+            tuple(dict.fromkeys(_field_input_names(model, field_name)[:-1]))
+            if isinstance(model.model_fields[field_name].validation_alias, AliasChoices)
+            else ()
+        )
+        keys = aliases if names[field_name] in aliases else (names[field_name],)
+        exclusions[field_name] = (
+            {"anyOf": [{"required": [key]} for key in keys]}
+            if len(keys) > 1
+            else {"required": [keys[0]]}
+        )
     input_schema = properties[input_name]
     if "$ref" in input_schema or "allOf" in input_schema:
         properties[input_name] = {"anyOf": [input_schema, {"type": "null"}]}
@@ -46,10 +60,10 @@ def native_invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None
             if branch.get("type") != "null" and "description" in input_schema:
                 branch["description"] = input_schema["description"]
     schema["oneOf"] = [
-        {"required": [input_name], "not": {"required": [command_name]}},
+        {"required": [input_name], "not": exclusions["command"]},
         {
             "required": [command_name, config_name],
-            "not": {"required": [input_name]},
+            "not": exclusions["input"],
             "properties": {
                 command_name: properties[command_name]["anyOf"][0],
                 config_name: {
