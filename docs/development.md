@@ -2,18 +2,33 @@
 
 ## Setup
 
+Clone the repository and enter its directory:
+
 ```bash
 git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
-cd azure-functions-langgraph
+cd azure-functions-langgraph-python
+```
+
+With [Hatch](https://hatch.pypa.io/) installed on your `PATH`:
+
+```bash
 make install
 ```
 
-This will:
+If you do not have Hatch installed globally, bootstrap it in a local `.venv` and export `HATCH`:
 
-1. Create a Python virtual environment in `.venv/`
-2. Install Hatch as the build and environment manager
-3. Create the Hatch environment with all dev dependencies
-4. Install pre-commit hooks
+```bash
+make bootstrap
+export HATCH=.venv/bin/hatch
+make install
+```
+
+Running `make install` will:
+
+1. Create the default Hatch virtual environment with all development dependencies
+2. Install pre-commit hooks (outside CI)
+
+See [CONTRIBUTING.md — Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
 
 ## Project structure
 
