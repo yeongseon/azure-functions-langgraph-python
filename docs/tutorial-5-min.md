@@ -51,7 +51,7 @@ git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
 cd azure-functions-langgraph-python/examples/simple_agent
 ```
 
-The app has five files, plus `README.md`:
+The app has five files, plus `README.md` and publish metadata (`.funcignore`):
 
 - `graph.py` — defines and compiles the `StateGraph` (nodes `greet` → `farewell`)
 - `function_app.py` — registers the compiled graph with `LangGraphApp` and exposes `app`

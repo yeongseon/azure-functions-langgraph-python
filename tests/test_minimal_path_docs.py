@@ -131,4 +131,5 @@ def test_publish_excludes_the_local_virtual_environment() -> None:
 
 
 def test_tutorial_links_to_the_optional_capability_table() -> None:
-    assert "configuration.md#choose-an-optional-capability" in TUTORIAL
+    # Given/When/Then: the tutorial includes a Markdown link to the optional capability table
+    assert re.search(r"\]\(configuration\.md#choose-an-optional-capability\)", TUTORIAL)
