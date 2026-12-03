@@ -11,8 +11,8 @@ certification is claimed.
 
 Status values reflect verified execution on `main`. Work in progress in open
 pull requests is explicitly labeled as not yet merged. In particular, open pull
-request #1136 tracks a planned CI parity gate roster across these scenarios and
-remains in open PR #1136, not yet merged.
+request #1136 tracks a planned CI parity gate roster for basic, calculator, and
+streaming updates scenarios and remains in open PR #1136, not yet merged.
 
 ## Representative Scenario Matrix
 
@@ -22,7 +22,7 @@ remains in open PR #1136, not yet merged.
 | `calculator-tools` | [Quickstart calculator](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx) (`e54c90a`) | Anthropic `claude-sonnet-4-6` / stateless | unverified | None for original Anthropic execution; local fake-model test in `tests/test_shared_parity.py` (`substituted-partial`) | Model substituted with deterministic fake in test lane; interactive driver removed | Original provider unverified pending authorized Anthropic credentials; fake-model test is not provider parity |
 | `conversation-postgres` | [Add memory (Postgres sync)](https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx) (`15c95b5`) | Anthropic `claude-haiku-4-5-20251001` / `PostgresSaver` | blocked | None for original Postgres/Anthropic run; separate adaptation with fake model and Azure Blob checkpointer exists | Model replaced with deterministic fake; backend replaced with Azure Blob Saver; `stream_events` replaced with invoke | Blocked: no configured PostgreSQL service or authorized Anthropic access; adaptation does not establish Postgres parity |
 | `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | unsupported | Demonstrated unsupported transport on candidate `0.15.0` with LangGraph `1.2.25` (`tests/test_parity_interrupt_resume.py`) | Interactive driver removed; graph registered as HTTP endpoint | Unsupported: HTTP `{"resume": true}` treated as state rather than `Command(resume=...)`; interrupts stringified; fixes in open PR #1133, not yet merged |
-| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | blocked | Reproduced and verified blocked on published `0.14.2` and candidate `0.15.0` (`docs/testing-functional-task.md`) | Interactive driver removed; entrypoint registered as Pregel object | Blocked: HTTP invoke and replay reject scalar input with 422 `dict_type`; hosted state loses scalar value; fixes in open PR #1134, not yet merged |
+| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | blocked | Reproduced and verified blocked on published `0.14.2` and candidate `0.15.0` (`docs/testing-functional-task.md`) | Interactive driver removed; entrypoint registered as Pregel object | Blocked: HTTP invoke rejects scalar input and null replay with 422 `dict_type`; hosted state loses scalar value; fixes in open PR #1134, not yet merged |
 | `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | Local Core Tools passed for both buffered SSE and true HTTP streaming on candidate `0.15.0` (2026-12-03) | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp` | Local Core Tools only; Azure deployment not covered; token streaming was not exercised by this deterministic scenario; version="v3" streaming is not supported |
 | `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | unverified | None on `main` | None on `main`; parity case and registered-handler probes are in open PR #1141, not yet merged | Unverified: fan-out reducer membership and causal ordering probes are in open PR #1141, not yet merged |
 
@@ -113,10 +113,10 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 
 ```python
 # Original upstream setup
-from langchain_anthropic import ChatAnthropic
+from langchain.chat_models import init_chat_model
 from langgraph.graph import MessagesState, StateGraph
 
-model = ChatAnthropic(model="claude-sonnet-4-6", temperature=0)
+model = init_chat_model("claude-sonnet-4-6", temperature=0)
 # agent is compiled with tools and model...
 result = agent.invoke({"messages": [HumanMessage(content="Add 3 and 4.")]})
 
@@ -225,7 +225,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 - **License**: MIT. Copyright (c) 2025 LangChain.
 - **Original contract**: Workflow defined with `@entrypoint` and `@task` accepting scalar integer 3 and returning 6, with input replay on null.
 - **Status on main**: **blocked** on published 0.14.2 and candidate 0.15.0.
-- **Open pull request note**: Support for scalar and non-dict JSON bodies in Functional API workflows is in open PR #1134, not yet merged.
+- **Open pull request note**: Support for scalar and non-dict JSON bodies in Functional API workflows is in open PR #1134, not yet merged (verifies same-thread continuation while historical checkpoint replay remains unverified).
 
 #### Observable Differences on Main
 
@@ -278,7 +278,7 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
   CERTIFY_ARGS='--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir /tmp/opencode/streaming-parity'
 ```
 
-- **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0`, `azure-functions==1.26.0`, `langgraph==1.2.25`, `langchain==1.5.2`, `langchain-core==1.8.5`, `langgraph-checkpoint==4.3.2`, `azurefunctions-extensions-http-fastapi==1.0.1` on 2026-12-03; documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
+- **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-03; documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
 - **Limitations**: Azure cloud hosting is not covered. Version v3 event streaming is rejected. Token-by-token LLM streaming was not exercised by this deterministic scenario; the adapter accepts `stream_mode="messages"` separately.
 
 ---

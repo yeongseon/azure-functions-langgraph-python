@@ -92,15 +92,31 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
         assert cell_urls, f"No source URLs found in table row for {case.id}"
         for url in cell_urls:
             assert url in manifest_urls, f"Unexpected source URL in table row for {case.id}: {url}"
-        primary_url = manifest_urls[0]
-        assert primary_url in source_cell, (
-            f"Expected primary source URL {primary_url} in table row for {case.id}"
+        assert manifest_urls[0] in source_cell, (
+            f"Expected primary source URL {manifest_urls[0]} in table row for {case.id}"
         )
+        if case.id == "streaming-updates":
+            for url in manifest_urls:
+                assert url in source_cell, f"Expected source URL {url} in table row for {case.id}"
 
         section_pattern = rf"### [^\n]*\(`{re.escape(case.id)}`\)(.*?)(?=\n### |\n## |\Z)"
         detail_match = re.search(section_pattern, content, re.DOTALL)
         assert detail_match is not None, f"Detailed section for {case.id} not found"
         detail_text = detail_match.group(1)
+
+        assert f"revision `{case.source.revision}`" in detail_text, (
+            f"Expected revision `{case.source.revision}` in detailed section for {case.id}"
+        )
+        status_line_match = re.search(r"- \*\*Status on main\*\*:\s*([^\n]+)", detail_text)
+        assert status_line_match is not None, f"Status on main line not found for {case.id}"
+        status_line = status_line_match.group(1)
+        assert f"**{case.status}**" in status_line, (
+            f"Expected status '**{case.status}**' in detail for {case.id}, got {status_line!r}"
+        )
+        if case.status != "Azure verified":
+            assert "**Azure verified**" not in status_line, (
+                f"Unexpected '**Azure verified**' status in detailed section for {case.id}"
+            )
 
         source_line_match = re.search(r"- \*\*Upstream source\*\*:[^\n]+", detail_text)
         assert source_line_match is not None, f"Upstream source line not found for {case.id}"
@@ -108,9 +124,14 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
         assert detail_urls, f"No URLs found in upstream source line for {case.id}"
         for url in detail_urls:
             assert url in manifest_urls, f"Unexpected URL in detailed section for {case.id}: {url}"
-        assert primary_url in source_line_match.group(0), (
-            f"Expected primary source URL {primary_url} in detailed section for {case.id}"
+        assert manifest_urls[0] in source_line_match.group(0), (
+            f"Expected primary source URL {manifest_urls[0]} in detailed section for {case.id}"
         )
+        if case.id == "streaming-updates":
+            for url in manifest_urls:
+                assert url in source_line_match.group(0), (
+                    f"Expected source URL {url} in detailed section for {case.id}"
+                )
 
     for line in content.splitlines():
         if "Azure verified" in line and line.strip().startswith("|"):
