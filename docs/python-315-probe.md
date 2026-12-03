@@ -4,7 +4,9 @@ Python 3.15 is **not supported** by this package. This record addresses the
 installation investigation in [issue #1014](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1014),
 not an Azure Functions deployment or a new compatibility promise.
 
-## Scope and interpreter
+## November 28 pre-release probe
+
+### Scope and interpreter
 
 On 2026-11-28, the source at commit
 `8f63a6c5277dcc6fb73836daabee7ec26c8c74b8` was probed on Linux x86_64,
@@ -19,7 +21,7 @@ The earlier maintainer comment on the issue reports a different interpreter,
 are historical, attributed evidence; they were not reproduced or counted as
 passing runtime tests in this pre-release run.
 
-## Observed boundaries
+### Observed boundaries
 
 All dry runs below used the candidate venv's `python -m pip install`.
 Successful dependency resolution means only **would install**, not installed,
@@ -50,7 +52,7 @@ adapter persistence and the official graph therefore remain **unverified on
 3.15**. There was no dependency-complete adapter installation. No missing
 dependency was stubbed out and no `Requires-Python` check was overridden.
 
-## Reproduce the installation probes
+### Reproduce the installation probes
 
 Run in an owned checkout. Keep the absolute path printed by uv, not a shared
 executable discovered through PATH. If uv cannot obtain 3.15, record that
@@ -79,6 +81,88 @@ with each table entry's requirement. Build the candidate wheel using
 `make build` in a separate owned Python 3.11 Hatch environment, then pass its
 actual wheel path to the candidate command with `--dry-run --no-deps`.
 
+## December 3 final-interpreter probe
+
+On 2026-12-03, commit `5443fcdc16f1cf725fd0019e459d87cff27246d6` was
+probed from an isolated worktree on Linux x86_64, glibc 2.35. `uv 0.11.7`
+listed an existing **CPython 3.15.0 final** and `uv venv --seed --python 3.15`
+selected it (Clang 22.1.3, GIL enabled). The interpreter was not installed or
+modified by this run. All candidate virtual environments and uv cache were
+under `/tmp/opencode/py315`; pip was 26.3. `make build` succeeded using an owned
+Hatch environment on Python 3.11.15 and produced
+`azure_functions_langgraph-0.15.0-py3-none-any.whl` plus its sdist. No version
+or dependency metadata was edited, and no cloud calls were made.
+
+These are actual installation attempts, not dry runs. Independent dependency
+successes do not mean the adapter or an adapter extra installed successfully.
+
+| Selection | Observed outcome |
+| --- | --- |
+| Candidate wheel, base, `[openapi]`, and `[azure-blob,azure-table,azure-identity,postgres,sqlite,cosmos,otel]`, each in a fresh venv | All three pip installs rejected the adapter's `>=3.11,<3.15` requirement |
+| `langgraph>=1,<2`, `langgraph-sdk>=0.2.2,<0.5`, and `langchain` together; also SDK alone | Failed building transitive `orjson==3.13.0`: installed Rust 1.94.0 is below its required 1.95 |
+| Each of `langgraph-checkpoint-postgres>=3,<4`, `langgraph-checkpoint-sqlite>=3,<4`, `langgraph-checkpoint-cosmosdb>=0.2,<0.5` | Same `orjson` source-build failure; no persistence runtime exercised |
+| `orjson` binary-only; separately `orjson==3.13.0` with source builds allowed | No compatible binary distribution on this image; source build failed for the Rust version above. This is an image/toolchain blocker, not proof all 3.15 environments fail |
+| `zstandard` | Built and installed 0.25.0; the alpha run's build-requirements `sentinel` failure was not reproduced |
+| `azure-functions-openapi>=0.30,<1` | Rejected available companion releases' own `<3.15` requirement; bridge interoperability unverified |
+| `pydantic==2.7.4 --only-binary=:all:` | No compatible `pydantic-core==2.18.4` wheel; source-build feasibility not tested |
+| `pydantic>=2.7.4,<3` | Installed and imported 2.14.4 with core 2.50.5; this does not certify the declared floor |
+| Independent Blob, Table, Identity, PostgreSQL driver and OTel dependencies | Installed Blob 12.31.1, Table 12.7.0, Identity 1.27.1, psycopg/psycopg-binary 3.3.9, OTel API 1.45.3 and cryptography 50.0.2; `pip check` passed. Blob/Table/Identity/psycopg/cryptography imports passed; no clients, credentials or connections used |
+| Native graph `tests/test_integration.py` and official basic example tests | Two collection errors (`No module named 'azure'`) after failed dependency installation; zero runtime tests passed |
+| Official basic example's unchanged requirements; direct `upstream_graph.py` execution | Requirements rejected published adapter 0.14.2's Python bound; direct execution failed importing missing `langchain` |
+| Package import in the pip-rejected environment | `ModuleNotFoundError: azure_functions_langgraph`, as expected after rejection, not an adapter runtime defect |
+
+One separate diagnostic used `uv pip install --no-deps` on the unchanged wheel.
+uv accepted it despite its Python bound; `pip check` reported all four direct
+dependencies missing, and importing it failed on missing `azure`. This is not a
+dependency-complete or supported installation. No dependencies were stubbed and
+no successful native graph, SDK client, OpenAPI bridge or official-example
+runtime result is claimed.
+
+### Commands and retained local evidence
+
+Commands ran from the issue worktree, never from another checkout. The wheel
+path below is the artifact actually built. Failure logs and version inventories
+remain local under `/tmp/opencode/py315`, not release certification artifacts.
+
+```bash
+export UV_CACHE_DIR=/tmp/opencode/py315/cache
+export HATCH_DATA_DIR=/tmp/opencode/py315/hatch-data
+export HATCH_CACHE_DIR=/tmp/opencode/py315/hatch-cache
+uv python list
+make build
+uv venv --seed --python 3.15 /tmp/opencode/py315/base
+/tmp/opencode/py315/base/bin/python -VV
+/tmp/opencode/py315/base/bin/python -m pip --version
+# The other three venvs were also created with --python 3.15 in this run.
+# For reproduction, pin the same verified interpreter through the base venv:
+uv venv --seed --python /tmp/opencode/py315/base/bin/python /tmp/opencode/py315/base-probe
+uv venv --seed --python /tmp/opencode/py315/base/bin/python /tmp/opencode/py315/openapi-probe
+uv venv --seed --python /tmp/opencode/py315/base/bin/python /tmp/opencode/py315/storage-probe
+/tmp/opencode/py315/base-probe/bin/python -m pip install dist/azure_functions_langgraph-0.15.0-py3-none-any.whl
+/tmp/opencode/py315/openapi-probe/bin/python -m pip install 'dist/azure_functions_langgraph-0.15.0-py3-none-any.whl[openapi]'
+/tmp/opencode/py315/storage-probe/bin/python -m pip install 'dist/azure_functions_langgraph-0.15.0-py3-none-any.whl[azure-blob,azure-table,azure-identity,postgres,sqlite,cosmos,otel]'
+/tmp/opencode/py315/base/bin/python -m pip install 'langgraph>=1,<2' 'langgraph-sdk>=0.2.2,<0.5' langchain
+/tmp/opencode/py315/base/bin/python -m pip install 'langgraph-sdk>=0.2.2,<0.5'
+/tmp/opencode/py315/base/bin/python -m pip install 'azure-functions-openapi>=0.30,<1'
+/tmp/opencode/py315/base/bin/python -m pip install --only-binary=:all: 'pydantic==2.7.4'
+/tmp/opencode/py315/base/bin/python -m pip install --only-binary=:all: orjson
+/tmp/opencode/py315/base/bin/python -m pip install orjson==3.13.0
+/tmp/opencode/py315/base/bin/python -m pip install zstandard
+/tmp/opencode/py315/base/bin/python -m pip install pytest pytest-asyncio pytest-cov
+/tmp/opencode/py315/base/bin/python -m pytest -c tools/wheel-tests.ini --import-mode=importlib -p no:cacheprovider tests/test_integration.py tests/test_official_langgraph_basic_example.py --no-cov -q
+/tmp/opencode/py315/base/bin/python -m pip install -r examples/official_langgraph_basic/requirements.txt
+/tmp/opencode/py315/base/bin/python examples/official_langgraph_basic/upstream_graph.py
+/tmp/opencode/py315/base/bin/python -m pip install 'pydantic>=2.7.4,<3'
+```
+
+The checkpoint dependency commands installed each table entry separately with
+`python -m pip install`; the independent storage command installed
+`'azure-storage-blob>=12,<13' 'azure-data-tables>=12,<13' 'azure-identity>=1.16,<2'
+'psycopg[binary]>=3,<4' 'opentelemetry-api>=1.20,<2'` in `storage-probe`.
+`uv pip install --python /tmp/opencode/py315/base-probe/bin/python --no-deps
+dist/azure_functions_langgraph-0.15.0-py3-none-any.whl` was the diagnostic-only
+installation, followed by that venv's `python -m pip check` and package import.
+
 ## Metadata and CI disposition
 
 Retain `Requires-Python = ">=3.11,<3.15"`, the Python 3.11–3.14 classifiers,
@@ -90,8 +174,11 @@ gate on 3.11, the exact-floor lane (including `langsmith<0.15`), LangGraph
 minimum/latest lanes and SDK legacy/maximum lanes preserve existing coverage.
 Configured CI axes are not evidence that this local run exercised those axes.
 
-An experimental 3.15 CI lane remains a maintainer decision, not an implemented
-or authorized outcome of this record. Before expanding support, obtain a
+The December 3 evidence still does not establish end-to-end 3.15 compatibility.
+No experimental 3.15 CI lane is added: the adapter and companion reject the
+interpreter, and a dependency-complete runtime probe is still blocked on this
+image. Existing informational 3.14 Azure SDK compatibility coverage is retained,
+not repurposed as 3.15 evidence. Before expanding support, obtain a
 dependency-complete candidate install on a named interpreter/image/toolchain;
 run source and installed-wheel native invoke/stream/state, real OpenAPI and SDK
 integration, persistence and official-example checks with failures and skips
@@ -101,6 +188,6 @@ Package installation and Azure host support are separate. Existing deployment
 evidence stays scoped to the named runs in
 [Compatibility Policy](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md)
 and the [official example](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/official_langgraph_basic).
-Nothing here adds a 3.15 deployment claim. Both issue acceptance checkboxes
-remain incomplete pending runtime evidence and the maintainer's CI/support
-decision.
+Nothing here adds a 3.15 deployment claim. This records the investigation and
+the decision to retain the current support boundary; future support expansion
+still requires the runtime evidence above. Issue checkboxes were not changed.
