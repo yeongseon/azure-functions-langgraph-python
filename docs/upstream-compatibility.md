@@ -350,12 +350,9 @@ make test
 
 # Or run the parity test file directly
 pytest tests/test_parity_parallel_send.py
-
-# Run the standalone parity probe script directly
-python -m scripts.parity_cases.parallel_send
 ```
 
-- **Recorded evidence**: `tests/test_parity_parallel_send.py` and `scripts/parity_cases/parallel_send.py` compare native LangGraph execution and registered-handler endpoints. The test suite exercises invoke output, each intermediate `values` execution state (initial input, generated subjects, each worker reducer addition, and the final selector), and causal ordering across the `updates` stream (`generate_topics` followed by three distinct `generate_joke` contributions, then `best_joke`). Upstream source code is retained unchanged in `scripts/upstream_baselines/parallel_send.txt` with its license notice in `scripts/upstream_baselines/parallel_send.LICENSE`.
+- **Recorded evidence**: `tests/test_parity_parallel_send.py` and `scripts/parity_cases/parallel_send.py` compare native LangGraph execution and registered-handler endpoints. The test suite exercises invoke output, intermediate `values` execution states (initial input, generated subjects, the reduced state containing all three jokes, and the final selector), and causal ordering across the `updates` stream (`generate_topics` followed by three distinct `generate_joke` contributions, then `best_joke`). Upstream source code is retained unchanged in `scripts/upstream_baselines/parallel_send.txt` with its license notice in `scripts/upstream_baselines/parallel_send.LICENSE`.
 - **Limitations**: Evidence covers the registered-handler baseline only, not a local Functions Core Tools host run. This scenario is not part of the shared CI parity gate roster (`certify_primary_examples.py --examples`), so the aggregate certifier still reports it unverified pending follow-up roster integration. Nested subgraphs, namespace variants, checkpointer persistence, and Azure cloud deployment are not claimed.
 
 ## Evidence Hierarchy and Verification Boundaries
