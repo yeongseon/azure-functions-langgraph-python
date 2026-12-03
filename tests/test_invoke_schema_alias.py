@@ -59,3 +59,35 @@ def test_nested_input_alias_accepts_null_command() -> None:
     )
 
     assert request.input == {"answer": False}
+
+
+def test_nested_null_input_allows_command() -> None:
+    class AliasedRequest(InvokeRequest):
+        input: dict[str, JsonValue] | None = Field(
+            default=None, validation_alias=AliasPath("payload", "state")
+        )
+
+    request = AliasedRequest.model_validate(
+        {
+            "payload": {"state": None},
+            "command": {"resume": False},
+            "config": {"configurable": {"thread_id": "t"}},
+        }
+    )
+
+    assert request.command is not None
+    assert request.command.resume is False
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_nested_alias_choice_accepts_null_command(nested: bool) -> None:
+    class AliasedRequest(InvokeRequest):
+        input: dict[str, JsonValue] = Field(
+            validation_alias=AliasChoices(AliasPath("payload", "state"), "data")
+        )
+
+    body = {"payload": {"state": {"answer": False}}} if nested else {"data": {"answer": False}}
+
+    request = AliasedRequest.model_validate({**body, "command": None})
+
+    assert request.input == {"answer": False}

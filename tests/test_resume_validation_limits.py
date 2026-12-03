@@ -24,6 +24,25 @@ def app(request: pytest.FixtureRequest) -> LangGraphApp | StreamingLangGraphApp:
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), {"answer": [float("-inf")]}])
+async def test_nonfinite_resume_is_rejected_before_execution(
+    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool, value: JsonValue
+) -> None:
+    graph = approval_graph()
+    app.register(graph, "approval", async_mode=async_mode)
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "t"}}
+    await invoke(app, {"input": {"status": "pending"}, "config": config}, async_mode)
+
+    response = await invoke(app, {"command": {"resume": value}, "config": config}, async_mode)
+
+    # Some Functions SDK versions reject these constants while decoding JSON.
+    assert response.status_code in {400, 422}
+    snapshot = graph.get_state({"configurable": {"thread_id": "t"}})
+    assert snapshot.values == {"status": "pending"}
+    assert snapshot.next == ("approve",)
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
 async def test_deep_resume_returns_safe_depth_error(
     app: LangGraphApp | StreamingLangGraphApp,
     async_mode: bool,
