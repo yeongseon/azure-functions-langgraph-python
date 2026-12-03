@@ -146,8 +146,9 @@ def test_summary_labels_fake_lane_and_leaves_other_cases_unverified(
     assert statuses["conversation-postgres"] == "blocked"
 
 
-def test_changed_state_is_detected_through_real_transport(
-    parity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("corrupted", [False, True])
+def test_certification_distinguishes_changed_state_through_registered_handlers(
+    parity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corrupted: bool
 ) -> None:
     transport = parity.handler_transport("official_langgraph_basic")
 
@@ -165,7 +166,9 @@ def test_changed_state_is_detected_through_real_transport(
 
     def run(command: list[str], **kwargs: Any) -> str:
         if "--evidence" in command:
-            evidence = parity.run("official_langgraph_basic", corrupt)
+            evidence = parity.run(
+                "official_langgraph_basic", corrupt if corrupted else None
+            ).model_copy(update={"level": "registered-handler"})
             Path(command[command.index("--evidence") + 1]).write_text(evidence.model_dump_json())
         if any("certification_inventory.py" in argument for argument in command):
             return '{"version": "test-wheel"}'
@@ -180,17 +183,22 @@ def test_changed_state_is_detected_through_real_transport(
             "--wheel",
             str(wheel),
             "--parity",
+            "--dependencies",
+            "minimum" if parity.environment()["langgraph"] == "1.0.0" else "current",
             "--examples",
             "official_langgraph_basic",
             "--output-dir",
             str(tmp_path),
         ]
     )
-    with pytest.raises(RuntimeError, match="parity evidence incomplete"):
+    if corrupted:
+        with pytest.raises(RuntimeError, match="parity evidence incomplete"):
+            runner.certify(config)
+    else:
         runner.certify(config)
     summary = json.loads((tmp_path / "parity-summary.json").read_text())
-    assert summary["selected_evidence_complete"] is False
-    assert summary["cases"][0]["status"] == "blocked"
+    assert summary["selected_evidence_complete"] is (not corrupted)
+    assert summary["cases"][0]["status"] == ("blocked" if corrupted else "baseline-only")
     assert (tmp_path / "official_langgraph_basic/installed-versions.txt").exists()
 
 
@@ -434,9 +442,11 @@ def test_nested_duplicate_evidence_fails(parity: Any, tmp_path: Path) -> None:
     [
         ("minimum", {"langgraph": "1.2.25", "langgraph-prebuilt": "1.0.8"}),
         ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9"}),
+        ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9rc1"}),
         ("minimum", {"langgraph": "1.0.0"}),
         ("current", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8"}),
         ("current", {"langgraph": "2.0.0", "langgraph-prebuilt": "1.0.8"}),
+        ("current", {"langgraph": "2.0.0rc1", "langgraph-prebuilt": "1.0.8"}),
         ("current", {"langgraph": "not-a-version", "langgraph-prebuilt": "1.0.8"}),
     ],
 )

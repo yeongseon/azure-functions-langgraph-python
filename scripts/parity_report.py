@@ -228,7 +228,10 @@ def manifest_report(
                     and level == "registered-handler"
                     and not local_host
                     and error.reason
-                    == "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
+                    == (
+                        "blocked: installed LangGraph lacks stream version=v2 envelopes "
+                        "(type/ns/data)"
+                    )
                     and blocked.environment.get("langgraph") == "1.0.0"
                     and blocked.comparisons == {"complete": False}
                     and blocked.diagnostics.get("stream_v2_probe")

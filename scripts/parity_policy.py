@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 from typing import Final
 
+from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 FIXTURES: Final = {
@@ -45,9 +46,13 @@ def require_dependencies(environment: dict[str, str], lane: str) -> None:
     prebuilt = Version(environment.get("langgraph-prebuilt", ""))
     match lane:
         case "minimum":
-            valid = graph == Version("1.0.0") and Version("1.0.0") <= prebuilt < Version("1.0.9")
+            valid = graph in SpecifierSet("==1.0.0") and prebuilt in SpecifierSet(">=1.0.0,<1.0.9")
         case "current":
-            valid = Version("1.0.0") < graph < Version("2.0.0") and prebuilt >= Version("1.0.0")
+            valid = (
+                graph in SpecifierSet(">=1.0,<2.0")
+                and graph != Version("1.0.0")
+                and prebuilt in SpecifierSet(">=1.0.0")
+            )
         case _:
             valid = False
     if not valid:
