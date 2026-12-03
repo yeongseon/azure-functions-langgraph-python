@@ -52,14 +52,14 @@ class RunPlan(NamedTuple):
 
 
 def has_checkpointer(graph: Any) -> bool:
-    """Whether a graph has checkpointing enabled.
+    """Whether a graph has a checkpointer attached (the ``checkpointer`` is not ``None``).
 
     Every surface asks this the same way: for the observer context's
     ``has_checkpointer`` field, and to decide whether a thread identity needs the
-    ``ThreadLock``. The LangGraph ``False`` sentinel disables checkpointing.
+    ``ThreadLock``. A LangGraph ``True``/``False`` sentinel counts as attached;
+    the lock-scope helper separately ignores those sentinels.
     """
-    checkpointer = getattr(graph, "checkpointer", None)
-    return checkpointer is not None and checkpointer is not False
+    return getattr(graph, "checkpointer", None) is not None
 
 
 def extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:

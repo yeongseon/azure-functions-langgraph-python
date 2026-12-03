@@ -324,7 +324,7 @@ def handle_invoke(
     parsed = _parse_native_request(
         req,
         InvokeRequest,
-        has_checkpointer=has_cp,
+        has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -586,7 +586,7 @@ async def handle_invoke_async(
     parsed = _parse_native_request(
         req,
         InvokeRequest,
-        has_checkpointer=has_cp,
+        has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,

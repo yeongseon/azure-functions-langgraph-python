@@ -787,7 +787,7 @@ class StreamingLangGraphApp:
         parsed = _validate_request(
             body,
             InvokeRequest,
-            has_checkpointer=has_cp,
+            has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
             max_input_depth=self.max_input_depth,
             max_input_nodes=self.max_input_nodes,
