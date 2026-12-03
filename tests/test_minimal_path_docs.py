@@ -131,8 +131,9 @@ def test_publish_excludes_the_local_virtual_environment() -> None:
 
 
 def test_tutorial_links_to_the_optional_capability_table() -> None:
-    # Given/When/Then: the tutorial includes a Markdown link to the optional capability table
+    # Given/When/Then: tutorial includes an active Markdown link to optional capabilities
     assert re.search(
-        r"(?<!`)(?<!!)\[[^\]\n]+\]\(configuration\.md#choose-an-optional-capability\)(?!`)",
+        r"^[^<`\n]*(?<![!\\`])\[[^\]\n]+\]\(configuration\.md#choose-an-optional-capability\)[^>`\n]*$",
         TUTORIAL,
+        re.MULTILINE,
     )
