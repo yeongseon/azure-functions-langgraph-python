@@ -120,14 +120,14 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
 
         source_line_match = re.search(r"- \*\*Upstream source\*\*:[^\n]+", detail_text)
         assert source_line_match is not None, f"Upstream source line not found for {case.id}"
-        detail_urls = re.findall(r"\((https://[^\)]+)\)", source_line_match.group(0))
+        detail_urls = re.findall(r"\((https?://[^\)]+)\)", source_line_match.group(0))
         assert detail_urls, f"No URLs found in upstream source line for {case.id}"
         for url in detail_urls:
             assert url in manifest_urls, f"Unexpected URL in detailed section for {case.id}: {url}"
         assert manifest_urls[0] in source_line_match.group(0), (
             f"Expected primary source URL {manifest_urls[0]} in detailed section for {case.id}"
         )
-        if case.id == "streaming-updates":
+        if case.id in ("streaming-updates", "functional-task"):
             for url in manifest_urls:
                 assert url in source_line_match.group(0), (
                     f"Expected source URL {url} in detailed section for {case.id}"
