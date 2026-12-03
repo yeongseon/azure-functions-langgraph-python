@@ -110,8 +110,13 @@ does the same with a wheel from `make build`. For the existing opt-in host comma
 ports and cleanup, follow the [conversation README](official_langgraph_conversation/README.md#repeatable-published-wheel-and-candidate-check).
 Those checks do not establish original Anthropic/Postgres parity. In parity mode,
 `--examples` accepts `official_langgraph_basic` and `official_langgraph_calculator`,
-not manifest ids; both run by default. The other five cases remain unwired and
-are reported explicitly. Azure is blocked in the new report, never executed.
+not manifest ids. Other cases have explicit diagnostic selections described in
+the testing guide. The deterministic `parallel-send` case has standalone
+native/registered-handler tests for execution state, reducer membership and
+causal ordering; see [parallel Send parity](../docs/testing.md#official-parallel-send-standalone-parity).
+Its shared certifier/aggregate roster integration requires separate follow-up work,
+so it is not an `--examples` choice and the aggregate still reports it unverified.
+Azure is blocked in the new report, never executed.
 
 ## Picking an example
 

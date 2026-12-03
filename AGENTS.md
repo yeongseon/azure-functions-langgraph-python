@@ -30,7 +30,7 @@
 
 ### Test Coverage
 - Maintain test coverage at **95% or above** for committed changes and PRs.
-- For optional local verification, run `hatch run pytest --cov --cov-report=term-missing -q`; required GitHub CI remains authoritative.
+- For optional local verification, run `make cov` (or `"${HATCH:-hatch}" run pytest --cov --cov-report=term-missing -q`); required GitHub CI remains authoritative.
 - Any PR that drops coverage below 95% must include additional tests to compensate.
 - Runtime code must remain compatible with Python 3.11+.
 - Public APIs must be fully typed.
