@@ -339,11 +339,13 @@ from azure_functions_langgraph import LangGraphApp
 langgraph_app = LangGraphApp()
 langgraph_app.register(graph=graph, name="parallel_send")
 
-# Handled via registered invoke and stream endpoints
-# POST /invoke body: {"input": {"topic": "jokes"}}
-# Invoke JSON response: {"output": {"topic": "jokes", "subjects": [...], "jokes": [...], "best_selected_joke": "penguins"}}
+# Handled via in-process registered handler testing
+# POST /api/graphs/parallel_send/invoke
+# Body: {"input": {"topic": "jokes"}}
+# Response: {"output": {"topic": "jokes", "subjects": [...], "jokes": [...], "best_selected_joke": "penguins"}}
 
-# POST /stream body: {"input": {"topic": "jokes"}, "stream_mode": "values"}
+# POST /api/graphs/parallel_send/stream
+# Body: {"input": {"topic": "jokes"}, "stream_mode": "values"}
 # Returns buffered SSE: event: data frames with intermediate values, then event: end with {}
 ```
 
