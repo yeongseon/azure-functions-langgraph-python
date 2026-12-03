@@ -443,10 +443,12 @@ def test_nested_duplicate_evidence_fails(parity: Any, tmp_path: Path) -> None:
         ("minimum", {"langgraph": "1.2.25", "langgraph-prebuilt": "1.0.8"}),
         ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9"}),
         ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9rc1"}),
+        ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8rc1"}),
         ("minimum", {"langgraph": "1.0.0"}),
         ("current", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8"}),
         ("current", {"langgraph": "2.0.0", "langgraph-prebuilt": "1.0.8"}),
         ("current", {"langgraph": "2.0.0rc1", "langgraph-prebuilt": "1.0.8"}),
+        ("current", {"langgraph": "1.2.0rc1", "langgraph-prebuilt": "1.0.8"}),
         ("current", {"langgraph": "not-a-version", "langgraph-prebuilt": "1.0.8"}),
     ],
 )
