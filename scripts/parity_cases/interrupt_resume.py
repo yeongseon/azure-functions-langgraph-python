@@ -56,12 +56,21 @@ def handler_transport() -> Transport:
 
     def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
         if operation == "trace":
-            return 200, json.dumps({**trace.entries, "interrupt_ids": {
-                thread: [item.id for task in module.graph.get_state(
-                    {"configurable": {"thread_id": thread}}
-                ).tasks for item in task.interrupts]
-                for thread in ("approval-true", "approval-false")
-            }})
+            return 200, json.dumps(
+                {
+                    **trace.entries,
+                    "interrupt_ids": {
+                        thread: [
+                            item.id
+                            for task in module.graph.get_state(
+                                {"configurable": {"thread_id": thread}}
+                            ).tasks
+                            for item in task.interrupts
+                        ]
+                        for thread in ("approval-true", "approval-false")
+                    },
+                }
+            )
         thread = str(payload.get("thread_id", ""))
         state = operation == "state"
         response = handlers[f"aflg_parity_{operation}"](
@@ -117,8 +126,12 @@ def native_observations() -> list[Observation]:
             raise RuntimeError("native interrupt fixture failed")
         results.append(
             Observation(
-                output={"initial": initial, "final": final, "saved_final": snapshot.values,
-                        "next": list(snapshot.next)},
+                output={
+                    "initial": initial,
+                    "final": final,
+                    "saved_final": snapshot.values,
+                    "next": list(snapshot.next),
+                },
                 error=None,
                 events=[
                     {"negative_http_statuses": [422, 422, 200]},
@@ -126,12 +139,17 @@ def native_observations() -> list[Observation]:
                     {"approval_entries": trace.entries["approval"] - before.get("approval", 0)},
                     {"pending_after_resume": snapshot.values == INITIAL},
                     {"wrong_thread_preserves_original": isolated},
-                    {"interrupt_identity_preserved": bool(stream.interrupts) and all(
-                        item.id and item.id == saved.id
-                        for item, saved in zip(stream.interrupts,
-                            (item for task in pending.tasks for item in task.interrupts),
-                            strict=True)
-                    )},
+                    {
+                        "interrupt_identity_preserved": bool(stream.interrupts)
+                        and all(
+                            item.id and item.id == saved.id
+                            for item, saved in zip(
+                                stream.interrupts,
+                                (item for task in pending.tasks for item in task.interrupts),
+                                strict=True,
+                            )
+                        )
+                    },
                 ],
             )
         )
@@ -158,9 +176,11 @@ def hosted_observations(call: Transport) -> list[Observation]:
         _, before = call("trace", {})
         interrupted = initial_output.get("output", {}).get("__interrupt__", [])
         interrupt_ids = [item.get("id") for item in interrupted if isinstance(item, dict)]
-        identity_preserved = bool(interrupt_ids) and all(
-            isinstance(identity, str) and bool(identity) for identity in interrupt_ids
-        ) and interrupt_ids == json.loads(before).get("interrupt_ids", {}).get(thread)
+        identity_preserved = (
+            bool(interrupt_ids)
+            and all(isinstance(identity, str) and bool(identity) for identity in interrupt_ids)
+            and interrupt_ids == json.loads(before).get("interrupt_ids", {}).get(thread)
+        )
         resume_status, body = call("invoke", {"command": {"resume": decision}, "config": config})
         resumed = json.loads(body)
         _, body = call("state", {"thread_id": thread})
