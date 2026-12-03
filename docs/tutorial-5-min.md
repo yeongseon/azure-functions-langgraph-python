@@ -310,7 +310,7 @@ example's `requirements.txt` (Core Tools + curl), run
 
 ## Next steps
 
-- [Configuration](configuration.md) — auth levels, per-graph overrides, route prefix
+- [Configuration](configuration.md) — auth levels, per-graph overrides, route prefix; [choose an optional capability](configuration.md#choose-an-optional-capability) for streaming, persistence or Durable
 - [Usage Guide](usage.md) — full endpoint reference and request/response formats
 - [Start from your own project](getting-started.md#start-from-a-new-functions-project): scaffold with `func init` and add the graph
 - **Optional, only when you need them:**
