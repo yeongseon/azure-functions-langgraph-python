@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 from pathlib import Path
+import socket
 from types import ModuleType
+from unittest.mock import Mock
 
+from langsmith import tracing_context
 from pydantic import JsonValue
 import pytest
 
@@ -13,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def parallel(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
@@ -121,3 +126,63 @@ def test_parallel_source_drift_is_rejected(
     # When loading it, then provenance verification fails before registration.
     with pytest.raises(RuntimeError, match="fixture changed"):
         parallel.graph()
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ("LANGSMITH_TRACING",),
+        ("LANGSMITH_TRACING_V2",),
+        ("LANGCHAIN_TRACING_V2",),
+        ("LANGCHAIN_TRACING",),
+        ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING"),
+    ],
+)
+def test_parallel_stays_offline_when_tracing_is_enabled(
+    parallel: ModuleType, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...]
+) -> None:
+    # Given inherited tracing settings, prohibit tracer construction and network access.
+    for flag in flags:
+        monkeypatch.setenv(flag, "true")
+    tracer = Mock(side_effect=AssertionError("offline runner constructed a tracer"))
+    network = Mock(side_effect=AssertionError("offline runner opened a connection"))
+    monkeypatch.setattr("langchain_core.tracers.langchain.LangChainTracer.__init__", tracer)
+    monkeypatch.setattr(socket.socket, "connect", network)
+    environment = dict(os.environ)
+
+    # When both native and hosted paths run inside an already enabled tracing context.
+    with tracing_context(enabled=True):
+        evidence = parallel.run()
+
+    # Then real execution succeeds without tracing or network access and restores settings.
+    assert evidence.outcome == "pass"
+    tracer.assert_not_called()
+    network.assert_not_called()
+    assert dict(os.environ) == environment
+
+
+def test_parallel_executes_verified_bytes_when_fixture_changes_after_read(
+    parallel: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Given a pinned fixture replaced immediately after its bytes have been read.
+    source = tmp_path / "source.txt"
+    source.write_bytes(parallel.SOURCE.read_bytes())
+    monkeypatch.setattr(parallel, "SOURCE", source)
+    read_bytes = Path.read_bytes
+    reads = []
+
+    def replace_after_read(path: Path) -> bytes:
+        data = read_bytes(path)
+        if path == source:
+            reads.append(path)
+            source.write_bytes(b'raise RuntimeError("unverified source executed")\n')
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", replace_after_read)
+
+    # When loading the graph, only the already verified snapshot may execute.
+    graph = parallel.graph()
+
+    # Then the original graph still executes, without reopening the changed fixture.
+    assert graph.invoke({"topic": "jokes"}, {})["best_selected_joke"] == "penguins"
+    assert reads == [source]
