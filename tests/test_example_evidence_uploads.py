@@ -1,9 +1,40 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shlex
+import subprocess
 
 import pytest
-import yaml
+
+yaml = pytest.importorskip("yaml")
+
+
+@pytest.mark.parametrize("lane", ["published", "candidate"])
+def test_ci_certification_steps_forward_arguments_through_make(lane: str) -> None:
+    # Given the actual CI commands and the repository's certification targets.
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/ci-test.yml").read_text())
+    job = "examples-published-onboarding" if lane == "published" else "examples-candidate-wheel"
+    steps = [step for step in workflow["jobs"][job]["steps"] if "Compare" in step.get("name", "")]
+    for step, dependencies in zip(steps, ("minimum", "current"), strict=True):
+        command = step["run"]
+        command = command[command.index("make certify-examples-") :]
+        command = command.replace('"${wheels[0]}"', "candidate.whl")
+        # When Make expands the same command without installing anything.
+        result = subprocess.run(
+            ["bash", "-c", command.replace("make ", "make --dry-run ", 1)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        # Then all parity options reach the selected-interpreter invocation intact.
+        invocation = next(line for line in result.stdout.splitlines() if "scripts/certify" in line)
+        arguments = shlex.split(invocation)
+        assert arguments[:3] == ["python", "scripts/certify_primary_examples.py", lane]
+        assert arguments[arguments.index("--dependencies") + 1] == dependencies
+        assert "--parity" in arguments
+        assert "\\" not in arguments
 
 
 @pytest.mark.parametrize("lane", ["published", "candidate"])

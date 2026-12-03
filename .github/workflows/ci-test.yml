@@ -715,21 +715,23 @@ jobs:
         run: python -m pip install "uv>=0.9,<1" "pydantic>=2.7.4,<3" packaging
 
       - name: Certify unchanged published requirements
-        run: python scripts/certify_primary_examples.py published --output-dir /tmp/opencode/examples-published
+        run: make certify-examples-published HATCH=python CERTIFY_PYTHON=python CERTIFY_ARGS='--output-dir /tmp/opencode/examples-published'
 
       - name: Compare published wheel on minimum LangGraph
         if: ${{ !cancelled() }}
         run: >-
-          python scripts/certify_primary_examples.py published --parity --dependencies minimum
+          make certify-examples-published HATCH=python CERTIFY_PYTHON=python
+          CERTIFY_ARGS='--parity --dependencies minimum
           --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming
-          --output-dir /tmp/opencode/examples-published/parity-minimum
+          --output-dir /tmp/opencode/examples-published/parity-minimum'
 
       - name: Compare published wheel on current LangGraph
         if: ${{ !cancelled() }}
         run: >-
-          python scripts/certify_primary_examples.py published --parity --dependencies current
+          make certify-examples-published HATCH=python CERTIFY_PYTHON=python
+          CERTIFY_ARGS='--parity --dependencies current
           --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming
-          --output-dir /tmp/opencode/examples-published/parity-current
+          --output-dir /tmp/opencode/examples-published/parity-current'
 
       - name: Upload resolver reports and installed versions
         if: ${{ !cancelled() }}
@@ -784,27 +786,24 @@ jobs:
         run: |
           wheel=$(find compatibility-dist -maxdepth 1 -name '*.whl' -print -quit)
           test -n "$wheel"
-          python scripts/certify_primary_examples.py candidate --wheel "$wheel" --output-dir /tmp/opencode/examples-candidate
+          make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="$wheel" \
+            CERTIFY_ARGS='--output-dir /tmp/opencode/examples-candidate'
 
       - name: Compare candidate wheel on minimum LangGraph
         if: ${{ !cancelled() }}
         run: |
           wheels=(compatibility-dist/*.whl)
           test "${#wheels[@]}" -eq 1
-          python scripts/certify_primary_examples.py candidate --wheel "${wheels[0]}" \
-            --parity --dependencies minimum \
-            --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming \
-            --output-dir /tmp/opencode/examples-candidate/parity-minimum
+          make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="${wheels[0]}" \
+            CERTIFY_ARGS='--parity --dependencies minimum --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming --output-dir /tmp/opencode/examples-candidate/parity-minimum'
 
       - name: Compare candidate wheel on current LangGraph
         if: ${{ !cancelled() }}
         run: |
           wheels=(compatibility-dist/*.whl)
           test "${#wheels[@]}" -eq 1
-          python scripts/certify_primary_examples.py candidate --wheel "${wheels[0]}" \
-            --parity --dependencies current \
-            --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming \
-            --output-dir /tmp/opencode/examples-candidate/parity-current
+          make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="${wheels[0]}" \
+            CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming --output-dir /tmp/opencode/examples-candidate/parity-current'
 
       - name: Upload resolver reports and installed versions
         if: ${{ !cancelled() }}
