@@ -17,10 +17,12 @@ remain open and not yet merged.
 Merged pull request #1136 established an installed-wheel CI parity gate roster
 for three scenarios: basic StateGraph, calculator tools with a deterministic fake
 model, and streaming updates (version v2). That roster enforces passing behavior
-across minimum and current dependency lanes in CI. It does not gate parallel Send,
-Postgres conversation memory, Functional API tasks, or interrupt resume. The
-parallel Send scenario has standalone registered-handler parity tests on main, but
-its integration into the shared CI parity gate roster remains separate follow-up
+for basic StateGraph and calculator tools across both dependency lanes, while streaming
+updates must pass on current dependencies and is accepted as a probed blocker on
+the minimum lane (LangGraph 1.0.0). It does not gate parallel Send, Postgres
+conversation memory, Functional API tasks, or interrupt resume. The parallel
+Send scenario has standalone registered-handler parity tests on main, but its
+integration into the shared CI parity gate roster remains separate follow-up
 work.
 
 ## Representative Scenario Matrix
@@ -337,9 +339,12 @@ from azure_functions_langgraph import LangGraphApp
 langgraph_app = LangGraphApp()
 langgraph_app.register(graph=graph, name="parallel_send")
 
-# Handled via registered invoke and stream (stream_mode="values" or "updates") endpoints
-# Input: {"input": {"topic": "jokes"}}
-# Response output: {"topic": "jokes", "subjects": [...], "jokes": [...], "best_selected_joke": "penguins"}
+# Handled via registered invoke and stream endpoints
+# POST /invoke body: {"input": {"topic": "jokes"}}
+# Invoke JSON response: {"output": {"topic": "jokes", "subjects": [...], "jokes": [...], "best_selected_joke": "penguins"}}
+
+# POST /stream body: {"input": {"topic": "jokes"}, "stream_mode": "values"}
+# Returns buffered SSE: event: data frames with intermediate values, then event: end with {}
 ```
 
 #### Reproducible Validation Commands
