@@ -151,11 +151,21 @@ reports formatting failures on changed Python files in a dedicated step.
 In **Test and Coverage** CI, the blocking coverage gate is pytest's
 `fail_under = 95` on the Python 3.11 matrix cell. Uploading its report to
 Codecov is **non-blocking but visible**: an upload failure emits a warning
-annotation and an actionable job summary, without relaxing the pytest gate.
-Check the upload log for authentication or service/network errors; the owner
-maintains the `CODECOV_TOKEN` repository secret from the Codecov dashboard in
-**Settings > Secrets and variables > Actions**. Fork PRs do not receive repository
-secrets, and Dependabot skips the upload and its failure-reporting step.
+annotation and an actionable job summary, without relaxing the pytest gate or
+changing required checks. A preflight skips uploads for fork PRs (without using
+repository credentials) and when `CODECOV_TOKEN` is empty/unavailable, with distinct
+warnings and summaries. Dependabot-triggered runs skip all Codecov steps.
+
+Eligible runs, including trusted pushes to `main`, use the existing token-based
+upload with `fail_ci_if_error: true`; step-level `continue-on-error` preserves the
+non-blocking reporting policy and the failure reporter inspects the raw outcome.
+A nonempty token only permits an attempt; it does not prove valid authentication.
+Check upload logs for rejected credentials, configuration or service/network errors.
+The owner must verify or renew `CODECOV_TOKEN` from the Codecov dashboard in
+**Settings > Secrets and variables > Actions**, or separately decide to adopt OIDC.
+Never print the token. Restoring reporting still requires an owner-controlled
+main-branch run: record its URL and upload result, and confirm the corresponding
+commit's report in Codecov. Local checks do not verify an external upload.
 
 Integration tests (Azurite, Cosmos) require docker-compose services. The
 Cosmos emulator is known-flaky on GitHub-hosted runners, so CI does not run
