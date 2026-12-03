@@ -212,11 +212,7 @@ def hosted_observations(call: Transport) -> list[Observation]:
             Observation(
                 output={
                     "initial": {
-                        "interrupts": [
-                            item["value"]
-                            for item in initial_output.get("output", {}).get("__interrupt__", [])
-                            if isinstance(item, dict) and isinstance(item.get("id"), str)
-                        ],
+                        "interrupts": [item["value"] for item in interrupted],
                         "values": pending.get("values"),
                         "next": pending.get("next"),
                         "thread": thread,
