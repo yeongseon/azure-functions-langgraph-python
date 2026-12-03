@@ -202,6 +202,19 @@ def run(call: Transport | None = None) -> Evidence:
         source_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
         model="none; original deterministic nodes, no substitution",
         inputs=payloads(),
+        diagnostics={
+            "stream_v2_probe": json.loads(
+                json.dumps(
+                    list(
+                        getattr(graph(), "stream")(
+                            {"topic": "ice cream"}, stream_mode="updates", version="v2"
+                        )
+                    )
+                )
+            )
+        }
+        if blocker
+        else {},
     )
 
 

@@ -99,6 +99,7 @@ def native_observations() -> list[Observation]:
         pending = graph.get_state(config)
         initial = {
             "interrupts": [item.value for item in stream.interrupts],
+            "invoke_values": pending.values,
             "values": pending.values,
             "next": list(pending.next),
             "thread": pending.config["configurable"]["thread_id"],
@@ -221,6 +222,13 @@ def hosted_observations(call: Transport) -> list[Observation]:
                 output={
                     "initial": {
                         "interrupts": [item["value"] for item in interrupted],
+                        "invoke_values": {
+                            key: value
+                            for key, value in initial_output.items()
+                            if key != "__interrupt__"
+                        }
+                        if isinstance(initial_output, dict)
+                        else None,
                         "values": pending.get("values"),
                         "next": pending.get("next"),
                         "thread": thread,

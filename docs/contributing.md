@@ -8,11 +8,7 @@ For complete contributing guidelines, please see the [CONTRIBUTING.md](https://g
 
 ### Setup
 
-```bash
-git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
-cd azure-functions-langgraph
-make install
-```
+Follow [Development Setup](development.md#setup) for the step-by-step repository setup with [Hatch](https://hatch.pypa.io/) or the local `.venv` bootstrap. See [CONTRIBUTING.md — Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for the full command reference and options.
 
 ### Before submitting a PR
 

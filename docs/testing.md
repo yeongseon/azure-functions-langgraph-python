@@ -2,6 +2,8 @@
 
 ## Running tests
 
+After completing [Development Setup](development.md#setup):
+
 ```bash
 make test
 ```
@@ -38,6 +40,18 @@ deliberately incompatible fixture also has to fail resolution, proving the gate
 detects conflicts rather than merely running commands. Neither mode invokes
 Azure OpenAI or requires Azure credentials.
 
+The published install requires an adapter wheel from the package index (no source
+distribution fallback). Before probes run, each example writes
+`installed-versions.txt` and `wheel-identity.json`: installed adapter version,
+wheel metadata, installed RECORD digest, import location and resolved dependency
+versions. Both lanes record wheel filename and archive SHA-256. The published
+lane downloads the exact resolved adapter version and reinstalls that archive
+without changing dependencies before probes, so its digest identifies the wheel
+actually tested rather than only installed RECORD content. CI uploads parity
+JSON, version/identity inventories, dependency constraints, negative-resolution
+reports, smoke/construction reports and summaries even when a probe fails (unless
+cancelled), never virtual environments or downloaded wheels.
+
 ## Test levels
 
 ### Shared official-example parity (local only)
@@ -55,8 +69,23 @@ manifest evidence is never promoted to evidence for the current wheel.
 
 The default parity selection includes this blocked Functional API reproduction,
 so the aggregate command exits nonzero until that case has full hosted evidence.
-Select `--examples official_langgraph_basic official_langgraph_calculator` to run
-only the previously passing lanes.
+The existing published and candidate CI jobs instead select an explicit roster:
+`official_langgraph_basic official_langgraph_calculator official_langgraph_streaming`.
+Each runs `--dependencies minimum` and `--dependencies current` in isolated installs.
+The minimum lane reuses the compatibility constraints `langgraph==1.0.0` and
+`langgraph-prebuilt<1.0.9`; current resolves `langgraph>=1.0,<2.0`.
+Basic and calculator must pass. Updates/v2 must pass where supported; only the
+minimum lane's exact, execution-probed legacy-envelope blocker is accepted, and
+it remains `blocked`, never verified. A new blocker on current dependencies fails.
+Functional API remains labelled a main blocker outside this gating roster.
+Interrupt resume is unverified when not selected; the report does not promote
+separate registered-handler evidence to verification for that run.
+Every accepted result must also match its resolved dependency lane: minimum
+requires LangGraph 1.0.0 and compatible prebuilt below 1.0.9; current requires a
+supported LangGraph newer than the floor. Missing versions or wrong-lane results
+fail before pass or blocker classification. Every selected case must still exist
+in the manifest, and evidence must occupy its exact expected relative path;
+nested duplicates cannot fill or supplement a case's result.
 
 ```bash
 make build
@@ -99,12 +128,47 @@ host, basic evidence is conservatively `baseline-only` with a separate passed
 registered-handler observation; with a successful host it is `local-host verified`.
 Calculator evidence stays `substituted-partial`, even when its local host passes:
 this is fake-model regression evidence, never original Anthropic parity.
+Empty, duplicate, unknown or extra case results, unexpected skips/blockers and
+pinned fixture digest drift also fail. Recorded source hashes are checked against
+the retained fixture bytes and independently pinned expected digests.
+
+#### Bounded opt-in provider and cloud verification
+
+Real-provider calls and Azure deployments require explicit maintainer authorization
+for the particular run, subscription/project, region, provider/model, scenarios and
+wheel. Before starting, agree numeric elapsed-time, request/token and spend limits
+(including retries and resource retention), an owner and an abort procedure. Without
+these bounds or permission, record `blocked`; do not provision resources or infer
+authorization from a local parity request.
+
+Use disposable, run-scoped resources and synthetic inputs, least-privilege access
+and no production endpoints or data. Arrange cleanup on success, failure and
+interruption before provisioning; include dependent storage, telemetry and any
+resources created outside the disposable group. Record cleanup completion or any
+remaining resource and its responsible owner. Stop at a bound rather than retrying
+indefinitely. Do not retain credentials, keys, headers, raw provider payloads or
+credential-bearing URLs in logs or artifacts.
+
+Retain redacted, wheel-specific evidence: exact published or candidate wheel
+identity/digest, deployed installed inventory, scenario and fixture identities,
+model/backend substitutions, scope, timestamp, outcomes, elapsed time, measured
+requests/tokens/cost and cleanup results. Mocked, substituted or skipped results
+do **not** certify Azure or original-provider behavior. One successful deployment
+does not establish repeatability or cover another wheel.
+
+Mandatory release coverage requires repeatable cost and safety evidence plus
+explicit maintainer approval, coordinated with the existing
+[example certification work](https://github.com/yeongseon/azure-functions-langgraph-python/issues/883)
+and [cloud verification work](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1025).
+Any approved release coverage must use the existing publisher and its gates;
+this regression check adds no publisher, release gate or paid CI deployment.
 
 The explicit interrupt selection below now supports structured interrupts and resume
 commands; the earlier unsupported-transport result is retained as historical evidence.
 Other unwired cases: conversation/Postgres is `blocked`
-(provider authorization and equivalent database fixtures absent); parallel Send needs
-reducer membership and causal-order probes and stays `unverified`.
+(provider authorization and equivalent database fixtures absent). Parallel Send has
+[standalone native/registered-handler probes](#official-parallel-send-standalone-parity),
+but stays `unverified` in the shared aggregate until roster integration is completed.
 Functional API parity now uses `native_json=True` and checks scalar input/output,
 same-thread null continuation, scalar state and structured invalid-envelope errors.
 The scalar input/null replay rejection and scalar state loss in its earlier
@@ -114,6 +178,48 @@ are documented in the linked case guide; no Azure claim is added.
 The legacy fake/Blob conversation checker remains available outside `--parity`,
 but its differing backends cannot establish original Postgres parity. No adapter
 logic is rewritten to make comparisons pass; mismatches require separate findings.
+
+#### Official parallel Send standalone parity
+
+`scripts/parity_cases/parallel_send.py` compares the manifest's **parallel-send**
+selection without a provider, backend substitution or runtime adapter change.
+The entire official Python fence is retained unchanged in
+`scripts/upstream_baselines/parallel_send.txt`, with the upstream MIT notice in
+`parallel_send.LICENSE`. Source: [LangChain Send fan-out/fan-in example at
+e54c90a1e8f39064161d9ccffe17eda0e5585d40](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx).
+The loader checks the retained source SHA-256 before execution. Schemas,
+`operator.add`, `Send` arguments, nodes, selector and edges are unchanged.
+
+`tests/test_parity_parallel_send.py`, included by ordinary `make test` discovery,
+runs independent native and registered-handler graph instances on
+`{"topic":"jokes"}`. It compares invoke output and every `values` execution
+state: input, generated subjects, all three reducer contributions, final selector.
+The `updates` stream must contain `generate_topics`, exactly three distinct
+`generate_joke` contributions, then `best_joke`. This observes Send routing and
+the fan-in barrier without imposing sibling completion order. Only the worker
+block and the reducer's joke list are canonicalized; multiplicity, topic order,
+state fields and causal phase order are preserved. Buffered SSE must have HTTP
+200, only data frames, and exactly one final `end {}`. No wall-clock concurrency
+or incremental delivery claim follows from those assertions.
+
+Negative tests corrupt real handler results: invoke reducer data, final state,
+worker payloads, missing/duplicate workers, premature join, missing termination
+and error frames must all fail. A sibling/reducer permutation must still pass.
+The standalone typed report records comparisons, fingerprints, source pin and
+full resolved package inventory, without recording environment-variable values.
+
+Classification: deterministic original graph, **baseline-only** with a passed
+registered-handler comparison, not `substituted-partial` or `local-host verified`.
+Checkpoint state/history, nested namespaces and interrupt/resume are not applicable
+to this stateless selection. Existing calculator routing coverage remains unchanged.
+The new tests can also be discovered by the existing whole-suite installed-wheel
+lane, which imports only `scripts/`, not `src/`; that is not a recorded wheel run.
+Dedicated published/candidate certifier selection, real Core Tools execution and
+the aggregate/CI-gating roster require **separate follow-up work**, including
+`scripts/parity_report.py` / `parity_policy.py` and example-job roster changes.
+Those files and workflows are intentionally untouched. The aggregate still marks
+this case unverified rather than treating standalone evidence as gate evidence.
+**Azure not covered: no authorization; no cloud calls were run.**
 
 #### Official interrupt and resume local findings
 

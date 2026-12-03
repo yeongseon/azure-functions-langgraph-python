@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+import json
 from types import MappingProxyType
 from typing import Any, Literal, Optional, Self, TypeGuard
 
@@ -20,6 +21,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticUndefined
 
 from azure_functions_langgraph._validation import ValidationErrorDetail
 
@@ -106,6 +108,7 @@ class ResumeCommand(BaseModel):
         if value is None:
             message = "resume must not be null"
             raise ValueError(message)
+        json.dumps(value, allow_nan=False)
         return value
 
 
@@ -145,6 +148,13 @@ class InvokeRequest(BaseModel):
                 if isinstance(input_alias, AliasPath)
                 else data.get(input_key)
             )
+            if isinstance(input_alias, AliasChoices):
+                for choice in input_alias.choices:
+                    path = AliasPath(choice) if isinstance(choice, str) else choice
+                    value = path.search_dict_for_path(data)
+                    if value is not PydanticUndefined:
+                        input_value = value
+                        break
             if input_value is not None and data.get(command_key) is None:
                 return {key: value for key, value in data.items() if key != command_key}
             if data.get(command_key) is not None and data.get(input_key) is None:
@@ -154,6 +164,8 @@ class InvokeRequest(BaseModel):
     @model_validator(mode="after")
     def _require_input_or_command(self, info: ValidationInfo) -> Self:
         supplied = self.model_fields_set & {"input", "command"}
+        if self.input is None and self.command is not None:
+            supplied.discard("input")
         if not supplied:
             raise ValidationError.from_exception_data(
                 type(self).__name__, [{"type": "missing", "loc": ("input",), "input": None}]

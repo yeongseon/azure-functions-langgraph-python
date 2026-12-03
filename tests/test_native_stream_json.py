@@ -61,16 +61,16 @@ def _request() -> func.HttpRequest:
     ("event", "expected"),
     [
         (
-            (AIMessage(content="hello"), {"langgraph_node": "chat"}),
-            [message_to_dict(AIMessage(content="hello")), {"langgraph_node": "chat"}],
+            (AIMessage(content="hello", id="reply"), {"langgraph_node": "chat"}),
+            [message_to_dict(AIMessage(content="hello", id="reply")), {"langgraph_node": "chat"}],
         ),
         (
-            [{"nested": [AIMessage(content="nested")]}],
-            [{"nested": [message_to_dict(AIMessage(content="nested"))]}],
+            [{"nested": [AIMessage(content="nested", id="nested-reply")]}],
+            [{"nested": [message_to_dict(AIMessage(content="nested", id="nested-reply"))]}],
         ),
         (
-            {"messages": [AIMessage(content="dict")]},
-            {"messages": [message_to_dict(AIMessage(content="dict"))]},
+            {"messages": [AIMessage(content="dict", id="dict-reply")]},
+            {"messages": [message_to_dict(AIMessage(content="dict", id="dict-reply"))]},
         ),
         ({"plain": [1, True, None]}, {"plain": [1, True, None]}),
         ("hello\nworld", "hello\nworld"),
