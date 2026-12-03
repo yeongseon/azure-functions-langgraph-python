@@ -61,7 +61,7 @@ azure-functions-langgraph/
 |---------|-------------|
 | `make install` | Create environment and install dependencies |
 | `make test` | Run pytest test suite |
-| `make lint` | Run ruff check + mypy |
+| `make lint` | Run ruff check + format check |
 | `make format` | Auto-format code with ruff |
 | `make typecheck` | Run mypy type checker |
 | `make security` | Run bandit security scan |
