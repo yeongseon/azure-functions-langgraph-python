@@ -13,9 +13,17 @@ def dumps(value: Any, *, allow_nan: bool = True) -> str:
     return json.dumps(value, default=_default, allow_nan=allow_nan)
 
 
-def _default(value: Any) -> Any:
+def dumps_native_invoke(value: Any, *, allow_nan: bool = True) -> str:
+    return json.dumps(value, default=_native_invoke_default, allow_nan=allow_nan)
+
+
+def _native_invoke_default(value: Any) -> Any:
     if isinstance(value, Interrupt):
         return {"value": value.value, "id": value.id}
+    return _default(value)
+
+
+def _default(value: Any) -> Any:
     if isinstance(value, BaseMessage):
         return message_to_dict(value)
     if isinstance(value, BaseModel):

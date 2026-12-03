@@ -27,7 +27,7 @@ from azure_functions_langgraph._execution_plan import (
     negotiate_version,
     plan_run_config,
 )
-from azure_functions_langgraph._json import dumps, encode_interrupts
+from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
 from azure_functions_langgraph._run_authorization import (
     native_authorization_status,
     native_authorization_status_async,
@@ -367,7 +367,7 @@ def handle_invoke(
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
         result = reg.graph.invoke(decode_invoke_input(request), config=run_config, **version_kwargs)
         check_ownership_guard(guard)
-        body = dumps({"output": _serialize_graph_output(result)}, allow_nan=False)
+        body = dumps_native_invoke({"output": _serialize_graph_output(result)}, allow_nan=False)
     except Exception as exc:
         logger.exception("Graph %s invoke failed", reg.name)
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
@@ -640,7 +640,7 @@ async def handle_invoke_async(
                 decode_invoke_input(request), config=run_config, **version_kwargs
             )
             check_ownership_guard(guard)
-            body = dumps({"output": _serialize_graph_output(result)}, allow_nan=False)
+            body = dumps_native_invoke({"output": _serialize_graph_output(result)}, allow_nan=False)
         except Exception as exc:
             logger.exception("Graph %s ainvoke failed", reg.name)
             safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
