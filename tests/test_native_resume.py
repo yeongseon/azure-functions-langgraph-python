@@ -118,6 +118,8 @@ async def test_pause_preserves_structured_interrupt(
     key = "interrupts" if version == "v2" else "__interrupt__"
     assert ("__interrupt__" if version == "v2" else "interrupts") not in output
     interrupts = output[key]
+    state = output["value"] if version == "v2" else {k: v for k, v in output.items() if k != key}
+    assert state == {"status": "pending"}
     saved = graph.get_state({"configurable": {"thread_id": "pause"}}).tasks[0].interrupts[0]
     assert interrupts == [{"value": saved.value, "id": saved.id}]
 
