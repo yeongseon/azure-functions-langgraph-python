@@ -130,6 +130,7 @@ def test_codecov_failure_is_visible_without_blocking_tests() -> None:
     assert "id: codecov" in upload
     assert "continue-on-error: true" in upload
     assert "fail_ci_if_error: true" in upload
+    assert "continue-on-error: true" in report
     assert (
         "if: steps.codecov_preflight.outcome == 'failure' || steps.codecov.outcome == 'failure'"
     ) in report
@@ -193,14 +194,22 @@ def test_codecov_preflight_gates_upload_without_exposing_token(
         assert token not in result.stdout + result.stderr + output.read_text() + summary_text
 
 
-def test_codecov_failure_report_emits_warning_and_appends_summary(tmp_path: Path) -> None:
+@pytest.mark.parametrize("summary_writable", [True, False])
+def test_codecov_failure_report_emits_warning_without_blocking(
+    tmp_path: Path, summary_writable: bool
+) -> None:
+    # Given the real reporter and a writable summary or an invalid summary destination.
     workflow = CI_WORKFLOW.read_text()
     report = workflow.split("      - name: Report Codecov upload failure\n", 1)[1]
     program = report.split("        run: |\n", 1)[1].split("\n  minimum-dependencies:", 1)[0]
     program = "\n".join(line[10:] for line in program.splitlines())
     summary = tmp_path / "summary.md"
-    summary.write_text("Existing summary\n")
+    if summary_writable:
+        summary.write_text("Existing summary\n")
+    else:
+        summary.mkdir()
 
+    # When the runner reports a Codecov failure under its fail-fast shell.
     result = subprocess.run(
         ["bash", "-e", "-c", program],
         env={"GITHUB_STEP_SUMMARY": str(summary)},
@@ -209,7 +218,9 @@ def test_codecov_failure_report_emits_warning_and_appends_summary(tmp_path: Path
         check=False,
     )
 
+    # Then the warning remains visible and summary I/O cannot fail the reporter.
     assert result.returncode == 0
     assert "::warning::" in result.stdout
-    assert summary.read_text().startswith("Existing summary\n")
-    assert len(summary.read_text()) > len("Existing summary\n")
+    if summary_writable:
+        assert summary.read_text().startswith("Existing summary\n")
+        assert len(summary.read_text()) > len("Existing summary\n")

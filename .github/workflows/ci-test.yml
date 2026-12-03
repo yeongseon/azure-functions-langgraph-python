@@ -236,9 +236,10 @@ jobs:
 
       - name: Report Codecov upload failure
         if: steps.codecov_preflight.outcome == 'failure' || steps.codecov.outcome == 'failure'
+        continue-on-error: true
         run: |
           echo "::warning::Codecov preflight or upload failed (non-blocking). Check the Codecov step logs and CODECOV_TOKEN repository secret in Settings > Secrets and variables > Actions. The 95% pytest coverage gate is unaffected."
-          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY" || echo '::warning::Could not append the Codecov job summary; see the warning and Codecov step logs above.'
           ### Codecov upload failed (non-blocking)
 
           External coverage reporting failed; check **Check Codecov upload eligibility**
