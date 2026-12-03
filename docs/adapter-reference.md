@@ -365,8 +365,9 @@ keep Hatch environments isolated under this checkout:
 ```bash
 export HATCH_DATA_DIR="$PWD/.hatch-data"
 export HATCH_ENV_TYPE_VIRTUAL_PATH="$PWD/.venv-openapi"
-make install HATCH="$PWD/.venv/bin/hatch"
-make test-openapi HATCH="$PWD/.venv/bin/hatch"
+export HATCH="$PWD/.venv/bin/hatch"
+make install
+make test-openapi
 ```
 
 Generate a **candidate**, preserving the route-to-payload mapping and capturing
