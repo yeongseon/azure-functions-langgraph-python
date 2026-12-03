@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import hashlib
+from inspect import signature
 import json
 from pathlib import Path
 import shutil
@@ -65,7 +66,8 @@ def native_probe() -> dict[str, JsonValue]:
 def handler_transport() -> Transport:
     module = workflow()
     app = LangGraphApp()
-    app.register(graph=module.my_workflow, name="parity", native_json=True)
+    options = {"native_json": True} if "native_json" in signature(app.register).parameters else {}
+    app.register(graph=module.my_workflow, name="parity", **options)
     handlers = {
         function.get_function_name(): function.get_user_function()
         for function in app.function_app.get_functions()
@@ -149,10 +151,12 @@ def run(call: Transport | None = None) -> Evidence:
             )
         hosted[label] = rejection_result
     comparisons = {key: hosted[key] == expected_hosted[key] for key in expected_hosted}
+    supported = "native_json" in signature(LangGraphApp.register).parameters
     return Evidence(
         case_id="functional-task",
         level="local-host" if call else "registered-handler",
-        outcome="pass" if all(comparisons.values()) else "fail",
+        outcome=("pass" if all(comparisons.values()) else "fail") if supported else "blocked",
+        blocked_reason=None if supported else "installed wheel lacks native_json registration",
         comparisons=comparisons,
         fingerprints={"native": fingerprint(expected_hosted), "hosted": fingerprint(hosted)},
         environment=environment(),
@@ -176,9 +180,12 @@ def stage(app: Path) -> None:
     shutil.copyfile(BASELINES / "functional_task.LICENSE", app / "functional_task.LICENSE")
     shutil.copyfile(ROOT / "examples/official_langgraph_basic/host.json", app / "host.json")
     (app / "function_app.py").write_text(
+        "from inspect import signature\n"
         "from functional_task import my_workflow\n"
         "from azure_functions_langgraph import LangGraphApp\n"
         "langgraph_app = LangGraphApp()\n"
-        "langgraph_app.register(graph=my_workflow, name='official_functional', native_json=True)\n"
+        "options = {'native_json': True} if 'native_json' in "
+        "signature(langgraph_app.register).parameters else {}\n"
+        "langgraph_app.register(graph=my_workflow, name='official_functional', **options)\n"
         "app = langgraph_app.function_app\n"
     )

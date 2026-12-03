@@ -10,6 +10,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.protocols import InvocableGraph
+
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
@@ -101,6 +104,31 @@ def test_registration_verifies_scalar_and_continuation(functional: ModuleType) -
         "both_keys": True,
     }
     assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
+
+
+def test_legacy_wheel_records_blocked_evidence_and_stages_host(
+    functional: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    register = LangGraphApp.register
+
+    def legacy_register(self: LangGraphApp, graph: InvocableGraph, name: str) -> None:
+        register(self, graph, name)
+
+    monkeypatch.setattr(LangGraphApp, "register", legacy_register)
+
+    evidence = functional.run()
+    functional.stage(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    staged = importlib.import_module("certify_upstream_examples").load_file(
+        tmp_path / "function_app.py", "_functional_legacy_app"
+    )
+
+    assert evidence.outcome == "blocked"
+    assert evidence.blocked_reason
+    assert evidence.comparisons["invoke"] is False
+    assert "aflg_official_functional_invoke" in {
+        function.get_function_name() for function in staged.app.get_functions()
+    }
 
 
 @pytest.mark.parametrize("failure", ["missing", "malformed", "mismatch", "unexpected-success"])
