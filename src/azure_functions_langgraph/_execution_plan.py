@@ -32,7 +32,9 @@ VERSION_UNSUPPORTED_STATUS = 422
 def decode_invoke_input(request: InvokeRequest) -> dict[str, Any] | Command[Any]:
     if request.command is not None:
         return Command(resume=request.command.resume)
-    assert request.input is not None
+    if request.input is None:
+        message = "Validated invoke request is missing input"
+        raise RuntimeError(message)
     return request.input
 
 
