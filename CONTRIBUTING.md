@@ -97,7 +97,8 @@ gate; existing review and merge requirements remain unchanged.
 ## Development Workflow
 
 Choose the [issue or direct-PR path](#issue-or-direct-pr) first. For changes that
-need a local checkout (rather than the small-correction web-editor path):
+need a local checkout (rather than the small-correction web-editor path), follow
+[Development Setup](docs/development.md#setup) to set up your environment, then:
 
 1. Create a branch from `main`.
    ```bash
@@ -142,8 +143,8 @@ reads the downloaded `dist/` relative to the checkout (not its scratch directory
 The Azure Functions 2.x cells also install the shared compatibility wheel instead
 of building their own. Publishing, release gates and coverage requirements are unchanged.
 
-Before opening a PR, run `ruff format --check <changed-python-files>` (or
-`ruff format <changed-python-files>` to fix them). `make format-check` checks
+Before opening a PR, run `"${HATCH:-hatch}" run ruff format --check <changed-python-files>` (or
+`"${HATCH:-hatch}" run ruff format <changed-python-files>` to fix them). `make format-check` checks
 `src` and `tests` without changing files. CI checks those same trees and also
 reports formatting failures on changed Python files in a dedicated step.
 
@@ -162,8 +163,8 @@ it on push or pull_request: it runs nightly on a schedule and on manual
 `workflow_dispatch`. Contributors touching Cosmos code should run
 `make test-cosmos` locally before merging.
 
-Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and pass
-`HATCH=.venv/bin/hatch`), then `make install`. Routine commands never upgrade pip
+Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and
+`export HATCH=.venv/bin/hatch`), then `make install`. Routine commands never upgrade pip
 or reinstall Hatch. `make doctor` only inspects the existing Hatch environment;
 it installs nothing and fails when prerequisites for `check` or `test` are missing.
 `make check` runs style checks and one type-check pass.

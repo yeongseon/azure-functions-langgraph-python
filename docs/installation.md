@@ -9,9 +9,17 @@
 - Azure Functions Core Tools (for local development)
 - An Azure Functions project using the [Python v2 programming model](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python)
 
-Python 3.15 is not supported. The [isolated 3.15 pre-release probe](python-315-probe.md)
-records installation and dependency blockers without expanding package metadata
-or Azure hosting claims.
+Python 3.15 is not supported. The [isolated 3.15 probes](python-315-probe.md)
+record the November 28 pre-release and December 3 final-interpreter installation
+and dependency blockers without expanding package metadata or Azure hosting claims.
+The declared package range and classifiers cover 3.11–3.14; the configured unit
+suite matrix covers those same minors, with the 95% coverage gate and exact
+dependency-floor lane on 3.11. This is not a claim that every optional dependency
+floor was tested on every interpreter. Local Functions host smoke jobs cover
+3.11/3.12, and the separate local host-lanes workflow uses 3.11. Neither local
+tests nor successful installation establish Azure plan/runtime support; deployment
+evidence remains separately scoped in the
+[compatibility policy](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md).
 
 ## Install from PyPI
 
@@ -59,15 +67,7 @@ dependencies = [
 
 ## Development installation
 
-Clone the repository and install with development dependencies:
-
-```bash
-git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
-cd azure-functions-langgraph-python
-make install
-```
-
-This creates a virtual environment, installs Hatch, and sets up the development environment with all tools (ruff, mypy, pytest, pre-commit).
+To work on the library locally, follow [Development Setup](development.md#setup) for the step-by-step repository setup with Hatch or the local `.venv` bootstrap.
 
 ## Verify installation
 
