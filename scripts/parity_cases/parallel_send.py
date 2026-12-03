@@ -5,16 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 import hashlib
 import json
-import os
 from pathlib import Path
 import tempfile
 from typing import Final, Literal
-from unittest.mock import patch
 
 import azure.functions as func
 from certify_upstream_examples import BASELINES, load_file
-from langchain_core.tracers.context import tracing_v2_callback_var
-from langsmith import tracing_context
+from parity_cases.offline import offline_execution
 from parity_cases.streaming_updates import parse_sse
 from parity_report import Observation, Record, compare, fingerprint
 from pydantic import JsonValue, TypeAdapter
@@ -177,27 +174,13 @@ def run(call: Transport | None = None) -> ParallelEvidence:
     """Compare real graph execution through native and registered HTTP handlers."""
     from certify_parity import environment
 
-    tracing_token = tracing_v2_callback_var.set(None)
-    try:
-        with (
-            patch.dict(
-                os.environ,
-                LANGSMITH_TRACING="false",
-                LANGSMITH_TRACING_V2="false",
-                LANGCHAIN_TRACING_V2="false",
-                LANGCHAIN_TRACING="false",
-                LANGCHAIN_HANDLER="false",
-            ),
-            tracing_context(enabled=False),
-        ):
-            baseline = native()
-            transport = call or handler_transport()
-            status, body = transport("invoke", payload())
-            output = TypeAdapter(dict[str, JsonValue]).validate_json(body)
-            values, values_complete = stream_data(transport, "values")
-            updates, updates_complete = stream_data(transport, "updates")
-    finally:
-        tracing_v2_callback_var.reset(tracing_token)
+    with offline_execution():
+        baseline = native()
+        transport = call or handler_transport()
+        status, body = transport("invoke", payload())
+        output = TypeAdapter(dict[str, JsonValue]).validate_json(body)
+        values, values_complete = stream_data(transport, "values")
+        updates, updates_complete = stream_data(transport, "updates")
     hosted = Observation(
         output=canonical_state(output.get("output")),
         error=None if status == 200 and set(output) == {"output"} else "invoke contract",

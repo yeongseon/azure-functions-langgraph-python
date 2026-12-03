@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import importlib
 import json
 import os
 from pathlib import Path
 import socket
+from threading import Event
 from types import ModuleType
 from unittest.mock import Mock
 
+from langchain_core.runnables import RunnableLambda
 from langchain_core.tracers.context import tracing_v2_callback_var, tracing_v2_enabled
+from langchain_core.tracers.langchain import LangChainTracer
 from langsmith import tracing_context
 from pydantic import JsonValue
 import pytest
@@ -207,3 +211,59 @@ def test_parallel_executes_verified_bytes_when_fixture_changes_after_read(
     # Then the original graph still executes, without reopening the changed fixture.
     assert graph.invoke({"topic": "jokes"}, {})["best_selected_joke"] == "penguins"
     assert reads == [source]
+
+
+def test_parallel_ignores_parent_runnable_tracer(parallel: ModuleType) -> None:
+    client = Mock()
+    tracer = LangChainTracer(client=client)
+    calls = []
+
+    def invoke(_: str) -> str:
+        before = client.create_run.call_count, client.update_run.call_count
+        result = parallel.run()
+        calls.append((before, (client.create_run.call_count, client.update_run.call_count)))
+        assert result.outcome == "pass"
+        return "pass"
+
+    result = RunnableLambda(invoke).invoke("parity", config={"callbacks": [tracer]})
+
+    assert result == "pass"
+    assert len(calls) == 1
+    assert calls[0][0] == calls[0][1]
+
+
+def test_parallel_serializes_tracing_overrides(
+    parallel: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offline = importlib.import_module("parity_cases.offline")
+    monkeypatch.setenv("LANGCHAIN_HANDLER", "true")
+    entered = Event()
+    release = Event()
+    attempted = Event()
+
+    def first() -> None:
+        with offline.offline_execution():
+            entered.set()
+            assert release.wait(10)
+            assert os.environ["LANGCHAIN_HANDLER"] == "false"
+
+    def second() -> None:
+        attempted.set()
+        with offline.offline_execution():
+            assert os.environ["LANGCHAIN_HANDLER"] == "false"
+            os.environ["PARALLEL_UNRELATED_SETTING"] = "preserved"
+
+    monkeypatch.delenv("PARALLEL_UNRELATED_SETTING", raising=False)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_result = pool.submit(first)
+        assert entered.wait(10)
+        second_result = pool.submit(second)
+        try:
+            assert attempted.wait(10)
+        finally:
+            release.set()
+        first_result.result(timeout=10)
+        second_result.result(timeout=10)
+
+    assert os.environ["LANGCHAIN_HANDLER"] == "true"
+    assert os.environ.pop("PARALLEL_UNRELATED_SETTING") == "preserved"
