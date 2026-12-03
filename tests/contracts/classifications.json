@@ -23,16 +23,25 @@
     {
       "id": "changed:azure_functions_langgraph:InvokeRequest.input.annotation",
       "baseline": "0.13.0",
-      "classification": "compatible",
-      "refs": ["#1128"],
-      "rationale": "The input attribute is nullable only for the additive command branch. Existing validated dictionary requests still retain their dictionary input; input alone cannot be null. Null alternative fields are ignored so serialized input and command requests round-trip."
+      "classification": "breaking",
+      "refs": ["#1128", "#1133"],
+      "migration": "Check request.input is not None before indexing it; handle command-only requests separately. See docs/usage.md#resume-migration.",
+      "rationale": "The public input annotation now includes None. Previously valid typed callers indexing request.input must narrow it before use, even though dictionary HTTP inputs remain accepted. See docs/usage.md#resume-migration for Python and wire migrations."
     },
     {
       "id": "changed:azure_functions_langgraph:InvokeRequest.input.default",
       "baseline": "0.13.0",
       "classification": "compatible",
       "refs": ["#1128"],
-      "rationale": "Making the input field optional permits the additive explicit command envelope. Existing dictionary input construction and missing-envelope rejection remain unchanged. Interrupt string consumers must migrate to structured value/id output as documented in docs/usage.md."
+      "rationale": "The default permits command-only construction without changing existing dictionary input construction or missing-envelope rejection. The nullable annotation is separately classified breaking."
+    },
+    {
+      "id": "native-http:invoke:structured-interrupt-output",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1128", "#1133"],
+      "migration": "Read value/id object fields instead of parsing Interrupt strings in native invoke responses; see docs/usage.md#resume-migration.",
+      "rationale": "Native invoke interrupt entries change from strings to value/id objects, including StreamingLangGraphApp invoke. Consumers must read item.value and item.id rather than parse string representations; see docs/usage.md#resume-migration. Durable activity results and stream routes retain their main behavior. This semantic output change is not exercised by the baseline's non-interrupt HTTP probe."
     }
   ],
   "schema_version": 1

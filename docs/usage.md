@@ -28,9 +28,11 @@ from my_graph import graph  # your existing compiled graph
 
 app = func.FunctionApp()
 
+
 @app.route(route="existing", methods=["GET"])
 def existing_http(req: func.HttpRequest) -> func.HttpResponse:
     return func.HttpResponse("existing")
+
 
 langgraph_app = LangGraphApp()
 langgraph_app.register(graph, "agent")
@@ -225,8 +227,9 @@ Content-Type: application/json
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `input` | `dict` | Yes | Input state for the graph |
-| `config` | `dict` or `null` | No | LangGraph config (e.g., thread_id for checkpointer) |
+| `input` | `dict` | `input` OR `command` | Ordinary graph state; supply exactly one non-null alternative |
+| `command` | `{"resume": JSON value}` | `input` OR `command` | Resume an interrupt; `resume` cannot be null and no other command keys are accepted |
+| `config` | `dict` or `null` | For `command` | Resume requires `config.configurable.thread_id` and a graph with checkpointing enabled |
 | `metadata` | `dict` or `null` | No | Additional metadata passed to the run |
 
 ### Response
@@ -243,6 +246,23 @@ Content-Type: application/json
 ```
 
 The `output` field contains the full graph output state.
+
+### Resume migration
+
+This is a breaking Native HTTP output and public Python typing change:
+
+- Native invoke interrupt entries are now objects with `value` and `id`, not
+  string representations. Read `output["__interrupt__"][0]["value"]` and
+  `["id"]` for v1, or `output["interrupts"][0]` for v2. This also applies to
+  `StreamingLangGraphApp`'s invoke route, not to stream routes or Durable activity results.
+- `InvokeRequest.input` is now annotated `dict[str, Any] | None`. Python consumers
+  must check `request.input is not None` before indexing it; command-only requests
+  have no input dictionary. Existing dictionary-only HTTP requests remain valid.
+- Top-level `command` is reserved for `{"resume": ...}`. Keep ordinary state keys
+  inside `input`; `input: {"resume": true}` is still ordinary state, not a resume.
+- Resume with the original thread ID and checkpointer. Oversized nested resume
+  values receive HTTP 400 before recursive type validation; other malformed
+  command envelopes receive sanitized HTTP 422 errors.
 
 ## Stream endpoint
 
