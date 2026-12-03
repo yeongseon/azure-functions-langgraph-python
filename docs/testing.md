@@ -38,6 +38,18 @@ deliberately incompatible fixture also has to fail resolution, proving the gate
 detects conflicts rather than merely running commands. Neither mode invokes
 Azure OpenAI or requires Azure credentials.
 
+The published install requires an adapter wheel from the package index (no source
+distribution fallback). Before probes run, each example writes
+`installed-versions.txt` and `wheel-identity.json`: installed adapter version,
+wheel metadata, installed RECORD digest, import location and resolved dependency
+versions. Both lanes record wheel filename and archive SHA-256. The published
+lane downloads the exact resolved adapter version and reinstalls that archive
+without changing dependencies before probes, so its digest identifies the wheel
+actually tested rather than only installed RECORD content. CI uploads parity
+JSON, version/identity inventories, dependency constraints, negative-resolution
+reports, smoke/construction reports and summaries even when a probe fails (unless
+cancelled), never virtual environments or downloaded wheels.
+
 ## Test levels
 
 ### Shared official-example parity (local only)
@@ -55,8 +67,22 @@ manifest evidence is never promoted to evidence for the current wheel.
 
 The default parity selection includes this blocked Functional API reproduction,
 so the aggregate command exits nonzero until that case has full hosted evidence.
-Select `--examples official_langgraph_basic official_langgraph_calculator` to run
-only the previously passing lanes.
+The existing published and candidate CI jobs instead select an explicit roster:
+`official_langgraph_basic official_langgraph_calculator official_langgraph_streaming`.
+Each runs `--dependencies minimum` and `--dependencies current` in isolated installs.
+The minimum lane reuses the compatibility constraints `langgraph==1.0.0` and
+`langgraph-prebuilt<1.0.9`; current resolves `langgraph>=1.0,<2.0`.
+Basic and calculator must pass. Updates/v2 must pass where supported; only the
+minimum lane's exact, execution-probed legacy-envelope blocker is accepted, and
+it remains `blocked`, never verified. A new blocker on current dependencies fails.
+Functional API and interrupt resume remain labelled main blockers outside this
+gating roster; the report explicitly says they were not probed in that run.
+Every accepted result must also match its resolved dependency lane: minimum
+requires LangGraph 1.0.0 and compatible prebuilt below 1.0.9; current requires a
+supported LangGraph newer than the floor. Missing versions or wrong-lane results
+fail before pass or blocker classification. Every selected case must still exist
+in the manifest, and evidence must occupy its exact expected relative path;
+nested duplicates cannot fill or supplement a case's result.
 
 ```bash
 make build
@@ -99,6 +125,40 @@ host, basic evidence is conservatively `baseline-only` with a separate passed
 registered-handler observation; with a successful host it is `local-host verified`.
 Calculator evidence stays `substituted-partial`, even when its local host passes:
 this is fake-model regression evidence, never original Anthropic parity.
+Empty, duplicate, unknown or extra case results, unexpected skips/blockers and
+pinned fixture digest drift also fail. Recorded source hashes are checked against
+the retained fixture bytes and independently pinned expected digests.
+
+#### Bounded opt-in provider and cloud verification
+
+Real-provider calls and Azure deployments require explicit maintainer authorization
+for the particular run, subscription/project, region, provider/model, scenarios and
+wheel. Before starting, agree numeric elapsed-time, request/token and spend limits
+(including retries and resource retention), an owner and an abort procedure. Without
+these bounds or permission, record `blocked`; do not provision resources or infer
+authorization from a local parity request.
+
+Use disposable, run-scoped resources and synthetic inputs, least-privilege access
+and no production endpoints or data. Arrange cleanup on success, failure and
+interruption before provisioning; include dependent storage, telemetry and any
+resources created outside the disposable group. Record cleanup completion or any
+remaining resource and its responsible owner. Stop at a bound rather than retrying
+indefinitely. Do not retain credentials, keys, headers, raw provider payloads or
+credential-bearing URLs in logs or artifacts.
+
+Retain redacted, wheel-specific evidence: exact published or candidate wheel
+identity/digest, deployed installed inventory, scenario and fixture identities,
+model/backend substitutions, scope, timestamp, outcomes, elapsed time, measured
+requests/tokens/cost and cleanup results. Mocked, substituted or skipped results
+do **not** certify Azure or original-provider behavior. One successful deployment
+does not establish repeatability or cover another wheel.
+
+Mandatory release coverage requires repeatable cost and safety evidence plus
+explicit maintainer approval, coordinated with the existing
+[example certification work](https://github.com/yeongseon/azure-functions-langgraph-python/issues/883)
+and [cloud verification work](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1025).
+Any approved release coverage must use the existing publisher and its gates;
+this regression check adds no publisher, release gate or paid CI deployment.
 
 The explicit interrupt selection below records demonstrated unsupported transport,
 not a passing local-host classification. Other unwired cases: conversation/Postgres is `blocked`

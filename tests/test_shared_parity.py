@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if TYPE_CHECKING:
     from scripts.parity_report import Observation, compare, manifest_report, require_evidence
 else:
+    sys.path.insert(0, str(ROOT / "scripts"))
     _SPEC = importlib.util.spec_from_file_location(
         "parity_report", ROOT / "scripts/parity_report.py"
     )
@@ -124,14 +125,20 @@ def test_manifest_does_not_promote_history_or_missing_host_evidence(
     )
 
 
+@pytest.mark.parametrize("graph_version", ["1.0.0", "1.2.25"])
 def test_summary_labels_fake_lane_and_leaves_other_cases_unverified(
-    parity: Any, tmp_path: Path
+    parity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, graph_version: str
 ) -> None:
     _require_calculator(parity)
+    environment = parity.environment()
+    environment.update({"langgraph": graph_version, "langgraph-prebuilt": "1.0.8"})
+    monkeypatch.setattr(parity, "environment", lambda: environment)
     directory = tmp_path / "official_langgraph_calculator"
     directory.mkdir()
-    (directory / "parity.json").write_text(parity.run(directory.name).model_dump_json())
-    assert manifest_report(tmp_path, (directory.name,), False)
+    evidence = parity.run(directory.name)
+    (directory / "parity.json").write_text(evidence.model_dump_json())
+    lane = "minimum" if evidence.environment["langgraph"] == "1.0.0" else "current"
+    assert manifest_report(tmp_path, (directory.name,), False, dependencies=lane)
     report = json.loads((tmp_path / "parity-summary.json").read_text())
     statuses = {row["id"]: row["status"] for row in report["cases"]}
     assert statuses["calculator-tools"] == "substituted-partial"
@@ -139,7 +146,9 @@ def test_summary_labels_fake_lane_and_leaves_other_cases_unverified(
     assert statuses["conversation-postgres"] == "blocked"
 
 
-def test_changed_state_is_detected_through_real_transport(parity: Any) -> None:
+def test_changed_state_is_detected_through_real_transport(
+    parity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     transport = parity.handler_transport("official_langgraph_basic")
 
     def corrupt(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
@@ -150,7 +159,39 @@ def test_changed_state_is_detected_through_real_transport(parity: Any) -> None:
             body = json.dumps(parsed)
         return status, body
 
-    assert parity.run("official_langgraph_basic", corrupt).outcome == "fail"
+    runner = importlib.import_module("certify_primary_examples")
+    monkeypatch.setattr(runner, "_certify_negative_fixture", lambda *args: None)
+    monkeypatch.setattr(runner, "_install", lambda *args: None)
+
+    def run(command: list[str], **kwargs: Any) -> str:
+        if "--evidence" in command:
+            evidence = parity.run("official_langgraph_basic", corrupt)
+            Path(command[command.index("--evidence") + 1]).write_text(evidence.model_dump_json())
+        if any("certification_inventory.py" in argument for argument in command):
+            return '{"version": "test-wheel"}'
+        return ""
+
+    monkeypatch.setattr(runner, "_run", run)
+    wheel = tmp_path / "candidate.whl"
+    wheel.write_bytes(b"candidate-wheel")
+    config = runner.parse_args(
+        [
+            "candidate",
+            "--wheel",
+            str(wheel),
+            "--parity",
+            "--examples",
+            "official_langgraph_basic",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+    with pytest.raises(RuntimeError, match="parity evidence incomplete"):
+        runner.certify(config)
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    assert summary["selected_evidence_complete"] is False
+    assert summary["cases"][0]["status"] == "blocked"
+    assert (tmp_path / "official_langgraph_basic/installed-versions.txt").exists()
 
 
 def test_report_discards_payloads_and_environment_secrets(
@@ -212,8 +253,9 @@ def test_failed_rerun_cannot_reuse_previous_evidence(
     assert report["cases"][0]["status"] == "blocked"
 
 
+@pytest.mark.parametrize("graph_version", ["1.0.0", "1.2.25"])
 def test_incompatible_calculator_import_is_blocked_not_verified(
-    parity: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    parity: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, graph_version: str
 ) -> None:
     # Given the exact upstream import failure, before any graph is executed.
     def incompatible(name: str) -> ModuleType:
@@ -222,13 +264,17 @@ def test_incompatible_calculator_import_is_blocked_not_verified(
             name="langgraph.runtime",
         )
 
+    environment = parity.environment()
+    environment.update({"langgraph": graph_version, "langgraph-prebuilt": "1.0.8"})
+    monkeypatch.setattr(parity, "environment", lambda: environment)
     monkeypatch.setattr(parity.importlib, "import_module", incompatible)
     directory = tmp_path / "official_langgraph_calculator"
     directory.mkdir()
     # When the runner observes that incompatibility and aggregates its report.
     evidence = parity.run(directory.name)
     (directory / "parity.json").write_text(evidence.model_dump_json())
-    complete = manifest_report(tmp_path, (directory.name,), False)
+    lane = "minimum" if evidence.environment["langgraph"] == "1.0.0" else "current"
+    complete = manifest_report(tmp_path, (directory.name,), False, dependencies=lane)
     report = json.loads((tmp_path / "parity-summary.json").read_text())
     # Then blocked evidence retains its reason and cannot count as a pass.
     assert evidence.outcome == "blocked"
@@ -254,3 +300,154 @@ def test_calculator_probe_does_not_hide_unrelated_import_failures(
     # When probing calculator imports, then the unrelated failure still propagates.
     with pytest.raises(ImportError):
         parity.calculator_import_blocker()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "missing",
+        "blocker",
+        "skip",
+        "unknown-case",
+        "extra-case",
+        "duplicate",
+        "empty",
+        "fixture-digest",
+        "recorded-digest",
+    ],
+)
+def test_selected_roster_rejects_incomplete_or_drifted_evidence(
+    parity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    example = "official_langgraph_basic"
+    directory = tmp_path / example
+    directory.mkdir()
+    data = parity.run(example).model_dump(mode="json")
+    examples: tuple[str, ...] = (example,)
+    if failure == "blocker":
+        data.update(outcome="blocked", blocked_reason="unapproved blocker")
+    elif failure == "skip":
+        data["outcome"] = "skipped"
+    elif failure == "unknown-case":
+        examples = ("unknown",)
+    elif failure == "duplicate":
+        examples = (example, example)
+    elif failure == "empty":
+        examples = ()
+    elif failure == "extra-case":
+        extra = tmp_path / "unknown"
+        extra.mkdir()
+        (extra / "parity.json").write_text(json.dumps(data))
+    elif failure == "recorded-digest":
+        data["source_sha256"] = "0" * 64
+    elif failure == "fixture-digest":
+        fixtures = tmp_path / "fixtures"
+        fixtures.mkdir()
+        (fixtures / "basic.py").write_text("changed upstream source")
+        monkeypatch.setattr(importlib.import_module("parity_policy"), "BASELINES", fixtures)
+    if failure != "missing":
+        (directory / "parity.json").write_text(json.dumps(data))
+
+    assert manifest_report(tmp_path, examples, False) is False
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    assert summary["selected_evidence_complete"] is False
+
+
+@pytest.mark.parametrize("mutation", [None, "reason", "probe", "version", "lane", "comparisons"])
+def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
+    parity: Any, tmp_path: Path, mutation: str | None
+) -> None:
+    example = "official_langgraph_streaming"
+    directory = tmp_path / example
+    directory.mkdir()
+    data = parity.run("official_langgraph_basic").model_dump(mode="json")
+    data.update(
+        case_id="streaming-updates",
+        outcome="blocked",
+        blocked_reason=(
+            "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
+        ),
+        source_sha256="8e268abd9694744e2b54f851adc8736bc6c33c35896bb2456397ce57b88c82df",
+        comparisons={"complete": False},
+        diagnostics={
+            "stream_v2_probe": [
+                {"refine_topic": {"topic": "ice cream and cats"}},
+                {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
+            ]
+        },
+    )
+    data["environment"]["langgraph"] = "1.0.0"
+    data["environment"]["langgraph-prebuilt"] = "1.0.8"
+    if mutation == "reason":
+        data["blocked_reason"] = "new blocker"
+    elif mutation == "probe":
+        data["diagnostics"] = {}
+    elif mutation == "version":
+        data["environment"]["langgraph"] = "1.2.25"
+    elif mutation == "comparisons":
+        data["comparisons"] = {}
+    (directory / "parity.json").write_text(json.dumps(data))
+
+    complete = manifest_report(
+        tmp_path, (example,), False, dependencies="current" if mutation == "lane" else "minimum"
+    )
+
+    assert complete is (mutation is None)
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    row = next(case for case in summary["cases"] if case["id"] == "streaming-updates")
+    assert row["status"] == "blocked"
+    assert bool(row["evidence"]) is (mutation is None)
+
+
+def test_selected_case_removed_from_manifest_and_evidence_fails(
+    parity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = Path.read_text
+
+    def without_selected(path: Path, *args: Any, **kwargs: Any) -> str:
+        text = original(path, *args, **kwargs)
+        if path.name == "official_langgraph_cases.json":
+            manifest = json.loads(text)
+            manifest["cases"] = [
+                case for case in manifest["cases"] if case["id"] != "basic-stategraph"
+            ]
+            return json.dumps(manifest)
+        return text
+
+    monkeypatch.setattr(Path, "read_text", without_selected)
+
+    assert manifest_report(tmp_path, ("official_langgraph_basic",), False) is False
+
+
+def test_nested_duplicate_evidence_fails(parity: Any, tmp_path: Path) -> None:
+    example = "official_langgraph_basic"
+    for parent in (tmp_path, tmp_path / "nested"):
+        directory = parent / example
+        directory.mkdir(parents=True)
+        (directory / "parity.json").write_text(parity.run(example).model_dump_json())
+
+    assert manifest_report(tmp_path, (example,), False) is False
+
+
+@pytest.mark.parametrize(
+    "lane,versions",
+    [
+        ("minimum", {"langgraph": "1.2.25", "langgraph-prebuilt": "1.0.8"}),
+        ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9"}),
+        ("minimum", {"langgraph": "1.0.0"}),
+        ("current", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8"}),
+        ("current", {"langgraph": "2.0.0", "langgraph-prebuilt": "1.0.8"}),
+        ("current", {"langgraph": "not-a-version", "langgraph-prebuilt": "1.0.8"}),
+    ],
+)
+def test_every_result_must_match_resolved_dependency_lane(
+    parity: Any, tmp_path: Path, lane: str, versions: dict[str, str]
+) -> None:
+    example = "official_langgraph_basic"
+    directory = tmp_path / example
+    directory.mkdir()
+    data = parity.run(example).model_dump(mode="json")
+    data["environment"] = versions
+    (directory / "parity.json").write_text(json.dumps(data))
+
+    assert manifest_report(tmp_path, (example,), False, dependencies=lane) is False

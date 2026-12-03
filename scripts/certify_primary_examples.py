@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Final, Literal
 
@@ -69,8 +72,8 @@ def parse_args(argv: list[str] | None = None) -> CertificationConfig:
     return _config_with_upstream(
         args,
         lane=lane,
-        wheel=args.wheel,
-        output_dir=output_dir,
+        wheel=args.wheel.resolve() if args.wheel is not None else None,
+        output_dir=output_dir.resolve(),
         python=args.python,
         uv=args.uv,
     )
@@ -98,9 +101,31 @@ def _venv_env(venv: Path) -> dict[str, str]:
 def _install(config: CertificationConfig, requirements: Path, venv: Path) -> None:
     _run([config.uv, "venv", "--python", config.python, str(venv)])
     env = _venv_env(venv)
+    constraints = (
+        ["langgraph==1.0.0", "langgraph-prebuilt<1.0.9"]
+        if config.dependencies == "minimum"
+        else ["langgraph>=1.0,<2.0"]
+    )
+    constraint_file = venv.parent / "dependency-constraints.txt"
+    constraint_file.write_text("\n".join(constraints) + "\n")
+    install_options = ["--constraint", str(constraint_file)]
+    if config.parity and "official_langgraph_streaming" in config.examples:
+        install_options.append("azurefunctions-extensions-http-fastapi>=1.0,<2")
     match config.lane:
         case "published":
-            _run([config.uv, "pip", "install", "-r", str(requirements)], env=env)
+            _run(
+                [
+                    config.uv,
+                    "pip",
+                    "install",
+                    "--only-binary",
+                    "azure-functions-langgraph",
+                    *install_options,
+                    "-r",
+                    str(requirements),
+                ],
+                env=env,
+            )
         case "candidate":
             if config.wheel is None:
                 raise RuntimeError("candidate wheel was not parsed")
@@ -111,7 +136,15 @@ def _install(config: CertificationConfig, requirements: Path, venv: Path) -> Non
                 f"@ {config.wheel.resolve().as_uri()}"
             )
             _run(
-                [config.uv, "pip", "install", "-r", str(generated), wheel_requirement],
+                [
+                    config.uv,
+                    "pip",
+                    "install",
+                    *install_options,
+                    "-r",
+                    str(generated),
+                    wheel_requirement,
+                ],
                 env=env,
             )
     _run([config.uv, "pip", "check"], env=env)
@@ -210,12 +243,14 @@ class CertificationConfig(_PrimaryCertificationConfig):
     host_port: int = 7571
     storage_port: int = 15000
     parity: bool = False
+    dependencies: Literal["minimum", "current"] = "current"
 
 
 def _parse_upstream_arguments(
     parser: argparse.ArgumentParser, argv: list[str] | None
 ) -> argparse.Namespace:
     parser.add_argument("--uv", default=os.environ.get("UV", "uv"))
+    parser.add_argument("--dependencies", choices=("minimum", "current"), default="current")
     parser.add_argument(
         "--examples",
         nargs="+",
@@ -264,6 +299,7 @@ def _config_with_upstream(
         host_port=args.host_port,
         storage_port=args.storage_port,
         parity=args.parity,
+        dependencies=args.dependencies,
     )
 
 
@@ -304,12 +340,57 @@ def _certify_examples(config: CertificationConfig) -> None:
         requirements = repo / "examples" / requirements_example / "requirements.txt"
         _install(config, requirements, venv)
         env = _venv_env(venv)
-        if example == "official_langgraph_streaming":
+        versions = _run([config.uv, "pip", "freeze"], env=env)
+        (example_output / "installed-versions.txt").write_text(versions)
+        identity = _run(
+            [str(venv / "bin/python"), str(repo / "scripts/certification_inventory.py")],
+            env=env,
+            cwd=example_output,
+        )
+        wheel_identity = json.loads(identity)
+        wheel_identity["lane"] = config.lane
+        wheel_identity["dependencies"] = config.dependencies
+        archive = config.wheel
+        if config.lane == "published":
+            archives = example_output / "wheels"
             _run(
-                [config.uv, "pip", "install", "azurefunctions-extensions-http-fastapi>=1.0,<2"],
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "download",
+                    "--no-deps",
+                    "--only-binary=:all:",
+                    "--dest",
+                    str(archives),
+                    f"azure-functions-langgraph=={wheel_identity['version']}",
+                ],
                 env=env,
             )
-        versions = _run([config.uv, "pip", "freeze"], env=env)
+            wheels = list(archives.glob("*.whl"))
+            if len(wheels) != 1:
+                raise RuntimeError("published archive identity requires exactly one wheel")
+            archive = wheels[0]
+            _run([config.uv, "pip", "install", "--no-deps", "--reinstall", str(archive)], env=env)
+            wheel_identity.update(
+                json.loads(
+                    _run(
+                        [
+                            str(venv / "bin/python"),
+                            str(repo / "scripts/certification_inventory.py"),
+                        ],
+                        env=env,
+                        cwd=example_output,
+                    )
+                )
+            )
+        if archive is None:
+            raise RuntimeError("certification requires wheel archive identity")
+        wheel_identity["filename"] = archive.name
+        wheel_identity["sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (example_output / "wheel-identity.json").write_text(
+            json.dumps(wheel_identity, indent=2) + "\n"
+        )
         if config.parity:
             _run(
                 [
@@ -327,7 +408,6 @@ def _certify_examples(config: CertificationConfig) -> None:
             real_output = "blocked: no provider authorization; fake-model regression only\n"
         else:
             fake_output, real_output = _smoke(example, venv, repo, config.lane)
-        (example_output / "installed-versions.txt").write_text(versions)
         (example_output / "fake-route-smoke.txt").write_text(fake_output)
         (example_output / "real-model-construction.txt").write_text(real_output)
         if config.local_host and (example in OFFICIAL_EXAMPLES or config.parity):
@@ -386,7 +466,9 @@ def certify(config: CertificationConfig) -> None:
     if not config.parity:
         _certify_examples(config)
         return
-    from parity_report import manifest_report
+    manifest_report = importlib.import_module(
+        f"{__package__}.parity_report" if __package__ else "parity_report"
+    ).manifest_report
 
     config.output_dir.mkdir(parents=True, exist_ok=True)
     for example in config.examples:
@@ -395,7 +477,9 @@ def certify(config: CertificationConfig) -> None:
     try:
         _certify_examples(config)
     finally:
-        complete = manifest_report(config.output_dir, config.examples, config.local_host)
+        complete = manifest_report(
+            config.output_dir, config.examples, config.local_host, dependencies=config.dependencies
+        )
     if not complete:
         raise RuntimeError("parity evidence incomplete; see parity-summary.json")
 

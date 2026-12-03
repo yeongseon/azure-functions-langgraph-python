@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import sys
+from typing import Any
 
 import pytest
 
@@ -157,3 +160,112 @@ def test_tool_calling_example_starts_without_optional_openapi_package(
     metadata = module.langgraph_app.get_app_metadata().graphs["tool_calling_agent"]
     assert module.count == 0
     assert any(route.path.endswith("/invoke") for route in metadata.routes)
+
+
+@pytest.mark.parametrize("dependencies", ["minimum", "current"])
+def test_published_wheel_install_applies_constraints_in_the_isolated_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dependencies: str
+) -> None:
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("azure-functions-langgraph==0.14.2\nlanggraph>=1,<2\n")
+    commands: list[list[str]] = []
+
+    def run(command: list[str], *, env: dict[str, str] | None = None) -> str:
+        commands.append(command)
+        return ""
+
+    monkeypatch.setattr(_CERTIFY, "_run", run)
+    config = parse_args(
+        [
+            "published",
+            "--dependencies",
+            dependencies,
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+
+    _CERTIFY._install(config, requirements, tmp_path / "venv")
+
+    install = commands[1]
+    assert install[install.index("--only-binary") + 1] == "azure-functions-langgraph"
+    constraints = Path(install[install.index("--constraint") + 1]).read_text().splitlines()
+    assert constraints == (
+        ["langgraph==1.0.0", "langgraph-prebuilt<1.0.9"]
+        if dependencies == "minimum"
+        else ["langgraph>=1.0,<2.0"]
+    )
+    assert install[install.index("-r") + 1] == str(requirements)
+
+
+def test_published_evidence_hashes_the_archive_reinstalled_before_probes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    example = "official_langgraph_basic"
+    archive = b"published archive bytes, not installed RECORD bytes"
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **kwargs: Any) -> str:
+        commands.append(command)
+        if "download" in command:
+            destination = Path(command[command.index("--dest") + 1])
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / "azure_functions_langgraph-0.14.2-py3-none-any.whl").write_bytes(archive)
+        if any("certification_inventory.py" in argument for argument in command):
+            return json.dumps({"version": "0.14.2", "record_sha256": "installed-record"})
+        return ""
+
+    monkeypatch.setattr(_CERTIFY, "_run", run)
+    monkeypatch.setattr(_CERTIFY, "_install", lambda *args: None)
+    monkeypatch.setattr(_CERTIFY, "_certify_negative_fixture", lambda *args: None)
+
+    def smoke(*args: Any) -> tuple[str, str]:
+        assert any("--reinstall" in command for command in commands)
+        return "fake", "blocked"
+
+    monkeypatch.setattr(_CERTIFY, "_smoke", smoke)
+    config = parse_args(["published", "--examples", example, "--output-dir", str(tmp_path)])
+
+    _CERTIFY.certify(config)
+
+    identity = json.loads((tmp_path / example / "wheel-identity.json").read_text())
+    assert identity["filename"] == "azure_functions_langgraph-0.14.2-py3-none-any.whl"
+    assert identity["sha256"] == hashlib.sha256(archive).hexdigest()
+    download = next(command for command in commands if "download" in command)
+    assert "azure-functions-langgraph==0.14.2" in download
+    reinstall = next(command for command in commands if "--reinstall" in command)
+    assert Path(reinstall[-1]).name == identity["filename"]
+
+
+def test_relative_output_directory_keeps_inventory_interpreter_executable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("candidate.whl").write_bytes(b"candidate wheel")
+    monkeypatch.setattr(_CERTIFY, "_certify_negative_fixture", lambda *args: None)
+    monkeypatch.setattr(_CERTIFY, "_install", lambda *args: None)
+    monkeypatch.setattr(_CERTIFY, "_smoke", lambda *args: ("fake", "blocked"))
+
+    def run(command: list[str], **kwargs: Any) -> str:
+        if any("certification_inventory.py" in argument for argument in command):
+            assert Path(command[0]).is_absolute()
+            assert kwargs["cwd"].is_absolute()
+            return '{"version": "test-wheel"}'
+        return ""
+
+    monkeypatch.setattr(_CERTIFY, "_run", run)
+    config = parse_args(
+        [
+            "candidate",
+            "--wheel",
+            "candidate.whl",
+            "--output-dir",
+            "evidence",
+            "--examples",
+            "official_langgraph_basic",
+        ]
+    )
+
+    _CERTIFY.certify(config)
+
+    assert (tmp_path / "evidence/official_langgraph_basic/wheel-identity.json").exists()
