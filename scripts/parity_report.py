@@ -177,12 +177,10 @@ def manifest_report(
         if example is None:
             row["reason"] = DEFERRED[case.id]
             row["status"] = "blocked" if case.id == "conversation-postgres" else "unverified"
-        elif example not in examples and case.id in {"functional-task", "interrupt-resume"}:
+        elif example not in examples and case.id == "functional-task":
             row["status"] = "blocked"
             row["reason"] = (
                 "known main blocker; not probed in this run: scalar input/replay/state transport"
-                if case.id == "functional-task"
-                else "known main blocker; not probed in this run: Command resume/v3 transport"
             )
         elif example in examples:
             path = output / example / "parity.json"

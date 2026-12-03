@@ -94,11 +94,12 @@ def build_endpoint_metadata(
     in ``"serialization"`` mode. ``parameters`` is passed through verbatim (each
     entry is a self-contained OpenAPI parameter object).
     """
+    request_body: dict[str, Any] | None
     if _is_model_type(request_model):
-        request_body: dict[str, Any] | None = _model_schema(request_model, "validation")
+        request_body = _model_schema(request_model, "validation")
         request_body_required = any(
             field.is_required() for field in request_model.model_fields.values()
-        )
+        ) or all(branch.get("required") for branch in request_body.get("oneOf", [{}]))
     else:
         request_body = None
         request_body_required = False

@@ -67,9 +67,14 @@ Request body does not match the expected schema.
 
 **Common causes:**
 
-- Missing `input` field in request body
+- Missing `input` field (or an explicit `command` for `/invoke`)
 - `input` is not a dictionary
 - `stream_mode` is not a string
+- Both `input` and `command`, malformed/null commands, missing/null `resume`,
+  extra command keys, or a command without a checkpointer/thread ID
+
+For `interrupt()` answers, use the [explicit resume command](usage.md#resuming-interrupts),
+not an `input` dictionary containing a key named `resume`.
 
 **Fix:** Ensure your request matches the expected format:
 

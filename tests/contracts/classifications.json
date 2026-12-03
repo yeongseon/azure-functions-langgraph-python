@@ -19,6 +19,30 @@
       "summary": "Native HTTP baseline for v0.13.0 regenerated from the published wheel; the payload is byte-identical to the earlier tag-source baseline, only provenance changed."
     }
   ],
-  "changes": [],
+  "changes": [
+    {
+      "id": "changed:azure_functions_langgraph:InvokeRequest.input.annotation",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1128", "#1133"],
+      "migration": "Check request.input is not None before indexing it; handle command-only requests separately. See docs/usage.md#resume-migration.",
+      "rationale": "The public input annotation now includes None. Previously valid typed callers indexing request.input must narrow it before use, even though dictionary HTTP inputs remain accepted. See docs/usage.md#resume-migration for Python and wire migrations."
+    },
+    {
+      "id": "changed:azure_functions_langgraph:InvokeRequest.input.default",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1128"],
+      "rationale": "The default permits command-only construction without changing existing dictionary input construction or missing-envelope rejection. The nullable annotation is separately classified breaking."
+    },
+    {
+      "id": "native-http:invoke:structured-interrupt-output",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1128", "#1133"],
+      "migration": "Read value/id object fields instead of parsing Interrupt strings in classic v1 invoke responses. Classic v2 and StreamingLangGraphApp invoke consumers must not rely on the additional response_schema field present on newer LangGraph releases. See docs/usage.md#resume-migration.",
+      "rationale": "Classic v1 invoke interrupt entries change from strings to value/id objects. Classic v2 and StreamingLangGraphApp invoke already emitted objects but now normalize to exactly value/id, removing response_schema where upstream provided it. Durable activity results and stream routes retain their main behavior. This semantic output change is not exercised by the baseline's non-interrupt HTTP probe."
+    }
+  ],
   "schema_version": 1
 }
