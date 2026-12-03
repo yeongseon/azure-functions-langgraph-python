@@ -94,6 +94,32 @@ def test_explicit_resume_matches_native_execution(comparable_approval: ModuleTyp
     assert evidence.backend == "InMemorySaver"
 
 
+@pytest.mark.parametrize("corruption", ["http-status", "malformed-entry"])
+def test_initial_response_corruption_fails_parity(
+    comparable_approval: ModuleType, corruption: str
+) -> None:
+    # Given the real transport with only the initial response corrupted.
+    approval = comparable_approval
+    real_call = approval.handler_transport()
+
+    def corrupt_initial(operation: str, payload: dict[str, object]) -> tuple[int, str]:
+        status, body = real_call(operation, payload)
+        if operation == "invoke" and payload.get("input") == approval.INITIAL:
+            if corruption == "http-status":
+                return 503, body
+            decoded = json.loads(body)
+            decoded["output"]["__interrupt__"].append("malformed-interrupt")
+            return status, json.dumps(decoded)
+        return status, body
+
+    # When all later resume/state calls still succeed.
+    evidence = approval.run(corrupt_initial)
+
+    # Then corrupt initial evidence cannot certify parity.
+    assert evidence.outcome == "fail"
+    assert not all(evidence.comparisons.values())
+
+
 def test_saved_final_state_mismatch_fails_parity(comparable_approval: ModuleType) -> None:
     approval = comparable_approval
     real_call = approval.handler_transport()
