@@ -53,6 +53,7 @@ from pydantic import ValidationError
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
     admit_request_structure,
+    decode_invoke_input,
     extract_thread_id,
     has_checkpointer,
     negotiate_version,
@@ -60,7 +61,7 @@ from azure_functions_langgraph._execution_plan import (
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
-from azure_functions_langgraph._json import dumps
+from azure_functions_langgraph._json import dumps, encode_interrupts
 from azure_functions_langgraph._topology import (
     build_topology_plan,
     check_declared_lock_backend,
@@ -189,7 +190,7 @@ async def _read_json_body(req: Any, *, max_request_body_bytes: int) -> Any:
         return _JsonError(413, size_err)
     try:
         return json.loads(raw_body) if raw_body else {}
-    except ValueError:
+    except (ValueError, RecursionError):
         return _JsonError(400, "Invalid JSON body")
 
 
@@ -208,15 +209,23 @@ def _validate_request(
     max_input_depth: int,
     max_input_nodes: int,
     allowed_configurable_keys: frozenset[str] = frozenset(),
+    has_checkpointer: bool = True,
 ) -> Any:
     """Validate a decoded body against *model* and its input/config structure.
 
     Returns the validated model instance, or a ``_JsonError`` on failure.
     """
+    if model is InvokeRequest:
+        from azure_functions_langgraph._validation import validate_resume_structure
+
+        if error := validate_resume_structure(
+            body, max_depth=max_input_depth, max_nodes=max_input_nodes
+        ):
+            return _JsonError(400, error)
     try:
-        request = model.model_validate(body)
+        request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
-        details = sanitized_validation_errors(exc)
+        details = sanitized_validation_errors(exc, redact_command=model is InvokeRequest)
         logger.debug("Streaming request validation failed: %s", details)
         return _JsonError(422, details)
     rejection = admit_request_structure(
@@ -785,6 +794,7 @@ class StreamingLangGraphApp:
         parsed = _validate_request(
             body,
             InvokeRequest,
+            has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
             max_input_depth=self.max_input_depth,
             max_input_nodes=self.max_input_nodes,
@@ -840,12 +850,12 @@ class StreamingLangGraphApp:
                     )
                     if is_async:
                         result = await reg.graph.ainvoke(
-                            request.input, config=run_config, **version_kwargs
+                            decode_invoke_input(request), config=run_config, **version_kwargs
                         )
                     else:
                         result = await run_sync_retaining_ownership(
                             lambda: reg.graph.invoke(
-                                request.input, config=run_config, **version_kwargs
+                                decode_invoke_input(request), config=run_config, **version_kwargs
                             )
                         )
                     check_ownership_guard(guard)
@@ -853,8 +863,15 @@ class StreamingLangGraphApp:
                     execution_error = exc
                     raise
             output = _serialize_graph_output(result)
-            response = InvokeResponse(output=output)
-            return JSONResponse(content=json.loads(response.model_dump_json()), status_code=200)
+            return JSONResponse(
+                content={
+                    "output": encode_interrupts(
+                        output,
+                        json.loads(InvokeResponse(output=output).model_dump_json())["output"],
+                    )
+                },
+                status_code=200,
+            )
         except BaseException as exc:
             invoke_error = (
                 execution_error if isinstance(exc, Exception) and execution_error else exc

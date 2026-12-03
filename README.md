@@ -58,6 +58,13 @@ of your own, the Quickstart's section
 [Start from a new Functions project](docs/getting-started.md#start-from-a-new-functions-project)
 shows the scaffolding.
 
+For human-in-the-loop graphs, native `/invoke` also accepts
+`{"command":{"resume":false},"config":{"configurable":{"thread_id":"conversation-1"}}}`.
+Use the interrupted thread and a graph compiled with a checkpointer. Supply exactly
+one of `input` or `command`; `input: {"resume": true}` remains ordinary graph state.
+Paused runs return HTTP 200 with structured interrupt values and IDs. See
+[resuming interrupts](docs/usage.md#resuming-interrupts).
+
 For upstream provenance and separately recorded Azure deployment evidence, see
 the [official LangGraph example](examples/official_langgraph_basic/).
 
