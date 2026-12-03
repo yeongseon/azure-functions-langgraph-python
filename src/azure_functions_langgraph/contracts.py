@@ -8,6 +8,8 @@ from types import MappingProxyType
 from typing import Any, Literal, Optional, Self, TypeGuard
 
 from pydantic import (
+    AliasChoices,
+    AliasPath,
     BaseModel,
     ConfigDict,
     Field,
@@ -29,12 +31,30 @@ from azure_functions_langgraph._validation import ValidationErrorDetail
 LangGraphVersion = Literal["v1", "v2"]
 
 
+def _field_input_names(model: type[BaseModel], name: str) -> tuple[str, ...]:
+    alias = model.model_fields[name].validation_alias
+    names: tuple[str, ...]
+    if isinstance(alias, str):
+        names = (alias,)
+    elif isinstance(alias, AliasChoices):
+        names = tuple(
+            path[0]
+            for path in alias.convert_to_aliases()
+            if len(path) == 1 and isinstance(path[0], str)
+        )
+    elif isinstance(alias, AliasPath):
+        names = tuple(part for part in alias.path if len(alias.path) == 1 and isinstance(part, str))
+    else:
+        names = ()
+    return (*names, name)
+
+
 def _invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
     properties = schema["properties"]
     names = {
         name: next(
             candidate
-            for candidate in (name, field.alias, field.validation_alias, field.serialization_alias)
+            for candidate in (*_field_input_names(model, name), field.serialization_alias)
             if isinstance(candidate, str) and candidate in properties
         )
         for name, field in model.model_fields.items()
@@ -112,10 +132,16 @@ class InvokeRequest(BaseModel):
     @classmethod
     def _omit_null_alternative(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if data.get("input") is not None and data.get("command") is None:
-                return {key: value for key, value in data.items() if key != "command"}
-            if data.get("command") is not None and data.get("input") is None:
-                return {key: value for key, value in data.items() if key != "input"}
+            input_key = next(
+                (key for key in _field_input_names(cls, "input") if key in data), "input"
+            )
+            command_key = next(
+                (key for key in _field_input_names(cls, "command") if key in data), "command"
+            )
+            if data.get(input_key) is not None and data.get(command_key) is None:
+                return {key: value for key, value in data.items() if key != command_key}
+            if data.get(command_key) is not None and data.get(input_key) is None:
+                return {key: value for key, value in data.items() if key != input_key}
         return data
 
     @model_validator(mode="after")
