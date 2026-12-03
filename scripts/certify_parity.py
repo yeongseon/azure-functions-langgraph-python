@@ -19,6 +19,7 @@ from unittest.mock import patch
 import azure.functions as func
 from certify_upstream_examples import BASELINES, ROOT, load_file
 from langchain_core.messages import message_to_dict
+from message_comparison import normalize_message_ids
 from parity_report import Evidence, Observation, compare, fingerprint
 from pydantic import JsonValue
 from upstream_baselines.calculator_model import CalculatorModel
@@ -54,7 +55,8 @@ def calculator_import_blocker() -> str | None:
 
 
 def normalize(value: JsonValue) -> JsonValue:
-    """Unwrap message encodings only; preserve ids, tool arguments and every state field."""
+    """Unwrap messages and canonicalize auto ids; retain explicit ids and state fields."""
+    value = normalize_message_ids(value)
     if isinstance(value, list):
         return [normalize(item) for item in value]
     if isinstance(value, dict):
