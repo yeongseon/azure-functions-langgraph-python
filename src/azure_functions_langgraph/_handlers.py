@@ -243,6 +243,13 @@ def _parse_native_request(
     except (ValueError, RecursionError):
         return _error_response(400, "Invalid JSON body")
 
+    if model is InvokeRequest:
+        from azure_functions_langgraph._validation import validate_resume_structure
+
+        if error := validate_resume_structure(
+            body, max_depth=max_input_depth, max_nodes=max_input_nodes
+        ):
+            return _error_response(400, error)
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:

@@ -190,7 +190,7 @@ async def _read_json_body(req: Any, *, max_request_body_bytes: int) -> Any:
         return _JsonError(413, size_err)
     try:
         return json.loads(raw_body) if raw_body else {}
-    except ValueError:
+    except (ValueError, RecursionError):
         return _JsonError(400, "Invalid JSON body")
 
 
@@ -215,6 +215,13 @@ def _validate_request(
 
     Returns the validated model instance, or a ``_JsonError`` on failure.
     """
+    if model is InvokeRequest:
+        from azure_functions_langgraph._validation import validate_resume_structure
+
+        if error := validate_resume_structure(
+            body, max_depth=max_input_depth, max_nodes=max_input_nodes
+        ):
+            return _JsonError(400, error)
     try:
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
