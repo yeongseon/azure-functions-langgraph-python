@@ -29,22 +29,35 @@ from azure_functions_langgraph._validation import ValidationErrorDetail
 LangGraphVersion = Literal["v1", "v2"]
 
 
-def _invoke_schema(schema: dict[str, Any]) -> None:
+def _invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
     properties = schema["properties"]
-    input_schema = properties["input"].copy()
+    names = {
+        name: next(
+            candidate
+            for candidate in (name, field.alias, field.validation_alias, field.serialization_alias)
+            if isinstance(candidate, str) and candidate in properties
+        )
+        for name, field in model.model_fields.items()
+        if name in {"input", "command", "config"}
+    }
+    input_name, command_name, config_name = (names[name] for name in ("input", "command", "config"))
+    input_schema = properties[input_name].copy()
     input_schema.pop("default", None)
     if "anyOf" in input_schema:
         input_schema.update(input_schema.pop("anyOf")[0])
-    command_schema = properties["command"]["anyOf"][0]
-    properties["input"] = {"anyOf": [input_schema, {"type": "null"}]}
+    command_schema = properties[command_name]["anyOf"][0]
+    properties[input_name] = {"anyOf": [input_schema, {"type": "null"}]}
     schema["oneOf"] = [
-        {"required": ["input"], "properties": {"input": input_schema, "command": {"type": "null"}}},
         {
-            "required": ["command", "config"],
+            "required": [input_name],
+            "properties": {input_name: input_schema, command_name: {"type": "null"}},
+        },
+        {
+            "required": [command_name, config_name],
             "properties": {
-                "input": {"type": "null"},
-                "command": command_schema,
-                "config": {
+                input_name: {"type": "null"},
+                command_name: command_schema,
+                config_name: {
                     "type": "object",
                     "required": ["configurable"],
                     "properties": {
