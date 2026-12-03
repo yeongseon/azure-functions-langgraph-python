@@ -58,41 +58,83 @@ def test_native_command_resumes_original_graph(
             "thread": "approval-true" if index == 0 else "approval-false",
         },
         "final": {**approval.INITIAL, "status": status},
+        "saved_final": {**approval.INITIAL, "status": status},
         "next": [],
     }
     assert {"approval_entries": 1} in observation.events
     assert {"isolated": True} in observation.events
-    assert {"history_has_pending": True} in observation.events
-    assert {"invalid_truthy_status": "approved"} in observation.events
+    assert {"pending_after_resume": False} in observation.events
 
 
-def test_native_http_does_not_decode_command_or_serialize_interrupt(
+def test_native_http_resumes_explicit_commands(
     hosted_approval: ModuleType,
 ) -> None:
     approval = hosted_approval
     # Given a real registered handler, not a mock of graph execution.
     call = approval.handler_transport()
-    # When initial execution is followed by a resume-shaped dictionary.
+    # When initial execution is followed by an explicit resume command.
     observations = approval.hosted_observations(call)
-    # Then native HTTP cannot finish the approval and loses structured interrupts.
-    for observation in observations:
-        assert observation.output["final"]["status"] == "pending"
-        assert observation.output["next"] == ["approval"]
-        assert isinstance(observation.output["initial"]["interrupts"][0], str)
+    # Then both decisions finish while ordinary resume-shaped input remains accepted as state.
+    for observation, status in zip(observations, ("approved", "rejected"), strict=True):
+        assert observation.output["final"]["status"] == status
+        assert observation.output["next"] == []
+        assert observation.output["initial"]["interrupts"] == [approval.QUESTION]
         assert {"negative_http_statuses": [422, 422, 200]} in observation.events
 
 
-def test_demonstrated_resume_mismatch_never_counts_as_pass(comparable_approval: ModuleType) -> None:
+def test_explicit_resume_matches_native_execution(comparable_approval: ModuleType) -> None:
     approval = comparable_approval
     # Given equivalent original graph/checkpointer implementations.
     # When native Command execution is compared with native HTTP transport.
     evidence = approval.run()
-    # Then both valid decisions fail parity instead of silently substituting dict input.
+    # Then both valid decisions match actual output, pending/final state and node re-entry.
+    assert evidence.outcome == "pass"
+    assert all(evidence.comparisons.values())
+    assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
+    assert evidence.backend == "InMemorySaver"
+
+
+def test_saved_final_state_mismatch_fails_parity(comparable_approval: ModuleType) -> None:
+    approval = comparable_approval
+    real_call = approval.handler_transport()
+
+    def corrupt_state(operation: str, payload: dict[str, object]) -> tuple[int, str]:
+        status, body = real_call(operation, payload)
+        if operation == "state":
+            decoded = json.loads(body)
+            if decoded.get("values", {}).get("status") == "rejected":
+                decoded["values"]["status"] = "approved"
+                body = json.dumps(decoded)
+        return status, body
+
+    evidence = approval.run(corrupt_state)
+
     assert evidence.outcome == "fail"
-    assert evidence.comparisons["0:output"] is False
     assert evidence.comparisons["1:output"] is False
     assert evidence.fingerprints["native"] != evidence.fingerprints["hosted"]
-    assert evidence.backend == "InMemorySaver"
+
+
+@pytest.mark.parametrize("replacement", ["", "different-interrupt-id"])
+def test_corrupt_interrupt_identity_fails_parity(
+    comparable_approval: ModuleType, replacement: str
+) -> None:
+    approval = comparable_approval
+    real_call = approval.handler_transport()
+
+    def corrupt_interrupt(operation: str, payload: dict[str, object]) -> tuple[int, str]:
+        status, body = real_call(operation, payload)
+        if operation == "invoke":
+            decoded = json.loads(body)
+            for item in decoded.get("output", {}).get("__interrupt__", []):
+                item["id"] = replacement
+            body = json.dumps(decoded)
+        return status, body
+
+    evidence = approval.run(corrupt_interrupt)
+
+    assert evidence.outcome == "fail"
+    assert evidence.comparisons["0:events"] is False
+    assert evidence.comparisons["1:events"] is False
 
 
 @pytest.mark.parametrize("failure", ["missing", "mismatch", "empty", "wrong-case", "host"])
@@ -101,6 +143,8 @@ def test_invalid_approval_evidence_is_rejected(
 ) -> None:
     report = importlib.import_module("parity_report")
     evidence = approval.run().model_dump(mode="json")
+    if failure == "mismatch":
+        evidence["comparisons"]["0:output"] = False
     path = tmp_path / "parity.json"
     if failure == "empty":
         evidence["comparisons"] = {}
@@ -119,7 +163,9 @@ def test_summary_retains_failed_local_case(approval: ModuleType, tmp_path: Path)
     report = importlib.import_module("parity_report")
     directory = tmp_path / "official_langgraph_interrupt"
     directory.mkdir()
-    (directory / "parity.json").write_text(approval.run().model_dump_json())
+    evidence = approval.run()
+    evidence.comparisons["0:output"] = False
+    (directory / "parity.json").write_text(evidence.model_dump_json())
     assert report.manifest_report(tmp_path, (directory.name,), True) is False
     summary = json.loads((tmp_path / "parity-summary.json").read_text())
     row = next(case for case in summary["cases"] if case["id"] == "interrupt-resume")

@@ -162,6 +162,46 @@ storage. Operators remain responsible for coordinating those writers.
 
 ## Invoke endpoint
 
+### Resuming interrupts
+
+The native `/invoke` body requires exactly one of `input` (a JSON object) or
+`command`. This applies to sync/async `LangGraphApp` and the invoke endpoint on
+`StreamingLangGraphApp`; `/stream` still requires ordinary `input`.
+
+After a checkpointed graph pauses at `interrupt()`, answer it on the **same thread**:
+
+```json
+{
+  "command": {"resume": false},
+  "config": {"configurable": {"thread_id": "conversation-1"}}
+}
+```
+
+The adapter passes `Command(resume=False)` to LangGraph. `command` may contain only
+`resume`, whose value must be non-null JSON: `false`, `0`, strings, lists and
+objects are accepted without boolean coercion. The graph decides their meaning.
+`{"input":{"resume":true}}` remains ordinary state, not a command. A null
+alternative (`command: null` beside valid `input`, or `input: null` beside a
+valid `command`) is treated as absent for model serialization compatibility.
+Both non-null alternatives are rejected. Resuming
+restarts the interrupted node from its beginning; make preceding effects safe
+to repeat. Thread IDs select checkpoints, not authenticated ownership.
+
+Missing/both envelope fields, malformed/null input or command, missing/null resume,
+extra command keys, a missing thread ID for a command, or a graph without a
+checkpointer return sanitized HTTP 422 errors. Existing malformed config/thread
+validation (400), body limits (413), depth/node limits (400, including resume
+payloads), and lock conflicts (409) are unchanged.
+
+Paused runs remain HTTP 200 inside `output`. Each interrupt is encoded as
+`{"value": <JSON value>, "id": "<interrupt ID>"}`, under `output.__interrupt__`
+for default/v1 output and `output.interrupts` for `version: "v2"` (LangGraph 1.1+).
+Persist this structure rather than parsing Python `Interrupt(...)` strings.
+This adds a request form without changing dictionary input semantics; clients
+consuming the former interrupt string fallback must migrate to the structured
+value/id representation. OpenAPI describes mutually exclusive input/command
+branches for both generic and custom graph input schemas.
+
 ### Request
 
 ```

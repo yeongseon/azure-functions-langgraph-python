@@ -19,6 +19,21 @@
       "summary": "Native HTTP baseline for v0.13.0 regenerated from the published wheel; the payload is byte-identical to the earlier tag-source baseline, only provenance changed."
     }
   ],
-  "changes": [],
+  "changes": [
+    {
+      "id": "changed:azure_functions_langgraph:InvokeRequest.input.annotation",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1128"],
+      "rationale": "The input attribute is nullable only for the additive command branch. Existing validated dictionary requests still retain their dictionary input; input alone cannot be null. Null alternative fields are ignored so serialized input and command requests round-trip."
+    },
+    {
+      "id": "changed:azure_functions_langgraph:InvokeRequest.input.default",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1128"],
+      "rationale": "Making the input field optional permits the additive explicit command envelope. Existing dictionary input construction and missing-envelope rejection remain unchanged. Interrupt string consumers must migrate to structured value/id output as documented in docs/usage.md."
+    }
+  ],
   "schema_version": 1
 }

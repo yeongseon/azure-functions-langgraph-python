@@ -21,12 +21,13 @@ from pydantic import ValidationError
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
     admit_request_structure,
+    decode_invoke_input,
     extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
 )
-from azure_functions_langgraph._json import dumps
+from azure_functions_langgraph._json import dumps, encode_interrupts
 from azure_functions_langgraph._run_authorization import (
     native_authorization_status,
     native_authorization_status_async,
@@ -201,11 +202,15 @@ async def _aclose_async_iterator(agen: Any) -> None:
 class _ParsableRequest(Protocol):
     """Structural type for the native invoke/stream request bodies."""
 
-    input: dict[str, Any]
+    @property
+    def input(self) -> dict[str, Any] | None: ...
+
     config: dict[str, Any] | None
 
     @classmethod
-    def model_validate(cls: type[_ParsableRequestT], obj: Any) -> _ParsableRequestT: ...
+    def model_validate(
+        cls: type[_ParsableRequestT], obj: Any, *, context: Any = None
+    ) -> _ParsableRequestT: ...
 
 
 _ParsableRequestT = TypeVar("_ParsableRequestT", bound=_ParsableRequest)
@@ -219,6 +224,7 @@ def _parse_native_request(
     max_input_depth: int,
     max_input_nodes: int,
     allowed_configurable_keys: frozenset[str] = frozenset(),
+    has_checkpointer: bool = True,
 ) -> _ParsableRequestT | func.HttpResponse:
     """Parse and validate a native invoke/stream request body.
 
@@ -238,7 +244,7 @@ def _parse_native_request(
         return _error_response(400, "Invalid JSON body")
 
     try:
-        request = model.model_validate(body)
+        request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
         details = sanitized_validation_errors(exc)
         logger.debug("Native request validation failed: %s", details)
@@ -261,7 +267,7 @@ def _serialize_graph_output(result: Any) -> dict[str, Any]:
     Handles:
     - dict → pass through
     - Pydantic BaseModel → model_dump(mode="json")
-    - dataclass → dataclasses.asdict()
+    - dataclass → dataclasses.asdict() with interrupt leaves normalized
     - other → {"result": str(result)} with warning
     """
     if isinstance(result, dict):
@@ -278,7 +284,7 @@ def _serialize_graph_output(result: Any) -> dict[str, Any]:
     # dataclass
     if dataclasses.is_dataclass(result) and not isinstance(result, type):
         try:
-            return dataclasses.asdict(result)
+            return dict(encode_interrupts(result, dataclasses.asdict(result)))
         except Exception as exc:  # pragma: no cover - defensive fallback
             logger.debug("dataclasses.asdict failed: %s", exc)
 
@@ -318,6 +324,7 @@ def handle_invoke(
     parsed = _parse_native_request(
         req,
         InvokeRequest,
+        has_checkpointer=has_cp,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -358,7 +365,7 @@ def handle_invoke(
     release_error: Exception | None = None
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
-        result = reg.graph.invoke(request.input, config=run_config, **version_kwargs)
+        result = reg.graph.invoke(decode_invoke_input(request), config=run_config, **version_kwargs)
         check_ownership_guard(guard)
         body = dumps({"output": _serialize_graph_output(result)}, allow_nan=False)
     except Exception as exc:
@@ -579,6 +586,7 @@ async def handle_invoke_async(
     parsed = _parse_native_request(
         req,
         InvokeRequest,
+        has_checkpointer=has_cp,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -628,7 +636,9 @@ async def handle_invoke_async(
             run_config, guard = guard_run_config(
                 thread_lock, reg.name, lock_thread_id, lock_token, config
             )
-            result = await reg.graph.ainvoke(request.input, config=run_config, **version_kwargs)
+            result = await reg.graph.ainvoke(
+                decode_invoke_input(request), config=run_config, **version_kwargs
+            )
             check_ownership_guard(guard)
             body = dumps({"output": _serialize_graph_output(result)}, allow_nan=False)
         except Exception as exc:
