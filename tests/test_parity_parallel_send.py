@@ -8,6 +8,7 @@ import socket
 from types import ModuleType
 from unittest.mock import Mock
 
+from langchain_core.tracers.context import tracing_v2_callback_var, tracing_v2_enabled
 from langsmith import tracing_context
 from pydantic import JsonValue
 import pytest
@@ -135,6 +136,7 @@ def test_parallel_source_drift_is_rejected(
         ("LANGSMITH_TRACING_V2",),
         ("LANGCHAIN_TRACING_V2",),
         ("LANGCHAIN_TRACING",),
+        ("LANGCHAIN_HANDLER", "LANGSMITH_TRACING"),
         ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING"),
     ],
 )
@@ -159,6 +161,25 @@ def test_parallel_stays_offline_when_tracing_is_enabled(
     tracer.assert_not_called()
     network.assert_not_called()
     assert dict(os.environ) == environment
+
+
+def test_parallel_ignores_inherited_langchain_tracer(
+    parallel: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given an explicit LangChain tracer, intercept every upload at its client boundary.
+    client = Mock()
+    network = Mock(side_effect=AssertionError("offline runner opened a connection"))
+    monkeypatch.setattr(socket.socket, "connect", network)
+    with tracing_v2_enabled(client=client) as tracer:
+        # When parity runs, its scope must suppress even an existing callback.
+        evidence = parallel.run()
+        assert tracing_v2_callback_var.get() is tracer
+
+    # Then neither native nor hosted execution submitted traces or opened sockets.
+    assert evidence.outcome == "pass"
+    client.create_run.assert_not_called()
+    client.update_run.assert_not_called()
+    network.assert_not_called()
 
 
 def test_parallel_executes_verified_bytes_when_fixture_changes_after_read(
