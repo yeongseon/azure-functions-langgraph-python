@@ -2,6 +2,8 @@
 
 ## Running tests
 
+After completing [Development Setup](development.md#setup):
+
 ```bash
 make test
 ```
@@ -162,8 +164,9 @@ this regression check adds no publisher, release gate or paid CI deployment.
 
 The explicit interrupt selection below records demonstrated unsupported transport,
 not a passing local-host classification. Other unwired cases: conversation/Postgres is `blocked`
-(provider authorization and equivalent database fixtures absent); parallel Send needs
-reducer membership and causal-order probes and stays `unverified`.
+(provider authorization and equivalent database fixtures absent). Parallel Send has
+[standalone native/registered-handler probes](#official-parallel-send-standalone-parity),
+but stays `unverified` in the shared aggregate until roster integration is completed.
 Functional API is wired but blocked by scalar
 input/null replay rejection and scalar state loss, documented in its reproduction.
 Streaming's separate local evidence and limitations
@@ -171,6 +174,48 @@ are documented in the linked case guide; no Azure claim is added.
 The legacy fake/Blob conversation checker remains available outside `--parity`,
 but its differing backends cannot establish original Postgres parity. No adapter
 logic is rewritten to make comparisons pass; mismatches require separate findings.
+
+#### Official parallel Send standalone parity
+
+`scripts/parity_cases/parallel_send.py` compares the manifest's **parallel-send**
+selection without a provider, backend substitution or runtime adapter change.
+The entire official Python fence is retained unchanged in
+`scripts/upstream_baselines/parallel_send.txt`, with the upstream MIT notice in
+`parallel_send.LICENSE`. Source: [LangChain Send fan-out/fan-in example at
+e54c90a1e8f39064161d9ccffe17eda0e5585d40](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx).
+The loader checks the retained source SHA-256 before execution. Schemas,
+`operator.add`, `Send` arguments, nodes, selector and edges are unchanged.
+
+`tests/test_parity_parallel_send.py`, included by ordinary `make test` discovery,
+runs independent native and registered-handler graph instances on
+`{"topic":"jokes"}`. It compares invoke output and every `values` execution
+state: input, generated subjects, all three reducer contributions, final selector.
+The `updates` stream must contain `generate_topics`, exactly three distinct
+`generate_joke` contributions, then `best_joke`. This observes Send routing and
+the fan-in barrier without imposing sibling completion order. Only the worker
+block and the reducer's joke list are canonicalized; multiplicity, topic order,
+state fields and causal phase order are preserved. Buffered SSE must have HTTP
+200, only data frames, and exactly one final `end {}`. No wall-clock concurrency
+or incremental delivery claim follows from those assertions.
+
+Negative tests corrupt real handler results: invoke reducer data, final state,
+worker payloads, missing/duplicate workers, premature join, missing termination
+and error frames must all fail. A sibling/reducer permutation must still pass.
+The standalone typed report records comparisons, fingerprints, source pin and
+full resolved package inventory, without recording environment-variable values.
+
+Classification: deterministic original graph, **baseline-only** with a passed
+registered-handler comparison, not `substituted-partial` or `local-host verified`.
+Checkpoint state/history, nested namespaces and interrupt/resume are not applicable
+to this stateless selection. Existing calculator routing coverage remains unchanged.
+The new tests can also be discovered by the existing whole-suite installed-wheel
+lane, which imports only `scripts/`, not `src/`; that is not a recorded wheel run.
+Dedicated published/candidate certifier selection, real Core Tools execution and
+the aggregate/CI-gating roster require **separate follow-up work**, including
+`scripts/parity_report.py` / `parity_policy.py` and example-job roster changes.
+Those files and workflows are intentionally untouched. The aggregate still marks
+this case unverified rather than treating standalone evidence as gate evidence.
+**Azure not covered: no authorization; no cloud calls were run.**
 
 #### Official interrupt and resume local findings
 

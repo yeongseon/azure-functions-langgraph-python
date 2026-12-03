@@ -97,7 +97,8 @@ gate; existing review and merge requirements remain unchanged.
 ## Development Workflow
 
 Choose the [issue or direct-PR path](#issue-or-direct-pr) first. For changes that
-need a local checkout (rather than the small-correction web-editor path):
+need a local checkout (rather than the small-correction web-editor path), follow
+[Development Setup](docs/development.md#setup) to set up your environment, then:
 
 1. Create a branch from `main`.
    ```bash
@@ -142,19 +143,29 @@ reads the downloaded `dist/` relative to the checkout (not its scratch directory
 The Azure Functions 2.x cells also install the shared compatibility wheel instead
 of building their own. Publishing, release gates and coverage requirements are unchanged.
 
-Before opening a PR, run `ruff format --check <changed-python-files>` (or
-`ruff format <changed-python-files>` to fix them). `make format-check` checks
+Before opening a PR, run `"${HATCH:-hatch}" run ruff format --check <changed-python-files>` (or
+`"${HATCH:-hatch}" run ruff format <changed-python-files>` to fix them). `make format-check` checks
 `src` and `tests` without changing files. CI checks those same trees and also
 reports formatting failures on changed Python files in a dedicated step.
 
 In **Test and Coverage** CI, the blocking coverage gate is pytest's
 `fail_under = 95` on the Python 3.11 matrix cell. Uploading its report to
 Codecov is **non-blocking but visible**: an upload failure emits a warning
-annotation and an actionable job summary, without relaxing the pytest gate.
-Check the upload log for authentication or service/network errors; the owner
-maintains the `CODECOV_TOKEN` repository secret from the Codecov dashboard in
-**Settings > Secrets and variables > Actions**. Fork PRs do not receive repository
-secrets, and Dependabot skips the upload and its failure-reporting step.
+annotation and an actionable job summary, without relaxing the pytest gate or
+changing required checks. A preflight skips uploads for fork PRs (without using
+repository credentials) and when `CODECOV_TOKEN` is empty/unavailable, with distinct
+warnings and summaries. Dependabot-triggered runs skip all Codecov steps.
+
+Eligible runs, including trusted pushes to `main`, use the existing token-based
+upload with `fail_ci_if_error: true`; step-level `continue-on-error` preserves the
+non-blocking reporting policy and the failure reporter inspects the raw outcome.
+A nonempty token only permits an attempt; it does not prove valid authentication.
+Check upload logs for rejected credentials, configuration or service/network errors.
+The owner must verify or renew `CODECOV_TOKEN` from the Codecov dashboard in
+**Settings > Secrets and variables > Actions**, or separately decide to adopt OIDC.
+Never print the token. Restoring reporting still requires an owner-controlled
+main-branch run: record its URL and upload result, and confirm the corresponding
+commit's report in Codecov. Local checks do not verify an external upload.
 
 Integration tests (Azurite, Cosmos) require docker-compose services. The
 Cosmos emulator is known-flaky on GitHub-hosted runners, so CI does not run
@@ -162,8 +173,8 @@ it on push or pull_request: it runs nightly on a schedule and on manual
 `workflow_dispatch`. Contributors touching Cosmos code should run
 `make test-cosmos` locally before merging.
 
-Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and pass
-`HATCH=.venv/bin/hatch`), then `make install`. Routine commands never upgrade pip
+Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and
+`export HATCH=.venv/bin/hatch`), then `make install`. Routine commands never upgrade pip
 or reinstall Hatch. `make doctor` only inspects the existing Hatch environment;
 it installs nothing and fails when prerequisites for `check` or `test` are missing.
 `make check` runs style checks and one type-check pass.
