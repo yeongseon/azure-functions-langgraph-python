@@ -5,8 +5,10 @@ from pathlib import Path
 
 import azure.functions as func
 from langchain_core.messages import message_to_dict
+from pydantic import JsonValue
 
 from tests.example_imports import load_example_file
+from tests.test_message_comparison import normalize_message_ids
 from tests.test_official_langgraph_basic_example import _pristine_upstream_graph
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "existing_function_app"
@@ -17,8 +19,8 @@ def test_existing_app_preserves_triggers_and_upstream_result() -> None:
     module = load_example_file(EXAMPLE / "function_app.py", "_existing_function_app")
     payload = {"messages": [{"role": "human", "content": "Hi"}]}
     baseline = _pristine_upstream_graph().invoke(payload)
-    expected = {
-        "messages": [payload["messages"][0], message_to_dict(baseline["messages"][1])],
+    expected: JsonValue = {
+        "messages": [{**payload["messages"][0]}, message_to_dict(baseline["messages"][1])],
         "extra_field": baseline["extra_field"],
     }
 
@@ -50,4 +52,6 @@ def test_existing_app_preserves_triggers_and_upstream_result() -> None:
     assert existing.status_code == 200
     assert existing.get_body() == b"existing HTTP still works"
     assert response.status_code == 200
-    assert json.loads(response.get_body()) == {"output": expected}
+    assert normalize_message_ids(json.loads(response.get_body())) == normalize_message_ids(
+        {"output": expected}
+    )
