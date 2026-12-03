@@ -441,6 +441,7 @@ def test_nested_duplicate_evidence_fails(parity: Any, tmp_path: Path) -> None:
     "lane,versions",
     [
         ("minimum", {"langgraph": "1.2.25", "langgraph-prebuilt": "1.0.8"}),
+        ("minimum", {"langgraph": "1.0.0+vendor", "langgraph-prebuilt": "1.0.8"}),
         ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9"}),
         ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.9rc1"}),
         ("minimum", {"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8rc1"}),

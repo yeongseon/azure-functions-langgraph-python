@@ -46,9 +46,9 @@ def require_dependencies(environment: dict[str, str], lane: str) -> None:
     prebuilt = Version(environment.get("langgraph-prebuilt", ""))
     match lane:
         case "minimum":
-            valid = SpecifierSet("==1.0.0").contains(graph, prereleases=False) and SpecifierSet(
-                ">=1.0.0,<1.0.9"
-            ).contains(prebuilt, prereleases=False)
+            valid = graph == Version("1.0.0") and SpecifierSet(">=1.0.0,<1.0.9").contains(
+                prebuilt, prereleases=False
+            )
         case "current":
             valid = (
                 SpecifierSet(">=1.0,<2.0").contains(graph, prereleases=False)
