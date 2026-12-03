@@ -427,6 +427,20 @@ def test_selected_case_removed_from_manifest_and_evidence_fails(
     assert manifest_report(tmp_path, ("official_langgraph_basic",), False) is False
 
 
+def test_unselected_resume_is_unverified(parity: Any, tmp_path: Path) -> None:
+    example = "official_langgraph_basic"
+    directory = tmp_path / example
+    directory.mkdir()
+    (directory / "parity.json").write_text(parity.run(example).model_dump_json())
+
+    assert manifest_report(tmp_path, (example,), False)
+
+    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    row = next(case for case in report["cases"] if case["id"] == "interrupt-resume")
+    assert row["status"] == "unverified"
+    assert row["evidence"] == []
+
+
 def test_nested_duplicate_evidence_fails(parity: Any, tmp_path: Path) -> None:
     example = "official_langgraph_basic"
     for parent in (tmp_path, tmp_path / "nested"):

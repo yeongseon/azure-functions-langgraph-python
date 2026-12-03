@@ -77,8 +77,9 @@ The minimum lane reuses the compatibility constraints `langgraph==1.0.0` and
 Basic and calculator must pass. Updates/v2 must pass where supported; only the
 minimum lane's exact, execution-probed legacy-envelope blocker is accepted, and
 it remains `blocked`, never verified. A new blocker on current dependencies fails.
-Functional API and interrupt resume remain labelled main blockers outside this
-gating roster; the report explicitly says they were not probed in that run.
+Functional API remains labelled a main blocker outside this gating roster.
+Interrupt resume is unverified when not selected; the report does not promote
+separate registered-handler evidence to verification for that run.
 Every accepted result must also match its resolved dependency lane: minimum
 requires LangGraph 1.0.0 and compatible prebuilt below 1.0.9; current requires a
 supported LangGraph newer than the floor. Missing versions or wrong-lane results

@@ -85,7 +85,7 @@
       "backend": "InMemorySaver; preserve unchanged for equivalent baseline/host comparison",
       "input": "{'action_details': 'Transfer $500', 'status': 'pending'}, config thread_id='approval-123'; then Command(resume=True) on same thread. False uses a separate fresh interrupted thread.",
       "expected_behavior": "Interrupt contains question/details and pending state; True resumes to approved, False to rejected. Compare thread identity, replay and invalid/missing resume behavior without promising exactly-once side effects.",
-      "status": "unsupported",
+      "status": "baseline-only",
       "evidence": ["docs/testing.md#official-interrupt-and-resume-local-findings", "tests/test_parity_interrupt_resume.py", "scripts/parity_cases/interrupt_resume.py"],
       "issues": [1111, 1114, 1116],
       "runner": "Explicit --parity --examples official_langgraph_interrupt selection; optional --local-host. Compare the original graph/InMemorySaver and v3 driver with explicit HTTP command.resume requests. Structured interrupt values, non-empty checkpoint-stable IDs, returned and saved final state, thread isolation and node re-entry must match for success. Corrupt or incomplete evidence exits nonzero. Default parity selection is unchanged.",
