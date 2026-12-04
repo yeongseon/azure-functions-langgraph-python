@@ -13,15 +13,20 @@ def dumps(value: Any, *, allow_nan: bool = True) -> str:
     return json.dumps(value, default=_default, allow_nan=allow_nan)
 
 
-def dumps_native_stream(value: Any, *, structural: bool = False) -> str:
+def dumps_native_stream(value: Any, *, structural: bool = False, native_json: bool = False) -> str:
     """Encode interrupts and opted-in structured state, retaining legacy custom fallbacks."""
 
     def encode(item: Any) -> Any:
         if isinstance(item, (BaseMessage, BaseModel)):
             return _default(item)
-        if isinstance(item, Interrupt) or (
-            structural and dataclasses.is_dataclass(item) and not isinstance(item, type)
-        ):
+        if isinstance(item, Interrupt):
+            return {
+                field.name: _dataclass_prompt(item.value, preserve_interrupt_fields=True)
+                if field.name == "value" and (structural or native_json)
+                else getattr(item, field.name)
+                for field in dataclasses.fields(item)
+            }
+        if structural and dataclasses.is_dataclass(item) and not isinstance(item, type):
             return {field.name: getattr(item, field.name) for field in dataclasses.fields(item)}
         return _default(item)
 
@@ -52,7 +57,7 @@ def dumps_native_invoke(
     return json.dumps(value, default=encode, allow_nan=allow_nan)
 
 
-def _dataclass_prompt(value: Any) -> Any:
+def _dataclass_prompt(value: Any, *, preserve_interrupt_fields: bool = False) -> Any:
     root = [value]
     copies: dict[int, tuple[Any, Any]] = {}
     pending: list[tuple[Any, Any, Any]] = [(root, 0, value)]
@@ -62,12 +67,19 @@ def _dataclass_prompt(value: Any) -> Any:
         if identity in copies:
             parent[key] = copies[identity][1]
             continue
-        if isinstance(item, Interrupt):
+        if isinstance(item, (BaseMessage, BaseModel)) and preserve_interrupt_fields:
+            parent[key] = item
+            continue
+        if isinstance(item, Interrupt) and not preserve_interrupt_fields:
             item = {"value": item.value, "id": item.id}
         elif dataclasses.is_dataclass(item) and not isinstance(item, type):
-            item = dataclasses.asdict(item)
+            item = (
+                {field.name: getattr(item, field.name) for field in dataclasses.fields(item)}
+                if preserve_interrupt_fields
+                else dataclasses.asdict(item)
+            )
         if isinstance(item, dict):
-            copied = dict(item)
+            copied = dict(item.items()) if preserve_interrupt_fields else dict(item)
             copies[identity] = (item, copied)
             parent[key] = copied
             pending.extend((copied, name, child) for name, child in item.items())
