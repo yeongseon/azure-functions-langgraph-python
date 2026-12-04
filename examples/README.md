@@ -84,8 +84,10 @@ is enforced by `tools/official_example_manifest.py` and its negative tests in
 Validation checks structure, pinned URL/revision consistency and evidence presence,
 not upstream availability, license interpretation or behavioral parity.
 
-The same manifest separately records one optional LangChain `create_agent`
-no-context adoption probe under `adoption_cases`. Its deterministic substituted
+The same manifest separately records optional LangChain `create_agent` and
+Deep Agents `create_deep_agent` no-context adoption probes under `adoption_cases`.
+The [Deep Agents record](../docs/testing.md#deep-agents-research-adoption-probe)
+documents its current-only execution and minimum-version boundary. Their deterministic substituted
 model, installed-wheel handler/local-host evidence, isolated current/minimum
 LangGraph versions and limits are in the
 [testing guide](../docs/testing.md#langchain-create-agent-no-context-adoption-probe).

@@ -6,7 +6,7 @@ hosted through `azure-functions-langgraph` HTTP endpoints.
 Non-selected upstream examples are not certified. The LangGraph roster is limited
 to the seven representative official Python scenarios selected in
 [`examples/official_langgraph_cases.json`](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/official_langgraph_cases.json).
-The manifest and adoption matrix separately record one optional LangChain probe;
+The manifest and adoption matrix separately record optional LangChain and Deep Agents probes;
 it does not expand the seven-case LangGraph aggregate or CI parity gate roster.
 No universal upstream coverage, exhaustive census, provider matrix, or cloud
 certification is claimed.
@@ -53,7 +53,7 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 | Runtime context | Optional per-registration server-owned `context_factory` forwards the typed object on native invoke/stream; explicit selected-method capability required. HTTP top-level `context` is rejected. See [wiring and migration](usage.md#server-owned-runtime-context). Platform retains its separate contract. |
 | State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
 | Event streaming v3 | No native HTTP event-stream v3 contract; not equivalent to v2 stream. |
-| LangChain create_agent / Deep Agents | LangChain basic weather agent: substituted-model no-context installed-wheel handler and local-host probe below. Deep Agents remains unverified. No broader ecosystem certification. |
+| LangChain create_agent / Deep Agents | Bounded substituted-model no-context installed-wheel handler and local-host probes below. Deep Agents current optional lane only; minimum unresolved/unimportable. No broader ecosystem certification. |
 
 See the linked design and roadmap for implementation owners. Do not interpret
 the selected LangGraph example results below as complete LangChain or Deep
@@ -87,8 +87,19 @@ and repeat with `--dependencies current`. Results are under
 | Scenario / API | Pinned upstream source | Original model / backend | Original scenario status | Execution evidence | Hosted differences / substitutions | Blocker / limit |
 | --- | --- | --- | --- | --- | --- | --- |
 | `langchain-create-agent` | [Basic weather quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx) (`e54c90a`) | OpenAI `gpt-6.1-sol` / stateless | substituted-partial | Installed-wheel handler and local Core Tools on both recorded optional dependency lanes | Deterministic state-aware fake model; original construction/tool/prompt retained | No original-provider, context, multi-mode or resume claim; separate from aggregate roster |
+| `deep-agents-quickstart` | [Research quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/deepagents/quickstart.mdx) (`e54c90a`) | OpenAI `gpt-6.1-sol`, Tavily / default state backend | substituted-partial | Current optional lane installed-wheel handlers and Core Tools; minimum blocked before execution | Fake model/search client, explicit StateBackend; original factory/search signature/prompt retained | No original-provider execution, runtime context, multi stream modes, stream resume or subagents claimed |
 
 ## Detailed Scenario Records
+
+### Deep Agents adoption (`deep-agents-quickstart`)
+
+- **Upstream source**: [Quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/deepagents/quickstart.mdx), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`; its Tavily search, Python OpenAI construction and invoke fences are retained in `scripts/upstream_baselines/deep_agents.txt`.
+- **License**: MIT, Copyright (c) 2025 LangChain; adjacent `deep_agents.LICENSE` retains the notice.
+- **Status on main**: **substituted-partial**, a separate adoption case, not a seven-case aggregate or CI roster addition.
+- **Verified scope**: Candidate `0.16.0` built at base `851a900`, Python `3.11.15`, direct versus installed-wheel handler and Core Tools `4.8.0`/Azurite `3.35.0`. One synthetic research input exercises search, `write_file`, `read_file`, final response copied from readback, complete messages/file state and ordered buffered values. Direct and handler share the compiled graph; the host worker constructs another from the same pinned loader. Generated message IDs and validated file timestamps alone are normalized; tool IDs, contents, paths and other state remain compared.
+- **Dependency lanes**: Deep Agents `0.7.44`, LangChain `1.5.2`, LangGraph `1.2.25`, core `1.9.0`, prebuilt `1.1.3`, SDK `0.4.14`, checkpoint `4.3.2`, Pydantic `2.14.4`, Azure Functions `1.26.0`, LangSmith `0.16.8`. Current Deep Agents requires LangGraph `>=1.2.24,<2` and cannot resolve on `1.0.0`. Older Deep Agents `0.2.8`/LangChain `1.0.2` resolves there but cannot import `langgraph.types.Overwrite`; no minimum parity. Optional dependencies never change base floors.
+- **Substitution and limits**: Replace model keyword with `ResearchModel`, Tavily client with deterministic `OfflineSearch`, add explicit `StateBackend`; preserve upstream factory/search/prompt, omit demo invoke/print from construction. No real credentials or external calls; provider SDKs installed transitively are never initialized. Files live only in graph state; no host filesystem backend, shell or sandbox. Only observed file-tool middleware behavior is covered, not planning, skills, summarization, subagent/task namespaces, checkpoints or restart. Explicitly no original-provider execution, runtime context, multi stream modes or stream resume claim; no Azure or incremental delivery evidence.
+- **Reproduction and evidence**: [Deep Agents testing record](testing.md#deep-agents-research-adoption-probe), including exact wheel/hash, pins, failure evidence, safety guards and CLI invalidation negatives. Optional tests skip when Deep Agents is absent.
 
 ### LangChain adoption (`langchain-create-agent`)
 

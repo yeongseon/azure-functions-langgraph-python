@@ -1,5 +1,120 @@
 # Testing
 
+## Deep Agents research adoption probe
+
+One **substituted-partial** official research quickstart, not ecosystem or provider
+certification. Source: [Deep Agents quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/deepagents/quickstart.mdx),
+revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`. The Tavily search fence,
+OpenAI construction fence (de-indented), and invoke fence are concatenated in
+`scripts/upstream_baselines/deep_agents.txt`, with the upstream MIT notice.
+SHA256 `9e90d2de72f1e65b6f2bad12d4ed4362e2adc45dfba648eed44608a82061bd5b`
+is checked before construction. The loader omits demo invoke/print, substitutes
+the model keyword and Tavily client, and adds explicit `StateBackend()`; it keeps
+the original search signature/body, prompt and `create_deep_agent` factory.
+
+Recorded locally on 2026-12-04: Python `3.11.15`, candidate adapter `0.16.0`
+built at base `851a900`, wheel SHA256
+`8a3636ab57975f9e2a97cc9a648f2eedd577132daae9d27ea2931f4a50309c7f`.
+Direct versus installed-wheel handlers and authenticated Core Tools `4.8.0`
+with Azurite `3.35.0` passed all three comparisons. Both fingerprints are
+`70853265f5777cff0dd8718220f1496c0affe3b6fec6b1e43ebf5c3cbade5365`.
+Refreshed reports bind the probe/model bytes with `harness_sha256`
+`9aa571a553d31b479138dd98a0303e01265a3119c26ff93cd2e89fea17f8af30`
+and the installed candidate wheel's RECORD with SHA256
+`51eff76a9307dce7104ce8fe4a6147cdc24a9a1a797ad098d879693aff9be9a0`.
+The archive digest above identifies the wheel installed into this private lane;
+RECORD includes installer metadata and is not the archive digest or an attestation.
+The host retrieves the worker's installed RECORD digest through an authenticated
+probe and requires equality with the controller; same versions alone cannot pass.
+Both processes also require the imported adapter path to match that distribution.
+Only the verified host controller promotes evidence from registered-handler level.
+The host compared installed worker/native inventories and cleaned its owned
+process groups, temporary keys, logs and emulator storage. Missing/wrong keys were
+rejected on both invoke and stream. This is local HTTP
+evidence, not Azure certification or authenticated user ownership.
+
+| Lane | Deep Agents | LangChain | LangGraph | core | prebuilt | SDK | checkpoint | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Current optional | 0.7.44 | 1.5.2 | 1.2.25 | 1.9.0 | 1.1.3 | 0.4.14 | 4.3.2 | Handler and Core Tools pass |
+| Minimum attempted, older optional SDK | 0.2.8 | 1.0.2 | 1.0.0 | 1.9.0 | 1.0.8 | 0.2.15 | 2.1.2 | Resolves and pip check passes, but import fails: missing `langgraph.types.Overwrite` |
+
+Common versions: Azure Functions `1.26.0`, Pydantic `2.14.4`, LangSmith `0.16.8`.
+The current optional SDK cannot resolve at minimum: `deepagents==0.7.44` requires
+`langgraph>=1.2.24,<2`. The older attempt's successful resolver metadata is **not**
+execution compatibility. Neither is the all-package-floor lane. Base dependency
+floors remain unchanged. Current pins are in `deep-agents-current.txt`, including
+transitive provider integrations: `langchain-anthropic==1.8.0`, `anthropic==2.17.0`,
+`langchain-google-genai==4.5.4`, `google-genai==3.7.0`. These are installed by the
+SDK but never initialized or called. Tavily is not installed; no credentials are
+read (its client receives only a temporary offline placeholder).
+
+The single input `What is langgraph?` produces a deterministic search fact.
+The fake model feeds the **actual** search result into upstream `write_file`,
+then calls `read_file` and copies its actual returned content into the final
+answer. The official guide explicitly describes file offloading; no subagent is
+requested by this bounded driver. The supplied backend has no shell capability
+and stores `/research.txt` only inside graph state, not the host filesystem.
+There is no checkpointer or cross-request persistence. Tests forbid socket
+connections and host-filesystem backend construction with inherited tracing on.
+Only file-tool middleware behavior is exercised; no broad middleware certification.
+
+Direct and handler execution use the same compiled graph instance, independently
+invoked without checkpoint state. The Core Tools worker compiles the same fixture
+separately. Complete invoke messages and file state, tool arguments/results/linkage
+and ordered `values` stream states are compared. Native values and exhaustion map
+to comparison events only after all eight message-state transitions and the
+post-write file-state transition are asserted; final-state-only streams fail.
+The native states map
+to comparison `data`/`end`; only the hosted side is buffered SSE. Auto-generated
+message IDs and ISO-validated `created_at`/`modified_at` file timestamps alone are
+normalized. Corrupt arguments, linkage, file state, readback or terminal framing
+must fail. CLI usage errors preserve prior evidence; a valid invocation invalidates
+only its selected output before runtime imports. Repeated outputs select only the
+last path, parent directory must exist and symlinks/nonregular files at the output
+filename are rejected. Parent-directory symlinks are resolved, not rejected;
+the guarantee does not protect against a caller selecting an unintended directory.
+Use an owned output directory, without concurrent modification.
+
+Reproduce after `make build`, using absolute paths and an isolated environment:
+
+```bash
+ROOT="$PWD"
+uv venv --python 3.11 .venv/deep-current
+uv pip install --python .venv/deep-current/bin/python \
+  "$ROOT/dist/azure_functions_langgraph-0.16.0-py3-none-any.whl" \
+  -r scripts/upstream_baselines/deep-agents-current.txt pytest pytest-cov pytest-asyncio
+PYTHON="$ROOT/.venv/deep-current/bin/python"
+uv pip check --python "$PYTHON"
+(cd .venv && env -u PYTHONPATH "$PYTHON" "$ROOT/scripts/certify_upstream_examples.py" \
+  official_deep_agents --parity --evidence "$ROOT/.venv/deep-current-handler.json")
+(cd .venv && env -u PYTHONPATH "$PYTHON" -m pytest -c "$ROOT/tools/wheel-tests.ini" \
+  --import-mode=importlib -p no:cacheprovider "$ROOT/tests/test_parity_deep_agents.py" \
+  "$ROOT/tests/test_parity_deep_agents_cli.py")
+# Choose free ports; storage needs three consecutive ports. Occupied ports fail.
+PATH="$(dirname "$PYTHON"):$PATH" VIRTUAL_ENV="$(dirname "$(dirname "$PYTHON")")" \
+  "$PYTHON" scripts/certify_upstream_host.py official_deep_agents --parity \
+  --host-port 24166 --storage-port 24266 --evidence .venv/deep-current-host.json
+# Negative resolver evidence; nonzero is expected.
+uv pip install --python "$PYTHON" --dry-run 'deepagents==0.7.44' 'langgraph==1.0.0'
+# Separate older minimum attempt; never install into the successful current lane.
+uv venv --python 3.11 .venv/deep-minimum
+uv pip install --python .venv/deep-minimum/bin/python \
+  'deepagents==0.2.8' 'langchain==1.0.2' 'langgraph==1.0.0' \
+  'langgraph-prebuilt==1.0.8' 'langchain-core==1.9.0' 'langgraph-sdk==0.2.15' \
+  'langgraph-checkpoint==2.1.2' 'pydantic==2.14.4' 'langsmith==0.16.8'
+uv pip check --python .venv/deep-minimum/bin/python
+.venv/deep-minimum/bin/python -c 'import deepagents'  # expected missing Overwrite
+```
+
+Reports are local temporary artifacts, not immutable published attestations.
+Manifest `adoption_cases` remains outside the seven-case aggregate and CI parity
+roster. Optional test imports skip in base lanes lacking Deep Agents. No runtime
+code was changed and no adapter defect was reproduced. **No claim** about
+original-provider execution, runtime context, multi stream modes, stream resume,
+subagent/task namespaces, planning, skills, summarization, checkpoints, restart,
+incremental delivery or Azure. Deployment still obeys Functions HTTP/execution
+timeouts; process-local state does not survive worker replacement or scale-out.
+
 ## LangChain create-agent no-context adoption probe
 
 This is a deterministic **substituted-partial** adoption probe, not original-provider
