@@ -1,287 +1,88 @@
 # Roadmap
 
-> **Canonical tracker:** [#410 — adoption-first rolling roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410).
-> This page mirrors that issue for readers browsing the docs. When the two
-> disagree, the issue is authoritative. Last synced: **2026-10-13**.
+> **Canonical tracker:** [#410: adoption-first rolling roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410).
+> Follow that issue for live priority and dependency decisions. Last synced:
+> **2026-12-04**. Earlier completed phases and historical evidence remain in
+> [the previous roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/blob/c8c4f91ca969f4ac722757984b43c8ac18e299e2/docs/roadmap.md).
 
-`azure-functions-langgraph` deploys already-built LangGraph graphs as Azure
-Functions HTTP endpoints. This roadmap is deliberately **adoption-first** and
-treats v1.0 as a **rolling** target: the surrounding ecosystem (LangGraph,
-`azure-functions`, Python) keeps moving, so we certify against a rolling
-minimum/latest window instead of freezing a single pinned stack.
+The product is a thin Azure Functions deployment adapter for existing LangGraph
+Python graphs and Functional API entrypoints. LangChain and Deep Agents graphs
+are adoption targets, not separate runtimes or a claim of universal support.
+Keep the rolling 0.x line, existing package name and documented support tiers.
 
-> First make the existing capability easy to use through real examples and keep
-> the dependency line current. Only then add the remaining runtime features.
-> Reach an **expansion checkpoint** after Service Bus + Durable and re-evaluate
-> toward v1.0 stabilization.
+## Current status (2026-12-04)
 
-## Current status (2026-10-26)
+Native invoke, async invocation, buffered SSE, opt-in true streaming, checkpoint
+integration, Platform compatibility, Service Bus and Durable execution have
+shipped at their declared tiers. Shipped capability is not the same as complete
+upstream API or cloud compatibility. The [upstream compatibility matrix](upstream-compatibility.md)
+records the seven selected scenarios, exact evidence and known gaps.
 
-The expansion checkpoint decision is to consolidate the shipped adapter, not
-add another feature family. Native admission, checkpoint ordering, state-store
-guards and ownership cleanup take precedence. The README is now a concise
-entry point with a package-level Beta classifier; optional Platform, true
-streaming, Service Bus and Durable surfaces remain Experimental. Retain the
-finite SDK support matrix rather than chase Platform parity.
+Candidate wheel 0.16.0 has recorded Functional API local-host parity on the
+minimum and current LangGraph lanes and interrupt/resume parity on the current
+lane. Minimum-version interrupt evidence remains blocked by the upstream v3
+driver; see the [Functional API evidence](testing-functional-task.md) and
+[interrupt evidence](testing.md#official-interrupt-and-resume-local-findings).
+These are not new PyPI or real-Azure certification claims.
 
-Follow the [hardening dispositions](hardening-status.md) and remaining #701
-lifecycle work. #698 is a bounded session/thread-routing proposal, not permission
-to remove mixed-surface locking. No new backend, agent-builder layer, webhook,
-cron or full Store/Platform clone is approved. Future expansion still needs
-concrete user demand and an adapter-owned gap.
-
-#382 remains owner-blocked on credential scope/cutover/revocation; workflow
-hardening alone does not prove it. #371 remains non-blocking external outreach.
-The open Release Please PR is deliberately not merged by this backlog work.
-No new release or Azure deployment certification is claimed by this review.
-
-The adoption-first sequence is complete. Every example phase, runtime-fidelity
-phase, observability phase, true streaming, the Azure-native event-driven
-entrypoint, and the Durable async run lifecycle have shipped. The project is now
-at its **expansion checkpoint** — no new feature family is added automatically.
-Issue [#350](https://github.com/yeongseon/azure-functions-langgraph-python/issues/350)
-is closed after the interpreter-split `azure-functions` 2.x support shipped.
-Closure itself did not certify the deployment path. Its optional Flex Consumption /
-Python 3.13 real-Azure lane has since run green for the **native routes only**
-(2026-11-05, [run 41959779590](https://github.com/yeongseon/azure-functions-langgraph-python/actions/runs/41959779590); see `COMPATIBILITY.md`); Platform routes, true
-streaming and the two-app lock are not certified on 2.x, and the lane stays optional,
-not a release gate. The
-remaining open roadmap tracker is
-[#410](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410),
-which governs adoption and any future expansion rather than naming another
-committed feature family.
-
-[\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408)
-(Durable Functions-backed async run lifecycle) landed in
-[\#453](https://github.com/yeongseon/azure-functions-langgraph-python/pull/453).
-With Service Bus (#409) and Durable async runs (#408) both shipped, the next step
-is the **expansion checkpoint review**, not another feature family — new surfaces
-require concrete external demand per the checkpoint criteria below.
+The earlier Azure Functions SDK 2.x issue [#350](https://github.com/yeongseon/azure-functions-langgraph-python/issues/350)
+is closed. Its optional Flex Consumption / Python 3.13 lane passed on
+2026-11-05 for the **native routes only**
+([run 41959779590](https://github.com/yeongseon/azure-functions-langgraph-python/actions/runs/41959779590)); it is not a release gate.
+Platform routes, true streaming and the two-app lock are not certified by that
+run. See the [finite compatibility policy](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md).
 
 ## Guiding principles
 
-1. **Examples before features.** A new runtime feature is not higher priority
-   than making the current package usable by a first-time Azure/LangGraph
-   developer.
-2. **Every new feature ships with a deployable example.** No feature is complete
-   if users must infer the wiring from unit tests.
-3. **Keep the product boundary crisp.** This is the Azure Functions deployment
-   adapter for already-built LangGraph graphs, not a reimplementation of
-   LangGraph Platform.
-4. **Do not duplicate sibling toolkit packages.** Compose with
-   `azure-functions-logging`, `azure-functions-openapi`, etc. where their
-   responsibilities already exist.
-5. **Real Azure certification matters.** Runtime claims that depend on Functions
-   behavior must be proven on a wheel-installed deployment, not source-tree
-   mocks alone.
-6. **Rolling window, not frozen pins.** Track a rolling minimum-supported
-   version and certify against the current latest for LangGraph / langgraph-sdk
-   / azure-functions / Python (see [\#421](https://github.com/yeongseon/azure-functions-langgraph-python/issues/421)).
-7. **Expansion checkpoint after Service Bus + Durable.** Event Grid, Storage
-   Queue, Timer, MCP, A2A, Store API, webhook/cron, and other attractive
-   surfaces are gated behind an explicit re-evaluation, not automatically in
-   scope.
-
-## Per-surface stability tiers
-
-v1.0 does not require every surface to be stable — it requires each surface to
-**declare** its tier honestly.
-
-| Tier | Meaning | Surfaces |
-| --- | --- | --- |
-| **Stable** | API frozen; breaking change needs a major bump | native invoke/stream/state HTTP endpoints, `LangGraphApp` construction, auth levels |
-| **Beta** | Shape settled, may refine before v1.0 | checkpoint backends, thread locking, async runtime ([\#422](https://github.com/yeongseon/azure-functions-langgraph-python/issues/422)), `version="v2"` pass-through ([\#423](https://github.com/yeongseon/azure-functions-langgraph-python/issues/423)), run observer contract ([\#425](https://github.com/yeongseon/azure-functions-langgraph-python/issues/425)) |
-| **Experimental** | May change or be removed | LangGraph Platform compatibility, Durable async runs ([\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408)), Service Bus trigger ([\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409)) |
-
----
+1. Upstream graph behavior first: compare original and hosted execution, not
+   merely registration or internal CI success.
+2. Use one existing-graph registration path. Fix adapter gaps without rewriting
+   official graph logic or creating a second execution framework.
+3. Reuse the seven selected official scenarios and focused LangChain/Deep Agents
+   probes. Consolidate redundant custom examples; a new standalone app is not a
+   requirement for every feature.
+4. Keep authorization, checkpoint integrity, required CI, installed-wheel and
+   cloud release gates intact. Report blocked or substituted evidence honestly.
 
 ## Development sequence
 
-### Phase 0 — unblock the modern dependency line — **priority: high**
+| Workstream | Current implementation order |
+| --- | --- |
+| Native API | Runtime context [#1162](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1162), multiple stream modes/subgraphs [#1163](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1163), stream JSON/resume [#1164](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1164). Coordinate shared contracts and existing execution helpers. |
+| Ecosystem adoption | LangChain [#1165](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1165), then Deep Agents [#1166](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1166); reuse the shared parity runner and existing examples. |
+| Upstream evidence | [#1110-#1117 and remaining evidence](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410); complete selected cases, including the minimum interrupt driver [#1160](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160). Review v3 event semantics separately; do not substitute v2. |
+| User onboarding | [#913](https://github.com/yeongseon/azure-functions-langgraph-python/issues/913): one minimal existing-graph path, then optional Azure integrations. |
+| Simplification | [#1122](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1122) and [#1135](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1135): actual redundant example/test removal with preserved behavior. |
+| Safety and release reliability | Proceed in parallel: [#989](https://github.com/yeongseon/azure-functions-langgraph-python/issues/989) and [#1098](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1098) checkpoint fencing feasibility, [#882](https://github.com/yeongseon/azure-functions-langgraph-python/issues/882) production evidence, [#995](https://github.com/yeongseon/azure-functions-langgraph-python/issues/995) authorization/telemetry and [#382](https://github.com/yeongseon/azure-functions-langgraph-python/issues/382) owner credential cutover. |
 
-New examples and runtime work must not be built on top of intentionally stale
-dependency ceilings or an unproven release pipeline.
+The [implementation design](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/DESIGN.md#upstream-api-compatibility-design)
+defines the intended HTTP contracts and security boundary. The roadmap does not
+grant authorization for paid provider or cloud runs, change dependency floors,
+or introduce a release commitment.
 
-- [x] [\#333](https://github.com/yeongseon/azure-functions-langgraph-python/issues/333) — release / OIDC certification pipeline *(human-blocked)*
-- [closed] [\#350](https://github.com/yeongseon/azure-functions-langgraph-python/issues/350) — interpreter-split `azure-functions` 2.x cap shipped; optional Flex real-Azure lane green for the native routes only (2026-11-05); not a release gate
-- [x] [\#421](https://github.com/yeongseon/azure-functions-langgraph-python/issues/421) — certify LangGraph 1.2.x / langgraph-sdk 0.4.x and adopt a rolling minimum-version window
+## Per-surface stability tiers
 
-**Exit gate:**
+The [canonical README stability table](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md#stability--rolling-0x-per-surface)
+defines Stable, Beta and Experimental for the rolling 0.x line. A package-level
+Beta classifier is not a promise that every optional feature is production-ready.
 
-- Release pipeline certified.
-- LangGraph 1.2.x + langgraph-sdk 0.4.x resolved, tested, and certified; rolling minimum window documented.
-- `azure-functions` 2.x CI + wheel + real-Azure certification green on a plan supporting the target Python.
-- Dependency caps raised only after proof.
+## Expansion checkpoint after Service Bus and Durable
 
----
-
-### Phase 1 — adoption-first examples — **priority: medium**
-
-These form one obvious learning path in the main README and `examples/README.md`.
-
-1. Real Azure OpenAI agent — [x] [\#402](https://github.com/yeongseon/azure-functions-langgraph-python/issues/402)
-2. Stateful conversation / thread memory — [x] [\#403](https://github.com/yeongseon/azure-functions-langgraph-python/issues/403)
-3. Tool-calling agent — [x] [\#404](https://github.com/yeongseon/azure-functions-langgraph-python/issues/404)
-4. Production persistent Azure OpenAI agent — [x] [\#405](https://github.com/yeongseon/azure-functions-langgraph-python/issues/405)
-
-**Documentation gate:**
-
-- [x] Main README has a visible **Recommended learning path**: #402 → #403 → #404 → #405.
-- [x] Every example is a standalone Azure Functions app with `function_app.py`, `host.json`, `requirements.txt`, `local.settings.json.example`, README, and smoke coverage.
-- [x] Examples import/test against a built wheel where practical.
-- [x] No example requires cloud credentials merely to pass CI.
-- [x] At least #402 and #405 have a documented real-Azure verification path.
-
----
-
-### Phase 2 — runtime correctness & production fidelity — **priority: medium**
-
-Close the gaps between what the runtime claims and what production users need,
-each shipping with the example that proves it.
-
-5. Native async ainvoke/astream — [x] [\#422](https://github.com/yeongseon/azure-functions-langgraph-python/issues/422) *(Beta tier)*
-6. `version="v2"` pass-through — [x] [\#423](https://github.com/yeongseon/azure-functions-langgraph-python/issues/423) *(Beta tier)*
-7. Production example thread-lock wiring + DESIGN.md refresh — [x] [\#424](https://github.com/yeongseon/azure-functions-langgraph-python/issues/424)
-
----
-
-### Phase 3 — observability foundation — **priority: low**
-
-8. Run-lifecycle observer contract — [x] [\#425](https://github.com/yeongseon/azure-functions-langgraph-python/issues/425) (#407a)
-9. Application Insights / OpenTelemetry integration — [x] [\#407](https://github.com/yeongseon/azure-functions-langgraph-python/issues/407) (#407b)
-
-**Exit gate:** operators can correlate one Azure Functions invocation to one
-LangGraph run/thread and diagnose duration/failure without enabling sensitive
-payload logging.
-
----
-
-### Phase 4 — true HTTP streaming — **priority: low**
-
-10. Opt-in true streaming transport — [x] [\#406](https://github.com/yeongseon/azure-functions-langgraph-python/issues/406)
-
-Classic `LangGraphApp` stays backward compatible; opt-in ASGI/streaming
-transport via `StreamingLangGraphApp`; first chunk proven to arrive before
-completion; deployable streaming example (`examples/true_streaming_agent`).
-
-**Exit gate:** "true streaming" means measured incremental delivery, not merely
-`Content-Type: text/event-stream`.
-
----
-
-### Phase 5 — Azure-native event-driven entrypoint — **priority: low**
-
-11. Azure Service Bus → LangGraph trigger adapter — [x] [\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409)
-
-Reordered **before** Durable: an event-driven ingress is a more common
-Azure-native deployment mode than long-running async orchestration, and it
-exercises the correlation/thread-lock/telemetry surfaces the async work reuses.
-Queue trigger; explicit message → graph input and correlation/session →
-`thread_id` mapping; retry/dead-letter preservation; standalone example.
-*(Experimental tier.)*
-
----
-
-### Phase 6 — asynchronous run lifecycle — **priority: low**
-
-12. Optional Durable Functions-backed async runs — [x] [\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408)
-
-**Not** a Durable reimplementation of LangGraph topology. Create async run,
-poll status/result, cancel with documented semantics, survive disconnect of the
-initiating HTTP request. Deterministic orchestrator; graph/LLM/tool code in
-activity context; reuse checkpointer + thread lock; real Azure
-timeout/cancellation documented from evidence; no "unlimited execution" claim.
-*(Experimental tier.)*
-
----
-
-## Expansion checkpoint after #408 / #409
-
-Once Service Bus ([\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409)) and Durable async runs ([\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408))
-are complete, **do not automatically add another feature family.** Hold an
-explicit **expansion checkpoint** to re-evaluate toward v1.0 rather than
-continuing into:
-
-```text
-Event Grid
-Storage Queue
-Timer / cron
-Webhooks
-MCP server
-A2A server
-LangGraph BaseStore API clone
-full LangGraph Platform parity
-new checkpointer families without demonstrated demand
-```
-
-New feature proposals past this checkpoint should require concrete evidence:
-repeated external user requests, GitHub issue/community demand, cookbook usage
-proving a real scenario, or a clear gap that cannot be solved cleanly in
-user-land or a sibling package.
-
-## Stability & expansion checkpoint
-
-After the expansion checkpoint, hold a stability review (a rolling milestone, not
-a frozen v1.0 gate) and prioritize:
-
-- [ ] Public API review / naming consistency, with each surface's stability tier declared.
-- [ ] Dependency bounds and rolling minimum/latest compatibility lanes ([\#421](https://github.com/yeongseon/azure-functions-langgraph-python/issues/421)).
-- [ ] Real-Azure release certification reliability.
-- [ ] Security review of auth, message inputs, storage, serialization, and telemetry.
-- [ ] Error contract consistency across native/Platform/streaming/trigger surfaces.
-- [ ] Example smoke coverage and stale-example detection.
-- [ ] Performance / cold-start baseline.
-- [ ] Documentation consolidation so README stays short and examples/docs are canonical.
-- [x] Rolling 0.x version-stability policy adopted ([\#426](https://github.com/yeongseon/azure-functions-langgraph-python/issues/426)).
-- [ ] PyPI packaging/release gate hardening.
-- [ ] External discoverability: official LangGraph docs/discussion/listing where appropriate.
-- [ ] Measure adoption using PyPI download trend + external GitHub activity, while recognizing CI downloads inflate raw PyPI counts.
+No automatic expansion into new trigger families, a general agent runtime,
+full Platform/Store API replication or new checkpointer families. Reconsider a
+bounded adapter-owned gap only with evidence of user demand or a supported
+contract defect. Keep external-contributor reservations and the independent
+repository boundary.
 
 ## Success criteria
 
-The roadmap is successful when a new user can follow this path without
-source-code archaeology:
+- Existing upstream graph logic remains unchanged when hosted.
+- One clear installation, registration, local invocation and deployment path.
+- Verified Native API behavior, including applicable state, tools, interrupt
+  and streaming semantics, with evidence scoped to actual artifacts and runtimes.
+- A smaller example catalog and proportionate regression suite.
+- Documented security, persistence and deployment limits rather than unsupported
+  claims of complete compatibility.
 
-```text
-install
-  -> deploy Azure OpenAI agent
-  -> add conversation state
-  -> add tools
-  -> make state production-persistent
-  -> run async graphs natively
-  -> observe runs in Azure
-  -> opt into true streaming
-  -> consume Service Bus events if needed
-  -> run long async lifecycles if needed
-```
-
-## Ordered checklist
-
-- [x] [\#333](https://github.com/yeongseon/azure-functions-langgraph-python/issues/333) — release / OIDC certification pipeline *(P0, human-blocked)*
-- [closed] [\#350](https://github.com/yeongseon/azure-functions-langgraph-python/issues/350) — interpreter-split Azure Functions 2.x support; optional Flex lane green for the native routes only (2026-11-05), not a release gate (P0)
-- [x] [\#421](https://github.com/yeongseon/azure-functions-langgraph-python/issues/421) — LangGraph 1.2.x / sdk 0.4.x certification + rolling window (P0)
-- [x] [\#402](https://github.com/yeongseon/azure-functions-langgraph-python/issues/402) — Azure OpenAI example
-- [x] [\#403](https://github.com/yeongseon/azure-functions-langgraph-python/issues/403) — conversation memory example
-- [x] [\#404](https://github.com/yeongseon/azure-functions-langgraph-python/issues/404) — tool-calling example
-- [x] [\#405](https://github.com/yeongseon/azure-functions-langgraph-python/issues/405) — production persistent agent example
-- [x] [\#422](https://github.com/yeongseon/azure-functions-langgraph-python/issues/422) — native async ainvoke/astream (P1)
-- [x] [\#423](https://github.com/yeongseon/azure-functions-langgraph-python/issues/423) — `version="v2"` pass-through (P1)
-- [x] [\#424](https://github.com/yeongseon/azure-functions-langgraph-python/issues/424) — production example thread-lock wiring + DESIGN.md refresh (P1)
-- [x] [\#425](https://github.com/yeongseon/azure-functions-langgraph-python/issues/425) — run-lifecycle observer contract / #407a (P2)
-- [x] [\#407](https://github.com/yeongseon/azure-functions-langgraph-python/issues/407) — Application Insights / OpenTelemetry integration / #407b (P2)
-- [x] [\#406](https://github.com/yeongseon/azure-functions-langgraph-python/issues/406) — true HTTP streaming (P2)
-- [x] [\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409) — Service Bus trigger (P2)
-- [x] [\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408) — Durable async run lifecycle (P2)
-- [x] [\#426](https://github.com/yeongseon/azure-functions-langgraph-python/issues/426) — rolling 0.x version-stability policy (P2)
-- [ ] Expansion checkpoint → v1.0 stabilization / adoption phase; no automatic feature expansion
-
-## Related completed work
-
-- #144 — earlier infrastructure-oriented example expansion
-- #378 — true-streaming architecture/design tracker
-- #339 — core adapter vs experimental Platform compatibility boundary
-
-## Priority
-
-**Roadmap priority: medium.** Execution priority is defined per phase above; Phase 0
-([\#333](https://github.com/yeongseon/azure-functions-langgraph-python/issues/333), [\#350](https://github.com/yeongseon/azure-functions-langgraph-python/issues/350), [\#421](https://github.com/yeongseon/azure-functions-langgraph-python/issues/421)) is P0.
+See the [tutorial](tutorial-5-min.md), [compatibility matrix](upstream-compatibility.md)
+and [live roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410).

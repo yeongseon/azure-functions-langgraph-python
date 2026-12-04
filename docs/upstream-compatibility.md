@@ -29,7 +29,7 @@ Core Tools on 2026-12-04: Functional API passed minimum and current LangGraph;
 interrupt/resume passed current but was blocked by the missing native v3 driver
 on minimum. Under this request's both-cases condition the CI roster/policy is
 unchanged; Functional API independently passed both lanes and can be considered
-in the separate roster follow-up #1120. See [the recorded commands and wheel identity](testing-functional-task.md#candidate-local-host-evidence-2026-12-04)
+for a separate roster update under the [shared parity runner](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1111). The initial installed-wheel CI work in #1120 is closed. See [the recorded commands and wheel identity](testing-functional-task.md#candidate-local-host-evidence-2026-12-04)
 and [minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 
 ## Native HTTP API boundary
@@ -48,7 +48,7 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 | Event streaming v3 | No native HTTP event-stream v3 contract; not equivalent to v2 stream. |
 | LangChain create_agent / Deep Agents | Structurally plausible via graph registration; direct ecosystem-specific hosted parity not yet verified. |
 
-See the linked design and roadmap for implementation owners. Do not interpret
+See the linked design and [live roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410) for implementation owners. The [agent adoption probe](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1165) and [Deep Agents probe](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1166) extend coverage of those entrypoints without expanding the seven-case official LangGraph catalog. Do not interpret
 the selected LangGraph example results below as complete LangChain or Deep
 Agents certification.
 

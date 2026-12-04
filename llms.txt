@@ -14,21 +14,19 @@
 
 ## What It Does
 
-Thin adapter that deploys LangGraph StateGraph agents as Azure Functions HTTP endpoints.
-Handles invoke, buffered SSE streaming, thread/run management, and state persistence — all from
-a two-line registration API.
+Thin deployment adapter for existing LangGraph Python graphs and Functional API workflows. Register the graph unchanged; native invoke, buffered SSE, and capability-dependent state inspection are core routes. Platform thread/run management is optional. LangChain and Deep Agents direct-host parity remains unverified.
 
 ## Core API
 
 - `LangGraphApp` — Main application class. Registers graphs and creates Azure Function routes.
-- `LangGraphApp.register(graph, name)` — Register a compiled LangGraph StateGraph.
+- `LangGraphApp.register(graph, name)` — Register a sync or async invocable graph; opt in to `native_json=True` for non-dictionary invoke/state values.
 - `LangGraphApp.function_app` — The Azure FunctionApp instance to export.
 - `StreamingLangGraphApp` — Experimental native true-SSE app using the `streaming` extra.
 
 ## Key Concepts
 
-- Protocol-based: any object with `invoke()` works (typically `StateGraph.compile()`)
-- Automatic HTTP routes: invoke, stream, threads, runs, state, health
+- Protocol-based registration checks `invoke()` or `ainvoke()`; it does not certify every method or input type
+- Native HTTP routes: invoke, stream and state where supported, health; Platform threads/runs require opt-in
 - Checkpointer-agnostic: bring your own (MemorySaver, AzureBlobCheckpointSaver, etc.)
 - Per-graph auth level override
 - LangGraph Platform SDK compatible routes (optional)
@@ -51,6 +49,8 @@ app = gapp.function_app  # export this
 ```
 
 ## Documentation
+
+- [Upstream API and evidence boundary](https://yeongseon.dev/azure-functions-python/langgraph/upstream-compatibility/)
 
 - [Getting Started](https://yeongseon.dev/azure-functions-python/langgraph/getting-started/)
 - [API Reference](https://yeongseon.dev/azure-functions-python/langgraph/api/)

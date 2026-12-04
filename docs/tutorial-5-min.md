@@ -29,7 +29,7 @@ A LangGraph graph exposed as Azure Functions HTTP endpoints:
 ## Prerequisites
 
 - **git**, **bash** (commands below use bash syntax), and **curl**
-- **Python 3.11+**, available as `python3.11` below (substitute your installed 3.11+ executable)
+- **Python 3.11-3.14**, available as `python3.11` below (substitute a supported executable)
 - **Network access** to GitHub, PyPI, and the Core Tools extension-bundle download
 - **[Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local) v4** (`func`)
 - For the deploy step only: an **Azure subscription** and the **[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)** (`az`)
@@ -40,7 +40,7 @@ outside the timed steps; the step durations are estimates, not a reproducible be
 Verify the tooling is present:
 
 ```bash
-python3.11 --version   # 3.11 or newer; no pre-venv `python` alias required
+python3.11 --version   # 3.11-3.14; no pre-venv `python` alias required
 func --version     # 4.x
 ```
 
@@ -158,8 +158,8 @@ curl -sN -X POST http://localhost:7071/api/graphs/simple_agent/stream \
 > same calls (`./health.sh`, `./invoke.sh`, `./stream.sh`) and also work against a
 > deployed app via `BASE=` and `FUNCTION_KEY=`.
 
-That's the local loop — **compile a graph → expose as HTTP → run → call** — in
-under 5 minutes.
+That's the local loop — **compile a graph → expose as HTTP → run → call**.
+Five minutes is a target, not a guarantee; see the [measured first-run baseline](onboarding-baseline.md) for the actual timings and limits.
 
 ## Step 5 — Deploy to Azure (2 min)
 
@@ -312,7 +312,8 @@ example's `requirements.txt` (Core Tools + curl), run
 
 - [Configuration](configuration.md) — auth levels, per-graph overrides, route prefix; [choose an optional capability](configuration.md#choose-an-optional-capability) for streaming, persistence or Durable
 - [Usage Guide](usage.md) — full endpoint reference and request/response formats
-- [Start from your own project](getting-started.md#start-from-a-new-functions-project): scaffold with `func init` and add the graph
+- [Register an existing graph](getting-started.md#register-an-existing-graph), or [start from your own project](getting-started.md#start-from-a-new-functions-project) with `func init`.
+- [Upstream compatibility](upstream-compatibility.md): select a representative scenario, then use optional Azure-specific recipes only as needed.
 - **Optional, only when you need them:**
     - [Deployment (advanced guide)](deployment.md): Premium, Blob/Table storage, `platform_compat`
     - [Production Guide](production-guide.md): persistence, distributed locks, Managed Identity, hardening

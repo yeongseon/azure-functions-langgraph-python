@@ -124,23 +124,25 @@ process-local defaults, scanning searches and unavailable async lifecycle calls.
 
 ## Recommended learning path
 
-Optional, after the [default path](docs/tutorial-5-min.md). These are independent,
-capability-focused apps, not cumulative production templates or prerequisites:
+After the [default path](docs/tutorial-5-min.md), bring your own compiled graph.
+The [official LangGraph adaptation](examples/official_langgraph_basic/) shows
+minimal registration wiring; the [upstream compatibility matrix](docs/upstream-compatibility.md)
+records representative Graph API, Functional API, interrupt, streaming, memory
+and parallel cases, including unverified or substituted behavior.
 
-1. [Azure OpenAI agent](examples/azure_openai_agent/)
-2. [Conversation memory](examples/conversation_memory/)
-3. [Tool calling](examples/tool_calling_agent/)
-4. [Persistent production wiring](examples/production_persistent_agent/)
+Choose an Azure-specific recipe only when you need it:
 
-For one observed keyless deployment and its measured limitations, see the
-[Flex Consumption + Blob production reference](docs/production-reference.md).
-It records one successful live run, not repeatability or release certification.
+- [Azure OpenAI](examples/azure_openai_agent/) for model-provider wiring.
+- [Conversation memory](examples/conversation_memory/) for a local stateful graph,
+  or [tool calling](examples/tool_calling_agent/) for tool/OpenAPI wiring.
+- [Persistent production wiring](examples/production_persistent_agent/) and the
+  [Flex Consumption + Blob reference](docs/production-reference.md) for deployment
+  tradeoffs, identity and shared state. Historical live runs are scoped evidence,
+  not universal scale-out or release certification.
 
-Also optional: [an official LangGraph guide graph hosted with minimal changes](examples/official_langgraph_basic/), an official-example adaptation (not one of the custom examples above).
-
-Examples support deterministic fake models without cloud credentials. For
-Platform thread storage, the tested [Managed Identity storage recipe](examples/managed_identity_storage/)
-wires Azure Table explicitly. State separation is not authenticated ownership.
+These are independent recipes, not prerequisites or a progression through every
+custom app. The [optional capability guide](docs/configuration.md#choose-an-optional-capability)
+explains when streaming, persistence or Durable are needed.
 
 ## Documentation
 

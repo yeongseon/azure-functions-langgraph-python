@@ -83,8 +83,8 @@ not because Functional API failed. Its summary retains Functional API as
 [focused minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 The explicit CI parity roster is unchanged under this request's condition that
 both cases first pass both lanes. Functional API itself passed both lanes;
-independent roster expansion remains possible under
-[#1120](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1120).
+independent roster expansion remains possible under the
+[shared parity runner](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1111). The initial installed-wheel CI work in #1120 is closed.
 
 The original reports remain locally in `/tmp/opencode/parity-1114-current/` and
 `/tmp/opencode/parity-1114-minimum/`, separate from the fresh rerun directories.

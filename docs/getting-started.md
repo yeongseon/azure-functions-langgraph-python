@@ -1,12 +1,41 @@
 # Quickstart
 
-This guide walks you through deploying a LangGraph agent as Azure Functions HTTP endpoints in under 5 minutes.
+Register an existing LangGraph graph with Azure Functions, or build a minimal graph if you are new to LangGraph. For the complete local-to-Azure walkthrough, follow the [5-minute tutorial](tutorial-5-min.md); timing depends on the environment and prerequisites.
 
 ## Prerequisites
 
-- Python 3.11+
+- Python 3.11-3.14 (see [Installation](installation.md) for the declared range)
 - Azure Functions Core Tools installed
 - `azure-functions-langgraph` installed (see [Installation](installation.md))
+
+## Register an existing graph
+
+If your Functions project already has a compiled graph or invocable workflow,
+keep the graph implementation and its configured tools, model and checkpointer
+unchanged. Import the existing graph in `function_app.py` and register it:
+
+```python
+from azure_functions_langgraph import LangGraphApp
+from my_agent import graph
+
+langgraph_app = LangGraphApp()
+langgraph_app.register(graph, "agent")
+app = langgraph_app.function_app
+```
+
+Replace `my_agent` with your own module. With `host.json`, local settings and
+dependencies in place, run `func start` and POST to `/api/graphs/agent/invoke`
+using the graph's JSON input inside the `input` envelope. Graphs that require
+non-dictionary invoke inputs use `native_json=True` on a package version that
+supports it. Native stream input is still dictionary-only at the documented
+compatibility baseline. For checkpointed graphs, supply an allowed
+`config.configurable.thread_id` and enforce thread ownership in deployed apps.
+
+If you already export an Azure Functions `FunctionApp` with other triggers,
+use the experimental [Blueprint composition](usage.md#existing-app-composition-experimental)
+instead of exporting a second app. Check [upstream compatibility](upstream-compatibility.md)
+before relying on additional APIs. LangChain and Deep Agents direct-host parity
+is not yet verified.
 
 ## Start from a new Functions project
 

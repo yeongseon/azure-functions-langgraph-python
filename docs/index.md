@@ -5,7 +5,7 @@
 [![CI](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml/badge.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/LICENSE)
 
-Deploy [LangGraph](https://github.com/langchain-ai/langgraph) agents as **Azure Functions** HTTP endpoints with zero boilerplate.
+Deploy existing [LangGraph](https://github.com/langchain-ai/langgraph) graphs as **Azure Functions** HTTP endpoints with minimal hosting wiring. This is a deployment adapter, not an agent-building framework.
 
 > **Rolling 0.x, per surface** — the package is **Beta**. `LangGraphApp`, the
 > native invoke/stream/state endpoints and auth levels are Stable; checkpoint
@@ -22,7 +22,7 @@ Deploy [LangGraph](https://github.com/langchain-ai/langgraph) agents as **Azure 
 - **Stream endpoint** — `POST /api/graphs/{name}/stream` for buffered SSE responses (not incremental tokens; true streaming is the experimental `StreamingLangGraphApp`)
 - **Health endpoints** — anonymous `GET /api/health` liveness probe (`{"status": "ok"}`) plus protected `GET /api/health/details` listing registered graphs with checkpointer status
 - **Secure by default** — routes use the Azure Functions `FUNCTION` auth level (a function key); the `/api` prefix must match `routePrefix` in `host.json`
-- **Protocol-based** — works with any object that has `invoke()` and `stream()` methods
+- **Protocol-based** — registration accepts synchronous or asynchronous invocable graphs; additional operations depend on graph capabilities. See [upstream compatibility](upstream-compatibility.md).
 - **Checkpointer pass-through** — thread-based conversation state via LangGraph's native config
 
 ## Quick example
@@ -77,8 +77,7 @@ use the package.
 5. **Reference** — [API](api.md), [configuration](configuration.md), [usage](usage.md), [architecture](architecture.md)
 6. **Troubleshooting** — [common issues](troubleshooting.md) and the [FAQ](faq.md)
 
-**Examples** are grouped in the navigation as Beginner, Production and Advanced;
-the [`simple_agent` walkthrough](examples/simple_agent.md) is the smallest one.
+**Already have a graph?** Use the [existing-graph registration path](getting-started.md#register-an-existing-graph). The [upstream compatibility matrix](upstream-compatibility.md) is the starting point for official LangGraph scenarios and current API limits, including the still-unverified LangChain and Deep Agents adoption targets. The [`simple_agent` walkthrough](examples/simple_agent.md) is a minimal introduction; Azure-specific examples are optional.
 
 Maintaining or contributing? See the **Maintainers** section in the navigation
 ([contributing guidelines](contributing.md), [release process](release_process.md), and so on).

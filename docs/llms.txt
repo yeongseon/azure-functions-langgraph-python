@@ -10,7 +10,7 @@ Part of the **Azure Functions Python DX Toolkit**. Deploy compiled LangGraph gra
 - [Configuration](https://yeongseon.dev/azure-functions-python/langgraph/configuration/): Configure graph deployment.
 
 ## User Guide
-- [Usage](https://yeongseon.dev/azure-functions-python/langgraph/usage/): Decorator reference and graph wiring.
+- [Usage](https://yeongseon.dev/azure-functions-python/langgraph/usage/): Native endpoint contracts and graph wiring.
 - [Architecture](https://yeongseon.dev/azure-functions-python/langgraph/architecture/): How graphs map to endpoints.
 
 ## Deployment
@@ -19,6 +19,7 @@ Part of the **Azure Functions Python DX Toolkit**. Deploy compiled LangGraph gra
 - [Production Guide](https://yeongseon.dev/azure-functions-python/langgraph/production-guide/): Production hardening.
 
 ## Reference
+- [Upstream compatibility](https://yeongseon.dev/azure-functions-python/langgraph/upstream-compatibility/): Verified scenarios, current Native HTTP limits, and unverified LangChain/Deep Agents adoption targets.
 - [API Reference](https://yeongseon.dev/azure-functions-python/langgraph/api/): Public API surface.
 - [Simple Agent Example](https://yeongseon.dev/azure-functions-python/langgraph/examples/simple_agent/): End-to-end agent.
 - [FAQ](https://yeongseon.dev/azure-functions-python/langgraph/faq/): Frequently asked questions.

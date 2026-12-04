@@ -61,6 +61,8 @@ class LangGraphApp:
         request_model: type[BaseModel] | None = None,
         response_model: type[BaseModel] | None = None,
         async_mode: bool = False,
+        allowed_configurable_keys: frozenset[str] = frozenset(),
+        native_json: bool = False,
     ) -> None: ...
 
     @property
@@ -102,18 +104,22 @@ class CloneableGraph(Protocol):
 from azure_functions_langgraph import InvokeRequest, InvokeResponse, StreamRequest, HealthResponse, GraphInfo, ErrorResponse, StateResponse
 
 class InvokeRequest(BaseModel):
-    input: dict[str, Any]
+    input: dict[str, Any] | None = None
+    command: ResumeCommand | None = None
     config: dict[str, Any] | None = None
+    version: Literal["v1", "v2"] | None = None
 
 class InvokeResponse(BaseModel):
-    output: Any
-    metadata: dict[str, Any] | None = None
+    output: dict[str, Any]
 
 class StreamRequest(BaseModel):
     input: dict[str, Any]
     config: dict[str, Any] | None = None
     stream_mode: str = "values"
+    version: Literal["v1", "v2"] | None = None
 ```
+
+These are abbreviated field shapes, not replacement model implementations. Native invoke requires dictionary input or explicit command.resume (with an enabled checkpointer and thread ID). Opt-in native_json supports scalar/list/null invoke and state. Stream still requires dictionary input and a single mode. Native HTTP does not forward runtime context, expose v3 event streaming, or offer generic state-update/history endpoints. See the [upstream compatibility matrix](https://yeongseon.dev/azure-functions-python/langgraph/upstream-compatibility/); LangChain and Deep Agents direct-host parity is not yet verified.
 
 ### Checkpointers (Optional)
 
@@ -232,7 +238,7 @@ app = gapp.function_app
 1. Thin adapter — wraps LangGraph, doesn't replace it
 2. Zero boilerplate — `register()` + `function_app` is the entire API
 3. LangGraph conventions first — input/output follow LangGraph patterns
-4. Azure Functions native — v2 programming model, no intermediate framework
+4. Azure Functions native — v2 programming model; true HTTP streaming is a separate optional ASGI app
 5. Checkpointer-agnostic — users bring their own
 
 ## Limitations
@@ -241,8 +247,8 @@ app = gapp.function_app
   `StreamingLangGraphApp` uses the app-wide FastAPI/ASGI transport to flush
   native SSE frames incrementally; it cannot be mixed with classic routes in
   the same function app.
-- Azure Blob checkpointer is synchronous (single-writer assumed)
-- `MemorySaver` loses state on process restart (use Azure Blob for persistence)
+- Azure Blob checkpointer has sync and async methods; shared writers require the documented distributed lock/topology, and Blob marker leases do not fence checkpoint writes after loss
+- `MemorySaver` loses state on process restart (choose a supported persistent checkpointer when needed)
 
 ## Ecosystem
 

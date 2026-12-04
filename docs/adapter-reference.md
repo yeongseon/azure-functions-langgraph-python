@@ -22,7 +22,7 @@ Read this in: [한국어](https://github.com/yeongseon/azure-functions-langgraph
 >
 > | Surface | Tier | What it means |
 > | --- | --- | --- |
-> | Core — `LangGraphApp` construction, native invoke / stream / state HTTP endpoints, auth levels | **Stable** | API frozen; a breaking change warrants a major bump |
+> | Core — `LangGraphApp` construction, native invoke / stream / state HTTP endpoints, auth levels | **Stable** | Preserve supported calls; incompatible changes require explicit classification and migration under the rolling 0.x policy |
 > | Checkpoint backends, thread locking, native async runtime (`ainvoke`/`astream`), `version="v2"` pass-through, `RunObserver` contract | **Beta** | Shape settled; may be refined before v1.0 |
 > | LangGraph Platform compatibility, true HTTP streaming, Azure Service Bus trigger, Durable async run lifecycle | **Experimental** | May change or be removed between minor releases |
 
@@ -176,7 +176,7 @@ implement SDK lifecycle calls; see the
 
 This package is a **deployment adapter** — it wraps LangGraph, it does not replace it.
 
-> Internally, graph registration remains protocol-based (`LangGraphLike`), so any object satisfying the protocol works — but the package's documentation and examples focus on LangGraph use cases.
+> Graph registration is protocol-based (sync or async invocation). Registration alone does not certify execution: see the [upstream compatibility matrix](upstream-compatibility.md) for supported request contracts and the current LangChain/Deep Agents verification boundary.
 
 ## What this package does not do
 
