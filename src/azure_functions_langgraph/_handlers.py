@@ -385,7 +385,11 @@ def handle_invoke(
             if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
             else _serialize_graph_output(result)
         )
-        body = dumps_native_invoke({"output": output}, allow_nan=False)
+        body = dumps_native_invoke(
+            {"output": output},
+            allow_nan=False,
+            dataclass_values=getattr(reg, "native_json", False),
+        )
     except Exception as exc:
         logger.exception("Graph %s invoke failed", reg.name)
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
@@ -666,7 +670,11 @@ async def handle_invoke_async(
                 if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
                 else _serialize_graph_output(result)
             )
-            body = dumps_native_invoke({"output": output}, allow_nan=False)
+            body = dumps_native_invoke(
+                {"output": output},
+                allow_nan=False,
+                dataclass_values=getattr(reg, "native_json", False),
+            )
         except Exception as exc:
             logger.exception("Graph %s ainvoke failed", reg.name)
             safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
