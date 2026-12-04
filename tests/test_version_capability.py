@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from functools import wraps
 import inspect
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from langchain_core.runnables import Runnable
 from langgraph.types import StreamMode
@@ -118,6 +118,8 @@ def test_stream_list_requires_explicit_mode_but_string_keeps_catchall_support() 
         "str | None",
         "Optional[str]",
         "Literal['values', 'updates']",
+        Annotated[str, "mode"],
+        "Annotated[str, 'mode']",
     ],
 )
 def test_stream_list_rejects_scalar_annotations(annotation: object) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import inspect
 from types import UnionType
-from typing import Any, Literal, NamedTuple, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, NamedTuple, Union, get_args, get_origin
 
 from langchain_core.runnables.base import RunnableBindingBase
 from langgraph.pregel import Pregel
@@ -37,6 +37,8 @@ def _scalar_mode_syntax(node: ast.expr) -> bool:
         case ast.Subscript(value=value, slice=items):
             name = value.id if isinstance(value, ast.Name) else getattr(value, "attr", "")
             arguments = items.elts if isinstance(items, ast.Tuple) else [items]
+            if name == "Annotated":
+                return bool(arguments) and _scalar_mode_syntax(arguments[0])
             if name == "Literal":
                 return all(
                     isinstance(arg, ast.Constant)
@@ -57,6 +59,8 @@ def _scalar_mode_annotation(annotation: object) -> bool:
         except SyntaxError:
             return False
     origin = get_origin(annotation)
+    if origin is Annotated:
+        return _scalar_mode_annotation(get_args(annotation)[0])
     if origin is Literal:
         return all(isinstance(arg, str) or arg is None for arg in get_args(annotation))
     if origin in (Union, UnionType):
