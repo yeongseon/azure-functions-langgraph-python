@@ -267,7 +267,7 @@ def prepare_context(
             return Rejection(500, "Runtime context factory must be synchronous on this route")
         context = factory(authorization)
         if inspect.isawaitable(context):
-            if inspect.iscoroutine(context):
+            if inspect.iscoroutine(context) or inspect.isgenerator(context):
                 context.close()
             elif isinstance(context, asyncio.Future):
                 _dispose_future(context)
@@ -298,6 +298,8 @@ async def prepare_context_async(
             _dispose_future(result)
             return Rejection(500, "Runtime context factory failed")
         context = await result if inspect.isawaitable(result) else result
+    except asyncio.CancelledError:
+        raise asyncio.CancelledError from None
     except Exception:
         return Rejection(500, "Runtime context factory failed")
     return {"context": context}

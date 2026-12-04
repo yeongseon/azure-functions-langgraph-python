@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Generator
 import gc
 import inspect
 import json
 import logging
+import sys
 import traceback
+import types
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -148,6 +151,8 @@ async def test_resume_limit_precedes_context(surface: str) -> None:
 
 async def test_async_factory_foreign_loop_task_is_cancelled_and_consumed() -> None:
     loop = asyncio.new_event_loop()
+    failures: list[dict[str, Any]] = []
+    loop.set_exception_handler(lambda loop, context: failures.append(context))
 
     async def pending() -> None:
         try:
@@ -158,15 +163,50 @@ async def test_async_factory_foreign_loop_task_is_cancelled_and_consumed() -> No
     task = loop.create_task(pending())
     await asyncio.to_thread(loop.run_until_complete, asyncio.sleep(0))
     try:
-        status, body = await Scenario("classic", "invoke", True).run(lambda ctx: task)
+        status, body = await Scenario("classic", "invoke", True).run(
+            lambda ctx, result=task: result
+        )
         assert status == 500
         assert "foreign-loop-context-canary" not in body.decode()
         assert task.cancelling() == 1
+        # Drain the owning loop without awaiting/retrieving the rejected task's exception.
+        await asyncio.to_thread(loop.run_until_complete, asyncio.sleep(0))
+        assert task.done()
+        del task
+        gc.collect()
+        assert failures == []
     finally:
-        task.cancel()
-
-        async def drain() -> None:
-            await asyncio.gather(task, return_exceptions=True)
-
-        await asyncio.to_thread(loop.run_until_complete, drain())
         loop.close()
+
+
+async def test_sync_factory_closes_started_generator_coroutine(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Given a generator-based coroutine whose finalizer raises application data.
+    unraisable: list[Any] = []
+    closed: list[bool] = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+
+    @types.coroutine
+    def dependency() -> Generator[None, None, None]:
+        try:
+            yield
+        finally:
+            closed.append(True)
+            raise RuntimeError("generator-context-canary")
+
+    def factory(ctx: Any) -> Any:
+        result = dependency()
+        assert inspect.isgenerator(result)
+        next(result)
+        return result
+
+    # When a synchronous route rejects the awaitable.
+    status, body = await Scenario("classic", "invoke", False).run(factory)
+    gc.collect()
+
+    # Then the adapter closed it under its sanitized exception boundary, not at GC.
+    assert status == 500
+    assert closed == [True]
+    assert unraisable == []
+    assert "generator-context-canary" not in body.decode() + caplog.text
