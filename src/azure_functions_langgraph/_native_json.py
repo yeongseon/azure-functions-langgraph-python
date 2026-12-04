@@ -23,11 +23,13 @@ from azure_functions_langgraph.contracts import (
     LangGraphVersion,
     ResumeCommand,
     _field_input_names,
+    _reject_client_context,
 )
 
 
 def native_invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
     """Describe key presence, not truthiness, including explicit null input."""
+    schema["not"] = {"required": ["context"]}
     properties = schema["properties"]
     names = {
         name: next(
@@ -116,6 +118,7 @@ class NativeJsonInvokeRequest(BaseModel):
     """Invoke JSON including null; serialize with exclude_unset to preserve key presence."""
 
     model_config = ConfigDict(frozen=True, json_schema_extra=native_invoke_schema)
+    _server_context_only = model_validator(mode="before")(_reject_client_context)
 
     input: Annotated[JsonValue, WrapValidator(_validate_json_input)] = Field(
         default=None, description="JSON input, including null continuation"

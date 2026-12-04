@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ValidationError
 import pytest
 
@@ -14,7 +16,33 @@ from azure_functions_langgraph.contracts import (
     StateResponse,
     StreamRequest,
     build_invoke_request_model,
+    build_stream_request_model,
 )
+
+
+@pytest.mark.parametrize("kind", ["invoke", "json", "stream"])
+@pytest.mark.parametrize("typed", [False, True])
+def test_runtime_context_is_forbidden_only_at_envelope_root(kind: str, typed: bool) -> None:
+    class Input(BaseModel):
+        context: str
+
+    inner = Input if typed else None
+    model = (
+        build_stream_request_model(inner)
+        if kind == "stream"
+        else build_invoke_request_model(inner, native_json=kind == "json")
+    )
+    payload: dict[str, Any] = {"input": {"context": "ordinary-state"}, "unknown": 1}
+    parsed = model.model_validate(payload)
+    assert parsed.model_dump()["input"] == {"context": "ordinary-state"}
+    assert "unknown" not in parsed.model_dump()
+    client_values: list[Any] = [None, {}, "client-secret"]
+    for context in client_values:
+        with pytest.raises(ValidationError):
+            model.model_validate({**payload, "context": context})
+    schema = model.model_json_schema()
+    assert schema["not"] == {"required": ["context"]}
+    assert "context" not in schema["properties"]
 
 
 class TestInvokeRequest:

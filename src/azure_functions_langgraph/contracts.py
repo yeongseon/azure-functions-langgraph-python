@@ -52,6 +52,7 @@ def _field_input_names(model: type[BaseModel], name: str) -> tuple[str, ...]:
 
 
 def _invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
+    schema["not"] = {"required": ["context"]}
     properties = schema["properties"]
     names = {
         name: next(
@@ -112,10 +113,18 @@ class ResumeCommand(BaseModel):
         return value
 
 
+def _reject_client_context(data: Any) -> Any:
+    if isinstance(data, dict) and "context" in data:
+        message = "Runtime context is server-owned; remove top-level context"
+        raise ValueError(message)
+    return data
+
+
 class InvokeRequest(BaseModel):
     """Request body for graph invocation."""
 
     model_config = ConfigDict(json_schema_extra=_invoke_schema)
+    _server_context_only = model_validator(mode="before")(_reject_client_context)
 
     input: dict[str, Any] | None = Field(default=None, description="Input to the graph")
     command: ResumeCommand | None = None
@@ -192,6 +201,9 @@ class InvokeRequest(BaseModel):
 
 class StreamRequest(BaseModel):
     """Request body for graph streaming."""
+
+    model_config = ConfigDict(json_schema_extra={"not": {"required": ["context"]}})
+    _server_context_only = model_validator(mode="before")(_reject_client_context)
 
     input: dict[str, Any] = Field(description="Input to the graph")
     config: dict[str, Any] | None = Field(
@@ -314,6 +326,7 @@ def build_stream_request_model(input_model: type[Any] | None) -> type[BaseModel]
     if _is_model_type(input_model):
         return create_model(
             f"StreamRequest_{input_model.__name__}",
+            __base__=StreamRequest,
             input=(input_model, Field(description="Input to the graph")),
             config=(
                 Optional[dict[str, Any]],  # noqa: UP045
