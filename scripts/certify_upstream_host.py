@@ -16,11 +16,71 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import tempfile
 import time
 from typing import Any
 
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "example",
+        choices=(
+            "official_langchain_agent",
+            "official_langgraph_basic",
+            "official_langgraph_conversation",
+            "official_langgraph_calculator",
+            "official_langgraph_functional",
+            "official_langgraph_interrupt",
+            "official_langgraph_streaming",
+        ),
+    )
+    parser.add_argument("--host-port", type=int, default=7571)
+    parser.add_argument("--storage-port", type=int, default=15000)
+    parser.add_argument("--evidence", required=True)
+    parser.add_argument("--parity", action="store_true")
+    parser.add_argument("--true-streaming", action="store_true")
+    cli_args = parser.parse_args()
+    if (
+        not cli_args.evidence
+        or cli_args.evidence.startswith("-")
+        or cli_args.evidence.endswith(("/", "/.", "/.."))
+    ):
+        parser.error("--evidence must name a file, not a flag or directory")
+    cli_args.evidence = Path(cli_args.evidence)
+    try:
+        if not cli_args.evidence.parent.is_dir():
+            parser.error("--evidence parent directory must exist")
+        try:
+            mode = cli_args.evidence.lstat().st_mode
+        except FileNotFoundError:
+            mode = stat.S_IFREG
+        if not stat.S_ISREG(mode):
+            parser.error("--evidence must name a regular file")
+        cli_args.evidence = cli_args.evidence.resolve()
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.error(f"invalid --evidence path: {error}")
+    if not 1 <= cli_args.host_port <= 65535 or not 1 <= cli_args.storage_port <= 65533:
+        parser.error("host port must be 1..65535 and storage base port must be 1..65533")
+    azurite_ports = set(range(cli_args.storage_port, cli_args.storage_port + 3))
+    if cli_args.host_port in azurite_ports:
+        parser.error(
+            f"host port {cli_args.host_port} conflicts with Azurite ports {sorted(azurite_ports)}"
+        )
+    if cli_args.example == "official_langchain_agent":
+        try:
+            cli_args.evidence.unlink(missing_ok=True)
+        except (OSError, ValueError) as error:
+            parser.error(f"cannot invalidate --evidence: {error}")
+    if cli_args.example == "official_langchain_agent" and (
+        cli_args.true_streaming or not cli_args.parity
+    ):
+        parser.error("LangChain adoption requires --parity and buffered streaming only")
+    if cli_args.example == "official_langchain_agent" and (
+        cli_args.true_streaming or not cli_args.parity
+    ):
+        parser.error("LangChain adoption requires --parity and buffered streaming only")
 from certify_primary_examples import _run
 from certify_upstream_examples import message_contents
 
@@ -96,6 +156,10 @@ def request_text(
             headers,
         )
         response = connection.getresponse()
+        if path.startswith("/api/graphs/official_langchain_agent/") and response.status == 200:
+            expected = "text/event-stream" if path.endswith("/stream") else "application/json"
+            if response.getheader("Content-Type", "").split(";")[0] != expected:
+                raise RuntimeError("LangChain host response Content-Type mismatch")
         body = response.read()
         return response.status, body.decode()
     finally:
@@ -171,7 +235,49 @@ def install_termination_handlers() -> None:
         signal.signal(signum, interrupted)
 
 
-def run(args: argparse.Namespace) -> None:
+def stage_adoption_or_functional(example: str, app: Path, env: dict[str, str]) -> None:
+    if example == "official_langchain_agent":
+        from parity_cases.langchain_agent import stage_host
+
+        stage_host(app, env)
+    else:
+        from parity_cases.functional_task import stage
+
+        stage(app)
+
+
+def require_adoption_success(example: str, result: dict[str, Any]) -> None:
+    if example == "official_langchain_agent" and result.get("outcome") != "pass":
+        raise RuntimeError("LangChain local-host comparison failed")
+
+
+def validate_adoption_options(args: argparse.Namespace) -> None:
+    if args.example == "official_langchain_agent" and (args.true_streaming or not args.parity):
+        raise ValueError("LangChain adoption requires --parity and buffered streaming only")
+
+
+def invalidate_adoption_evidence(
+    args: argparse.Namespace, *, evidence_invalidated: bool = False
+) -> None:
+    if args.example == "official_langchain_agent" and not evidence_invalidated:
+        args.evidence.unlink(missing_ok=True)
+
+
+def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> None:
+    if args.example == "official_langchain_agent":
+        result["level"] = "local-host"
+    try:
+        if args.evidence.is_symlink():
+            raise OSError("evidence file is a symlink; refusing to overwrite")
+        args.evidence.write_text(json.dumps(result, indent=2) + "\n")
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"cannot write evidence: {error}") from error
+    require_adoption_success(args.example, result)
+
+
+def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None:
+    invalidate_adoption_evidence(args, evidence_invalidated=evidence_invalidated)
+    validate_adoption_options(args)
     func = executable("func")
     azurite_executable = executable("azurite")
     for port in (args.host_port, *range(args.storage_port, args.storage_port + 3)):
@@ -184,10 +290,8 @@ def run(args: argparse.Namespace) -> None:
         root = Path(temporary)
         app = root / "app"
         app.mkdir()
-        if args.example == "official_langgraph_functional":
-            from parity_cases.functional_task import stage as stage_functional
-
-            stage_functional(app)
+        if args.example in {"official_langchain_agent", "official_langgraph_functional"}:
+            stage_adoption_or_functional(args.example, app, env)
         elif args.example == "official_langgraph_interrupt":
             from parity_cases.interrupt_resume import stage as stage_interrupt
 
@@ -300,6 +404,9 @@ def run(args: argparse.Namespace) -> None:
                     )
                     if args.example == "official_langgraph_interrupt":
                         name = "official_interrupt"
+                    name = {"official_langchain_agent": "official_langchain_agent"}.get(
+                        args.example, name
+                    )
                     probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"
                     for rejected_key in ("", "wrong-" + key):
@@ -363,27 +470,10 @@ def run(args: argparse.Namespace) -> None:
             result["environment"]["cleanup"] = (
                 "owned process groups stopped; temporary keys/logs/storage removed on context exit"
             )
-        args.evidence.write_text(json.dumps(result, indent=2) + "\n")
-        print(json.dumps(result, indent=2))
+    write_host_evidence(args, result)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "example",
-        choices=(
-            "official_langgraph_basic",
-            "official_langgraph_conversation",
-            "official_langgraph_calculator",
-            "official_langgraph_functional",
-            "official_langgraph_interrupt",
-            "official_langgraph_streaming",
-        ),
-    )
-    parser.add_argument("--host-port", type=int, default=7571)
-    parser.add_argument("--storage-port", type=int, default=15000)
-    parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--parity", action="store_true")
-    parser.add_argument("--true-streaming", action="store_true")
     install_termination_handlers()
-    run(parser.parse_args())
+    run(cli_args, evidence_invalidated=True)

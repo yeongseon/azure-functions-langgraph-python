@@ -54,7 +54,7 @@ class Case(_Record):
     status: Status
     evidence: tuple[Text, ...]
     issues: Annotated[
-        tuple[Literal[1111, 1112, 1113, 1114, 1115, 1116, 1117], ...], Field(min_length=1)
+        tuple[Literal[1111, 1112, 1113, 1114, 1115, 1116, 1117, 1165], ...], Field(min_length=1)
     ]
     runner: Text
     limitations: Annotated[tuple[Text, ...], Field(min_length=1)]
@@ -75,10 +75,12 @@ class Manifest(_Record):
     universal_coverage: Literal[False]
     scope: Text
     cases: Annotated[tuple[Case, ...], Field(min_length=1)]
+    adoption_cases: tuple[Case, ...] = ()
 
     @model_validator(mode="after")
     def unique_ids(self) -> Manifest:
-        if len({case.id for case in self.cases}) != len(self.cases):
+        cases = (*self.cases, *self.adoption_cases)
+        if len({case.id for case in cases}) != len(cases):
             raise PydanticCustomError("duplicate_id", "case ids must be unique")
         return self
 
