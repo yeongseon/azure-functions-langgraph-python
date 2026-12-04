@@ -36,7 +36,7 @@ and [minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgr
 
 This is a source-level inventory at `a38defa`, not new execution evidence.
 Graph-internal LangGraph behavior is distinct from features exposed by HTTP.
-Planned work is described in the [design](../DESIGN.md#upstream-api-compatibility-design).
+Planned work is described in the [design](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/DESIGN.md#upstream-api-compatibility-design).
 
 | Contract | Current Native HTTP scope |
 | --- | --- |
