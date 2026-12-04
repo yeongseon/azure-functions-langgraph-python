@@ -52,7 +52,9 @@ def test_method_without_version_rejected() -> None:
 @pytest.mark.parametrize("subgraphs", [None, False, True])
 def test_stream_preparation_preserves_options(subgraphs: bool | None) -> None:
     # Given explicit supported parameters with a distinct upstream default.
-    def stream(input: str, *, subgraphs: bool = True, **kwargs: object) -> None: ...
+    def stream(
+        input: str, *, stream_mode: str | list[str], subgraphs: bool = True, **kwargs: object
+    ) -> None: ...
 
     request = StreamRequest.model_validate(
         {
@@ -71,6 +73,38 @@ def test_stream_preparation_preserves_options(subgraphs: bool | None) -> None:
         "version": "v1",
         **({"subgraphs": subgraphs} if subgraphs is not None else {}),
     }
+
+
+@pytest.mark.parametrize("option", [{"subgraphs": True}, {"stream_mode": ["updates"]}])
+def test_stream_preflight_checks_outer_callable(option: dict[str, Any]) -> None:
+    # Given a decorator advertising options that its actual callable does not accept.
+    def inner(
+        input: object, config: object, *, stream_mode: str | list[str], subgraphs: bool = False
+    ) -> None: ...
+
+    @wraps(inner)
+    def outer(input: object, config: object, **kwargs: object) -> None: ...
+
+    # When admitting against the actual callable, then no misleading wrapped signature is used.
+    plan = prepare_stream_kwargs(outer, StreamRequest(input={}, **option), "agent")
+    assert plan.error is not None
+    assert plan.error.reason == "invalid_request"
+
+
+def test_stream_list_requires_explicit_mode_but_string_keeps_catchall_support() -> None:
+    # Given a legacy custom method that may ignore arbitrary keywords.
+    def stream(input: object, config: object, **kwargs: object) -> None: ...
+
+    # When requesting a list, then catch-all kwargs alone cannot advertise list support.
+    plan = prepare_stream_kwargs(stream, StreamRequest(input={}, stream_mode=["updates"]), "agent")
+    assert plan.error is not None
+    assert plan.error.reason == "invalid_request"
+    assert (
+        prepare_stream_kwargs(
+            stream, StreamRequest(input={}, stream_mode="custom-mode"), "agent"
+        ).error
+        is None
+    )
 
 
 def test_stream_preparation_rejects_positional_or_missing_keywords() -> None:

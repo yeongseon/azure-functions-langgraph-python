@@ -24,7 +24,9 @@ class StreamPlan(NamedTuple):
     structural: bool = False
 
 
-def prepare_stream_kwargs(method: Any, request: StreamRequest, graph_name: str) -> StreamPlan:
+def prepare_stream_kwargs(
+    method: Any, request: StreamRequest, graph_name: str, *, has_context: bool = False
+) -> StreamPlan:
     """Admit options before execution; inspect bindings without changing their calls.
 
     Upstream's old **kwargs silently ignores version. Custom implementations keep
@@ -43,9 +45,10 @@ def prepare_stream_kwargs(method: Any, request: StreamRequest, graph_name: str) 
         bound_kwargs = {**selected.__self__.kwargs, **bound_kwargs}
         selected = getattr(selected.__self__.bound, selected.__name__)
     try:
-        signature = inspect.signature(selected, eval_str=False)
+        signature = inspect.signature(selected, eval_str=False, follow_wrapped=False)
         parameters = signature.parameters
-    except (TypeError, ValueError):
+    except Exception:
+        # Signature descriptors execute application code; never expose their exception secrets.
         if (
             request.version is None
             and request.subgraphs is None
@@ -76,34 +79,27 @@ def prepare_stream_kwargs(method: Any, request: StreamRequest, graph_name: str) 
                 "invalid_request", "Unsupported stream mode for the installed LangGraph"
             ),
         )
-    if request.version is not None and upstream and "version" not in parameters:
-        return StreamPlan(
-            {},
-            StreamOptionError(
-                "unsupported_version", "Stream output version requires langgraph>=1.1"
-            ),
-        )
     kwargs, error = negotiate_version(selected, request.version, graph_name)
     if error:
         return StreamPlan({}, StreamOptionError("unsupported_version", error))
-    if request.version is not None:
+    if "version" in kwargs:
         try:
-            signature.bind_partial(request.input, version=request.version)
+            signature.bind_partial(request.input, **kwargs)
         except TypeError:
             return StreamPlan(
                 {}, StreamOptionError("unsupported_version", "Graph cannot bind version by keyword")
             )
     mode = parameters.get("stream_mode")
-    if (
-        isinstance(request.stream_mode, list)
-        and mode is not None
-        and mode.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-        and mode.annotation in (str, "str", "builtins.str")
+    if isinstance(request.stream_mode, list) and (
+        mode is None
+        or mode.kind
+        not in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        or mode.annotation in (str, "str", "builtins.str")
     ):
         return StreamPlan(
             {},
             StreamOptionError(
-                "invalid_request", "Graph stream_mode parameter accepts only a single string"
+                "invalid_request", "Graph does not explicitly accept list stream modes"
             ),
         )
     result: dict[str, Any] = {"stream_mode": request.stream_mode, **kwargs}
@@ -122,11 +118,12 @@ def prepare_stream_kwargs(method: Any, request: StreamRequest, graph_name: str) 
             )
         result["subgraphs"] = request.subgraphs
     effective = {**bound_kwargs, **result}
+    binding_kwargs = {**effective, **({"context": None} if has_context else {})}
     try:
         if bound:
-            signature.bind(request.input, {}, **effective)
+            signature.bind(request.input, {}, **binding_kwargs)
         else:
-            signature.bind(request.input, config={}, **effective)
+            signature.bind(request.input, config={}, **binding_kwargs)
     except TypeError:
         return StreamPlan(
             {},
