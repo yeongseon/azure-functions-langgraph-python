@@ -30,6 +30,7 @@ from azure_functions_langgraph.protocols import LangGraphLike
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
 if TYPE_CHECKING:
+    from parity_cases.deep_agents import DeepEvidence
     from parity_cases.langchain_agent import AgentEvidence
 
 
@@ -126,6 +127,10 @@ def graph(example: str, native: bool) -> LangGraphLike:
 
 
 def payloads(example: str) -> list[dict[str, JsonValue]]:
+    if example == "official_deep_agents":
+        from parity_cases.deep_agents import payloads as deep_payloads
+
+        return deep_payloads()
     if example == "official_langchain_agent":
         from parity_cases.langchain_agent import payloads as agent_payloads
 
@@ -240,7 +245,11 @@ def hosted_observations(example: str, call: Transport) -> list[Observation]:
     return results
 
 
-def run(example: str, call: Transport | None = None) -> Evidence | AgentEvidence:
+def run(example: str, call: Transport | None = None) -> Evidence | AgentEvidence | DeepEvidence:
+    if example == "official_deep_agents":
+        from parity_cases.deep_agents import run as run_deep
+
+        return run_deep(call)
     if example == "official_langchain_agent":
         from parity_cases.langchain_agent import run as run_agent
 
