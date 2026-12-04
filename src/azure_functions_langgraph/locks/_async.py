@@ -144,7 +144,6 @@ async def acquire_thread_lock(
             logger.debug(
                 "Thread lock acquisition failed after caller cancellation",
                 extra={"graph_name": graph_name, "thread_id": thread_id},
-                exc_info=True,
             )
             raise cancellation from None
         raise
@@ -160,7 +159,7 @@ async def acquire_thread_lock(
             except asyncio.CancelledError:
                 pass
             except Exception:
-                logger.exception(
+                logger.error(
                     "Thread lock release failed after caller cancellation; "
                     "propagating cancellation",
                     extra={"graph_name": graph_name, "thread_id": thread_id},
