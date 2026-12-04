@@ -106,7 +106,15 @@ def normalize(value: JsonValue) -> JsonValue:
                 if isinstance(data, dict):
                     for field in ("created_at", "modified_at"):
                         if field in data:
-                            datetime.fromisoformat(str(data[field]))
+                            timestamp = data[field]
+                            if not isinstance(timestamp, str):
+                                raise ValueError(
+                                    f"{field} must be a timezone-bearing datetime string"
+                                )
+                            if datetime.fromisoformat(timestamp).utcoffset() is None:
+                                raise ValueError(
+                                    f"{field} must be a timezone-bearing datetime string"
+                                )
                             data[field] = "generated-file-time"
         return {key: normalize(item) for key, item in value.items()}
     if isinstance(value, list):

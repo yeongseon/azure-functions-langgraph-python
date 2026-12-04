@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import socket
 from types import ModuleType
+from unittest.mock import Mock
 
 from packaging.requirements import Requirement
 from pydantic import JsonValue
@@ -38,6 +39,27 @@ def test_research_tool_and_state_roundtrip_matches_handlers(deep: ModuleType) ->
     assert evidence.outcome == "pass"
     assert evidence.comparisons == {"0:output": True, "0:error": True, "0:events": True}
     assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
+
+
+@pytest.mark.parametrize("field", ["created_at", "modified_at"])
+@pytest.mark.parametrize("value", [20261205, "2026-12-05", "2026-12-05T12:00:00"])
+def test_malformed_hosted_file_time_cannot_pass(
+    deep: ModuleType, field: str, value: JsonValue
+) -> None:
+    # Given real handlers with one malformed file timestamp in the hosted output.
+    original = deep.handler_transport(deep.graph())
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = original(operation, payload)
+        if operation == "invoke":
+            result = json.loads(body)
+            result["output"]["files"][deep.FILE][field] = value
+            body = json.dumps(result)
+        return status, body
+
+    # When collecting parity, then malformed state is rejected before normalization.
+    with pytest.raises(ValueError, match="timezone-bearing datetime string"):
+        deep.run(corrupt)
 
 
 @pytest.mark.parametrize(
@@ -126,8 +148,20 @@ def test_source_drift_cannot_produce_research_evidence(
         deep.graph()
 
 
+@pytest.fixture
+def offline_research(deep: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "true")
+
+    forbidden = Mock(side_effect=AssertionError("offline negative test initialized a live tracer"))
+    monkeypatch.setattr("langchain_core.tracers.langchain.LangChainTracer.__init__", forbidden)
+    with deep.offline_execution():
+        yield
+    forbidden.assert_not_called()
+
+
 def test_empty_native_research_stream_cannot_pass(
-    deep: ModuleType, monkeypatch: pytest.MonkeyPatch
+    deep: ModuleType, monkeypatch: pytest.MonkeyPatch, offline_research: None
 ) -> None:
     # Given working invoke but no native stream events.
     compiled = deep.graph()
@@ -138,7 +172,7 @@ def test_empty_native_research_stream_cannot_pass(
 
 
 def test_final_only_native_research_stream_cannot_pass(
-    deep: ModuleType, monkeypatch: pytest.MonkeyPatch
+    deep: ModuleType, monkeypatch: pytest.MonkeyPatch, offline_research: None
 ) -> None:
     # Given an actual graph whose stream drops every intermediate tool transition.
     compiled = deep.graph()
