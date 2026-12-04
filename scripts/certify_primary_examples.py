@@ -339,6 +339,7 @@ def _certify_examples(config: CertificationConfig) -> None:
         requirements = repo / "examples" / requirements_example / "requirements.txt"
         _install(config, requirements, venv)
         env = _venv_env(venv)
+        env["AFLG_PARITY_LANE"] = config.lane
         versions = _run([config.uv, "pip", "freeze"], env=env)
         (example_output / "installed-versions.txt").write_text(versions)
         identity = _run(
