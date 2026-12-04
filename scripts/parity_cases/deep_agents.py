@@ -102,8 +102,8 @@ def _validate_utc_offset_syntax(timestamp: str) -> None:
     # Must end with Z or ±HH:MM pattern
     if timestamp.endswith("Z"):
         return
-    # Check for ±HH:MM at the end
-    if len(timestamp) >= 6 and timestamp[-6] in {"+", "-"}:
+    # Check for ±HH:MM at the end: must have a colon at the right position
+    if len(timestamp) >= 6 and timestamp[-6] in {"+", "-"} and timestamp[-3] == ":":
         try:
             offset_str = timestamp[-5:]  # HH:MM
             hours_str, minutes_str = offset_str.split(":")
@@ -133,14 +133,27 @@ def normalize(value: JsonValue) -> JsonValue:
                                 raise ValueError(
                                     f"{field} must be a timezone-bearing datetime string"
                                 )
-                            # Strict offset syntax validation before fromisoformat
+                            # Validate offset syntax: catches timezone-bearing strings with bad
+                            # offsets and distinguishes them from strings missing timezone entirely.
                             try:
                                 _validate_utc_offset_syntax(timestamp)
                             except ValueError as e:
+                                error_msg = str(e)
+                                if "must end with Z or ±HH:MM" in error_msg:
+                                    raise ValueError(
+                                        f"{field} must be a timezone-bearing datetime string"
+                                    ) from e
                                 raise ValueError(
                                     f"{field} has invalid UTC offset syntax: {e}"
                                 ) from e
-                            if datetime.fromisoformat(timestamp).utcoffset() is None:
+                            # Try to parse; catch truly malformed strings
+                            try:
+                                dt = datetime.fromisoformat(timestamp)
+                            except ValueError as e:
+                                raise ValueError(
+                                    f"{field} must be a timezone-bearing datetime string"
+                                ) from e
+                            if dt.utcoffset() is None:
                                 raise ValueError(
                                     f"{field} must be a timezone-bearing datetime string"
                                 )
