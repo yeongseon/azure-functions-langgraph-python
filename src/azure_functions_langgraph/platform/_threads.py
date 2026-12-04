@@ -4,10 +4,8 @@ import json
 from typing import Any
 
 import azure.functions as func
-from pydantic import ValidationError
 
 from azure_functions_langgraph._validation import (
-    sanitized_validation_errors,
     validate_input_structure,
 )
 from azure_functions_langgraph.authorization import (
@@ -18,7 +16,6 @@ from azure_functions_langgraph.platform._common import (
     _UNSUPPORTED_THREAD_FILTER_FIELDS,
     PlatformRouteDeps,
     _build_checkpoint_config,
-    _check_unknown_platform_fields,
     _merge_thread_metadata,
     _platform_error,
     _read_json_body,
@@ -27,6 +24,7 @@ from azure_functions_langgraph.platform._common import (
     _snapshot_to_thread_state,
     logger,
 )
+from azure_functions_langgraph.platform._request_validation import _validate_platform_request
 from azure_functions_langgraph.platform._serialization import dumps as platform_dumps
 from azure_functions_langgraph.platform.contracts import (
     Checkpoint,
@@ -144,13 +142,9 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         if isinstance(body, func.HttpResponse):
             return body
 
-        unknown_err = _check_unknown_platform_fields(ThreadCreate, body)
-        if unknown_err is not None:
-            return unknown_err
-        try:
-            create_req = ThreadCreate.model_validate(body)
-        except ValidationError as exc:
-            return _platform_error(422, sanitized_validation_errors(exc))
+        create_req = _validate_platform_request(ThreadCreate, body)
+        if isinstance(create_req, func.HttpResponse):
+            return create_req
         thread = deps.thread_store.create(metadata=create_req.metadata)
         return func.HttpResponse(
             body=json.dumps(thread.model_dump(mode="json"), default=str),
@@ -188,13 +182,9 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         if isinstance(body, func.HttpResponse):
             return body
 
-        unknown_err = _check_unknown_platform_fields(ThreadUpdate, body)
-        if unknown_err is not None:
-            return unknown_err
-        try:
-            update_req = ThreadUpdate.model_validate(body)
-        except ValidationError as exc:
-            return _platform_error(422, sanitized_validation_errors(exc))
+        update_req = _validate_platform_request(ThreadUpdate, body)
+        if isinstance(update_req, func.HttpResponse):
+            return update_req
         thread = deps.thread_store.get(thread_id)
         if thread is None:
             return _platform_error(404, f"Thread {thread_id!r} not found")
@@ -253,13 +243,9 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
                 f"Unsupported filter(s): {', '.join(sorted(unsupported))}",
             )
 
-        unknown_err = _check_unknown_platform_fields(ThreadSearch, body)
-        if unknown_err is not None:
-            return unknown_err
-        try:
-            search_req = ThreadSearch.model_validate(body)
-        except ValidationError as exc:
-            return _platform_error(422, sanitized_validation_errors(exc))
+        search_req = _validate_platform_request(ThreadSearch, body)
+        if isinstance(search_req, func.HttpResponse):
+            return search_req
         limit_error = _result_limit_error(search_req.limit, deps.max_platform_result_limit)
         if limit_error is not None:
             return limit_error
@@ -292,13 +278,9 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
                 f"Unsupported filter(s): {', '.join(sorted(unsupported))}",
             )
 
-        unknown_err = _check_unknown_platform_fields(ThreadCount, body)
-        if unknown_err is not None:
-            return unknown_err
-        try:
-            count_req = ThreadCount.model_validate(body)
-        except ValidationError as exc:
-            return _platform_error(422, sanitized_validation_errors(exc))
+        count_req = _validate_platform_request(ThreadCount, body)
+        if isinstance(count_req, func.HttpResponse):
+            return count_req
 
         total = deps.thread_store.count(
             metadata=count_req.metadata,
@@ -364,13 +346,9 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         if isinstance(body, func.HttpResponse):
             return body
 
-        unknown_err = _check_unknown_platform_fields(ThreadStateUpdate, body)
-        if unknown_err is not None:
-            return unknown_err
-        try:
-            update_req = ThreadStateUpdate.model_validate(body)
-        except ValidationError as exc:
-            return _platform_error(422, sanitized_validation_errors(exc))
+        update_req = _validate_platform_request(ThreadStateUpdate, body)
+        if isinstance(update_req, func.HttpResponse):
+            return update_req
 
         # Validate input structure depth/size on values payload
         values_to_check = (
@@ -537,13 +515,9 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         if isinstance(body, func.HttpResponse):
             return body
 
-        unknown_err = _check_unknown_platform_fields(ThreadHistoryRequest, body)
-        if unknown_err is not None:
-            return unknown_err
-        try:
-            hist_req = ThreadHistoryRequest.model_validate(body)
-        except ValidationError as exc:
-            return _platform_error(422, sanitized_validation_errors(exc))
+        hist_req = _validate_platform_request(ThreadHistoryRequest, body)
+        if isinstance(hist_req, func.HttpResponse):
+            return hist_req
         limit_error = _result_limit_error(hist_req.limit, deps.max_platform_result_limit)
         if limit_error is not None:
             return limit_error
