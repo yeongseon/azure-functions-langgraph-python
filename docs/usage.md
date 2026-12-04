@@ -14,6 +14,62 @@ When you register a graph named `my_agent`, the following endpoints are created:
 | `GET` | `/api/health` | Anonymous liveness probe (`{"status": "ok"}`) |
 | `GET` | `/api/health/details` | Registered-graph inventory (protected by default) |
 
+## Server-owned runtime context
+
+Register an existing graph compiled with `context_schema` without changing its
+nodes or tools. For example, if your graph expects `AgentContext` containing a
+database dependency and tenant identity:
+
+```python
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.authorization import AuthorizationContext
+from my_graph import graph, AgentContext
+from my_security import authorize_thread, verified_principal
+from my_dependencies import database
+
+
+def context_factory(request: AuthorizationContext) -> AgentContext:
+    principal = verified_principal(request.request)
+    return AgentContext(tenant_id=principal.tenant_id, database=database)
+
+
+app = LangGraphApp(authorize=authorize_thread)
+app.register(graph, "agent", context_factory=context_factory)
+func_app = app.function_app
+```
+
+`my_security` represents your application's credential verification and ownership
+policy, not a built-in authenticator. A Function key is not a user identity;
+never trust an unsigned identity header. The factory receives the same RUN
+authorization context (graph, validated thread ID or `None`, original request)
+after authorization succeeds. It does not authorize the request itself.
+Both `/invoke` and `/stream` forward the returned object as `context=...`, without
+JSON conversion, copying it into config, or exposing it in HTTP metadata.
+The adapter cannot prevent graph/application code from emitting its own secrets.
+
+Classic sync routes require a synchronous factory. Classic async routes and all
+`StreamingLangGraphApp` routes accept a value or awaitable; the latter receive
+`StreamingAuthorizationContext`, containing the original ASGI request. ASGI can
+await a factory even when executing a synchronous graph in a worker thread.
+See [factory lifecycle and errors](configuration.md#context_factory-per-registration).
+
+### Runtime context migration
+
+An explicit **top-level** HTTP `context` key, including `null`, now receives a
+sanitized **422** on native invoke and stream routes, even without a factory.
+Previously it was ignored, never forwarded. Remove that key from existing
+clients and configure server-side dependencies with `context_factory` instead.
+Other unknown envelope fields retain their existing ignore behavior; a nested
+`input.context` remains ordinary graph input, not runtime context. Generated
+request schemas describe this targeted exclusion, not a blanket extra-field ban.
+The opt-in `native_json=True` envelope follows the same rule. Platform, Durable,
+Service Bus, state and health contracts do not use this factory.
+
+Observers handling `RunRejectedReason` exhaustively must also handle
+`runtime_context_failed` for unsupported context, factory errors, and sync/async
+factory misuse. Only the static reason and ordinary run metadata are supplied,
+never the callback result or exception.
+
 ## Existing-app composition (Experimental)
 
 Keep your existing `azure.functions.FunctionApp` and attach a native HTTP

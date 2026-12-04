@@ -12,6 +12,41 @@ These are distinct transport/state/lifecycle choices, not interchangeable execut
 
 ## LangGraphApp options
 
+### `context_factory` (per registration)
+
+`register(..., context_factory=None)` is an optional keyword-only setting on
+`LangGraphApp` and `StreamingLangGraphApp`, not an app constructor option. It
+applies only to native invoke/stream. With no factory the adapter omits the
+`context` keyword entirely, retaining protocol-based graphs and existing defaults.
+An explicitly returned `None` is forwarded as `context=None`.
+
+The factory is called once after request/config validation, RUN authorization and
+version negotiation, but before locks or graph execution. A request subsequently
+rejected for lock contention has already resolved its context. Rejected admission
+or authorization never invokes it. A true-streaming response resolves it before
+the deferred response is created, not per event or retry.
+
+| Condition | Native response before execution |
+| --- | --- |
+| Selected `invoke`, `ainvoke`, `stream` or `astream` lacks an explicit keyword-capable `context` parameter, or its signature is unavailable | 422; factory not called |
+| Factory invocation or awaited result raises | 500 with static `Runtime context factory failed`; no exception text, traceback, or callback result sent to logs/observers |
+| Awaitable factory on classic sync route | 500; no new event loop or await; returned coroutine is closed |
+
+`**kwargs` alone is not evidence that context is supported: wrappers must declare
+`context` explicitly and actually forward it. LangGraph **1.0.0** and **1.2.25**
+were inspected and both expose the keyword on all four methods; there is no
+blanket minimum-version rejection or dependency-floor change.
+
+Factories own validation of any request data they use. Return typed dependencies
+as-is; do not treat headers or a thread ID as verified identity. Synchronous
+factories run inline and must be nonblocking on async routes. Dependencies used
+by ASGI synchronous graphs must be worker-thread-safe. Prefer existing
+application-managed dependencies: the adapter does not enter/close returned
+resources or provide rollback for side effects. Do not mutate checkpoints or
+provision per-run resources before lock admission. Async cancellation propagates.
+
+See [existing-graph wiring and client migration](usage.md#server-owned-runtime-context).
+
 The `LangGraphApp` constructor accepts the following parameters:
 
 ### `auth_level`
