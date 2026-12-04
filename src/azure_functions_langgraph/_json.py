@@ -23,9 +23,7 @@ def dumps_native_invoke(
     def encode(item: Any) -> Any:
         if dataclass_prompts and isinstance(item, Interrupt):
             return {
-                "value": json.loads(
-                    dumps_native_invoke(item.value, allow_nan=allow_nan, dataclass_values=True)
-                ),
+                "value": _dataclass_prompt(item.value),
                 "id": item.id,
             }
         if (
@@ -37,6 +35,35 @@ def dumps_native_invoke(
         return _native_invoke_default(item)
 
     return json.dumps(value, default=encode, allow_nan=allow_nan)
+
+
+def _dataclass_prompt(value: Any) -> Any:
+    root = [value]
+    copies: dict[int, Any] = {}
+    pending: list[tuple[Any, Any, Any]] = [(root, 0, value)]
+    while pending:
+        parent, key, item = pending.pop()
+        identity = id(item)
+        if identity in copies:
+            parent[key] = copies[identity]
+            continue
+        if isinstance(item, Interrupt):
+            item = {"value": item.value, "id": item.id}
+        elif dataclasses.is_dataclass(item) and not isinstance(item, type):
+            item = dataclasses.asdict(item)
+        if isinstance(item, dict):
+            copied = dict(item)
+            copies[identity] = copied
+            parent[key] = copied
+            pending.extend((copied, name, child) for name, child in item.items())
+        elif isinstance(item, (list, tuple)):
+            sequence = list(item)
+            copies[identity] = sequence
+            parent[key] = sequence
+            pending.extend((sequence, index, child) for index, child in enumerate(item))
+        else:
+            parent[key] = item
+    return root[0]
 
 
 def _native_invoke_default(value: Any) -> Any:

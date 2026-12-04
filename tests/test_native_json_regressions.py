@@ -16,12 +16,21 @@ import pytest
 
 from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph._handlers import _state_response
+from azure_functions_langgraph._json import dumps_native_invoke
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph.contracts import build_invoke_request_model
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.conftest import assert_schema_reference
 from tests.test_native_json import JsonGraph
 from tests.test_native_resume import approval_graph, invoke
+
+
+def test_dataclass_prompt_conversion_preserves_container_cycles() -> None:
+    prompt: list[JsonValue] = []
+    prompt.append(prompt)
+
+    with pytest.raises(ValueError, match="Circular reference"):
+        dumps_native_invoke(Interrupt(value=prompt, id="cycle"), dataclass_prompts=True)
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
