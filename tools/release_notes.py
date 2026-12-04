@@ -660,7 +660,8 @@ def parse_body(body: str, cfg: Config | None = None) -> Parsed:
         after_blank, blank_before = blank_before, not stripped
 
         was_fence = in_fence
-        in_fence, fence_char, fence_len = _update_fence(line, in_fence, fence_char, fence_len)
+        fence_line = line[2:] if last is not None and line.startswith("  ") else line
+        in_fence, fence_char, fence_len = _update_fence(fence_line, in_fence, fence_char, fence_len)
         if was_fence or in_fence:
             if mode in {"highlights", "notes", "upgrade"}:
                 getattr(parsed, mode).append(stripped)
@@ -1597,20 +1598,7 @@ def _is_valid_consolidation(
 def _has_extra_preservation(orig: Item, item: Item) -> bool:
     orig_extra = [line.strip() for line in orig.extra if line.strip()]
     item_extra = [line.strip() for line in item.extra if line.strip()]
-    if orig_extra and not item_extra:
-        return False
-    item_text = " ".join(item_extra).lower()
-    for line in orig_extra:
-        for it_line in item_extra:
-            if it_line in orig_extra:
-                continue
-            if _are_contradictory(line, it_line):
-                return False
-        words = set(re.findall(r"\w{4,}", line.lower()))
-        item_words = set(re.findall(r"\w{4,}", item_text))
-        if words and len(words & item_words) < len(words) * 0.5:
-            return False
-    return True
+    return not orig_extra or orig_extra == item_extra
 
 
 def _check_source_preservation(original: str, new: str, tag: str, cfg: Config) -> list[str]:
@@ -1639,10 +1627,9 @@ def _check_source_preservation(original: str, new: str, tag: str, cfg: Config) -
         new_shas.update(s)
 
     change_problems: list[str] = []
-    if orig_parsed.upgrade and not any(
-        new_parsed.upgrade[i : i + len(orig_parsed.upgrade)] == orig_parsed.upgrade
-        for i in range(len(new_parsed.upgrade) - len(orig_parsed.upgrade) + 1)
-    ):
+    if [line for line in orig_parsed.upgrade if line.strip()] != [
+        line for line in new_parsed.upgrade if line.strip()
+    ]:
         change_problems.append("lost upgrade instructions")
     for pr in sorted(orig_prs - new_prs):
         change_problems.append(f"lost change PR reference #{pr}")
@@ -1833,7 +1820,7 @@ def _classify_offline_heading(
     stripped = drop_html_comments(line).strip()
     if not stripped:
         return None
-    if stripped.startswith("### "):
+    if re.match(r"^###[ \t]+", stripped):
         title = _clean_heading(stripped[4:])
         normalized = title.lower()
         canonical = _SECTION_ALIASES.get(normalized, normalized)

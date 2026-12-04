@@ -202,6 +202,50 @@ def test_offline_check_accepts_clean_patch_release() -> None:
     assert problems == []
 
 
+def test_upgrade_guard_preserves_blank_line_normalization_but_rejects_additions() -> None:
+    # Given: equivalent blank lines or newly contradictory upgrade instructions.
+    prefix = "### Breaking Changes\n- Require storage (#12)\n#### Upgrade Notes\n"
+    original = prefix + "Disable old locks\n\n\nRestart workers\n"
+    normalized = prefix + "Disable old locks\n\nRestart workers\n"
+    # When/Then: blank-line collapse is allowed but extra upgrade commands are not.
+    assert rn._check_source_preservation(original, normalized, "v1.0.1", CFG) == []
+    assert "lost upgrade instructions" in rn._check_source_preservation(
+        original, normalized + "Enable old locks\n", "v1.0.1", CFG
+    )
+
+
+def test_continuation_guard_rejects_reordered_shell_commands() -> None:
+    # Given: reordered commands change the final lock state.
+    prefix = "### Bug Fixes\n- Configure locks (#12)\n  ```sh\n"
+    original = prefix + "  disable locks\n  enable locks\n  ```\n"
+    replacement = prefix + "  enable locks\n  disable locks\n  ```\n"
+    # When/Then: preservation includes command order.
+    assert any(
+        "lost change item" in p
+        for p in rn._check_source_preservation(original, replacement, "v1.0.1", CFG)
+    )
+
+
+def test_render_accepts_list_nested_fence_closer() -> None:
+    # Given: a fence within a list item with a more-indented closing marker.
+    source = "### Bug Fixes\n- Example (#12)\n  ```sh\n  echo ready\n    ```\n"
+    # When: rendering the existing valid Markdown.
+    result = rn.build_notes("v1.0.1", source, FakeGitHub(), CFG)
+    # Then: the snippet survives without an unclosed-fence error.
+    assert "echo ready" in result
+
+
+def test_check_validates_tab_separated_contributor_heading() -> None:
+    # Given: an ATX heading separated by a tab rather than a space.
+    body = (
+        "## v1.0.1\n###\tNew Contributors\n- @dependabot[bot] made their first contribution in #1\n"
+    )
+    # When: checking attribution.
+    problems = rn.check_notes(body, CFG)
+    # Then: a valid Markdown separator cannot conceal bot credits.
+    assert any("bot credit" in p for p in problems)
+
+
 def test_offline_check_rejects_maintainer_byline() -> None:
     # Given: release notes with maintainer byline
     body = (
@@ -1289,7 +1333,34 @@ def test_cmd_apply_v0_13_0_dry_run_against_published_body_snapshot() -> None:
         "- **native:** restrict client configuration before run admission "
         "([#740](https://github.com/yeongseon/azure-functions-langgraph-python/issues/740))\n\n"
         "### Upgrade notes (added after release)\n\n"
-        "0.13.0 contains three breaking changes.\n\n"
+        "0.13.0 contains three breaking changes. Each one fails loudly (an HTTP 400 or a "
+        "startup `RuntimeError`) instead of changing behavior silently. Code samples, the full "
+        "list of behavior changes and the opt-in additions are in [Adapter Reference, "
+        "Upgrading](https://github.com/yeongseon/azure-functions-langgraph-python/"
+        "blob/v0.13.0/docs/adapter-reference.md#upgrading).\n\n"
+        "**Breaking**\n\n"
+        "- **Classic native configuration (#740).** `LangGraphApp` native invoke and stream "
+        "routes accept only `config.configurable`, and only `thread_id` by default. Anything "
+        "else returns a sanitized HTTP 400 before authorization, locking or graph execution. "
+        "Bind trusted defaults with `graph.with_config(...)`, and allow application fields "
+        'explicitly with `app.register(graph, "agent", '
+        'allowed_configurable_keys=frozenset({"locale"}))`.\n'
+        "- **True-stream configuration (#770).** `StreamingLangGraphApp` invoke and stream "
+        "apply the same admission policy, with the same migration.\n"
+        "- **Platform needs a shared thread store (#742).** With `platform_compat=True`, "
+        "setting `AZFUNC_LANGGRAPH_LOCK_BACKEND` to anything other than `inprocess` now also "
+        "makes `app.function_app` raise `RuntimeError` while the thread store is still the "
+        "default `InMemoryThreadStore`. Assign a shared store such as `AzureTableThreadStore` "
+        "to `app.thread_store` before accessing `app.function_app`, or unset both guard "
+        "variables for local development.\n\n"
+        "**Behavior changes to check:** native `RUN` authorization is now enforced (#722); "
+        "non-dictionary buffered-stream events are plain JSON, so JSON-decode each `data:` "
+        "frame (#731); Azure Table can store chunked JSON, so upgrade every reader before "
+        "any writer (#728); `COSMOS_DISABLE_SSL` is honored only for loopback endpoints (#721).\n\n"
+        "**A limit that is unchanged:** Blob marker leases do not fence checkpoint writes "
+        "after lease loss. The evidence and the decision are in [DESIGN.md, section 15]"
+        "(https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/"
+        "DESIGN.md#15-blob-stale-writer-decision-record-765).\n\n"
         "### Features\n\n"
         "- **service-bus:** add explicit session-aware thread routing "
         "([#754](https://github.com/yeongseon/azure-functions-langgraph-python/issues/754)) "
