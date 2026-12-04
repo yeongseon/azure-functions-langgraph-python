@@ -465,8 +465,8 @@ def _update_fence(
         return True, fence_char, fence_len
     m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
     if m:
-        seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
-        return True, seq[0], len(seq)
+        seq = m[1]
+        return True, seq[0], len(seq) - len(seq.lstrip(seq[0]))
     return False, "", 0
 
 
@@ -515,9 +515,9 @@ def drop_html_comments(text: str) -> str:
             m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
             if m:
                 in_fence = True
-                seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
+                seq = m[1]
                 fence_char = seq[0]
-                fence_len = len(seq)
+                fence_len = len(seq) - len(seq.lstrip(seq[0]))
                 out.append(line)
                 continue
 
@@ -536,6 +536,7 @@ def drop_html_comments(text: str) -> str:
 
         pos = 0
         line_out: list[str] = []
+        backticks = [m.start() for m in _LINK_TOKENS.finditer(line) if m[0].startswith("`")]
         while pos < len(line):
             if in_comment:
                 end_idx = line.find("-->", pos)
@@ -562,12 +563,12 @@ def drop_html_comments(text: str) -> str:
                     line_out.append(line[pos:])
                     break
             else:
-                bt_idx = line.find("`", pos)
+                bt_position = bisect_left(backticks, pos)
+                bt_idx = backticks[bt_position] if bt_position < len(backticks) else -1
                 cm_idx = line.find("<!--", pos)
 
                 if bt_idx >= 0 and (cm_idx < 0 or bt_idx < cm_idx):
-                    m = re.match(r"`+", line[bt_idx:])
-                    bt_len = len(m.group(0))  # type: ignore[union-attr]
+                    bt_len = len(line[bt_idx:]) - len(line[bt_idx:].lstrip("`"))
                     closer = "`" * bt_len
 
                     search_pos = bt_idx + bt_len
@@ -721,6 +722,8 @@ def parse_body(body: str, cfg: Config | None = None) -> Parsed:
         while block and not block[-1].strip():
             block.pop()
         del block[: next((i for i, text in enumerate(block) if text.strip()), len(block))]
+    if in_fence:
+        raise ValueError("unclosed code fence")
     return parsed
 
 
@@ -772,42 +775,22 @@ def attribute(
     ]
     if not item.prs and not item.shas and item.key:
         item_scope = _extract_scope(item.title)
-        exact_matches = [
-            c for c in commits if _clean_title(c.subject)[0].strip().lower() == item.key
+        candidates = [
+            c for c in commits if parse_item(c.subject, None, cfg).section == item.section
         ]
-        if exact_matches:
-            exact_logins = {
-                c.login.lower()
-                for c in exact_matches
-                if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
-            }
-            if len(exact_logins) == 1:
-                eligible = [
-                    c
-                    for c in exact_matches
-                    if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
-                ]
-                matched += eligible[:1]
-        else:
-            fallback_matches = []
-            for c in commits:
-                c_scope = _extract_scope(_clean_title(c.subject)[0])
-                if item_scope and c_scope and c_scope != item_scope:
-                    continue
-                if _commit_key(c.subject) == item.desc_key:
-                    fallback_matches.append(c)
-            fallback_logins = {
-                c.login.lower()
-                for c in fallback_matches
-                if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
-            }
-            if len(fallback_logins) == 1:
-                eligible = [
-                    c
-                    for c in fallback_matches
-                    if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
-                ]
-                matched += eligible[:1]
+        exact_matches = [
+            c for c in candidates if _clean_title(c.subject)[0].strip().lower() == item.key
+        ]
+        fallback_matches = [
+            c
+            for c in candidates
+            if _extract_scope(_clean_title(c.subject)[0]) in (None, item_scope)
+            and _commit_key(c.subject) == item.desc_key
+        ]
+        title_matches = exact_matches or fallback_matches
+        identities = {(c.login.lower() if c.login else None, c.login_is_bot) for c in title_matches}
+        if len(identities) == 1:
+            matched += title_matches[:1]
     for commit in matched[:1]:
         if not item.prs or not people:
             add(commit.login, commit.login_is_bot)
@@ -1619,6 +1602,8 @@ def _has_extra_preservation(orig: Item, item: Item) -> bool:
         return False
     item_text = " ".join(item_extra).lower()
     for line in orig_extra:
+        if line in item_extra:
+            continue
         for it_line in item_extra:
             if _are_contradictory(line, it_line):
                 return False
@@ -1630,8 +1615,10 @@ def _has_extra_preservation(orig: Item, item: Item) -> bool:
 
 
 def _check_source_preservation(original: str, new: str, tag: str, cfg: Config) -> list[str]:
-    orig_items = parse_body(original, cfg).items
-    new_items = parse_body(new, cfg).items
+    orig_parsed = parse_body(original, cfg)
+    new_parsed = parse_body(new, cfg)
+    orig_items = orig_parsed.items
+    new_items = new_parsed.items
     orig_prs: set[int] = set()
     orig_shas: set[str] = set()
     for item in orig_items:
@@ -1653,6 +1640,10 @@ def _check_source_preservation(original: str, new: str, tag: str, cfg: Config) -
         new_shas.update(s)
 
     change_problems: list[str] = []
+    old_upgrade = " ".join(" ".join(orig_parsed.upgrade).split())
+    new_upgrade = " ".join(" ".join(new_parsed.upgrade).split())
+    if old_upgrade not in new_upgrade:
+        change_problems.append("lost upgrade instructions")
     for pr in sorted(orig_prs - new_prs):
         change_problems.append(f"lost change PR reference #{pr}")
     for sha in sorted(orig_shas - new_shas):
@@ -1940,14 +1931,17 @@ def _is_empty_section_content(lines: list[tuple[int, str]]) -> bool:
             m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
             if m:
                 in_fence = True
-                seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
+                seq = m[1]
                 fence_char = seq[0]
-                fence_len = len(seq)
+                fence_len = len(seq) - len(seq.lstrip(seq[0]))
                 continue
             stripped = line.strip()
             if not stripped:
                 continue
-            if stripped in ("-", "*", "- [ ]", "* [ ]", "</details>"):
+            if (
+                re.fullmatch(r"(?:[-*+]|\d{1,9}[.)])(?:\s+\[ \])?", stripped)
+                or stripped == "</details>"
+            ):
                 continue
             if stripped.startswith("<summary>") and stripped.endswith("</summary>"):
                 continue
@@ -2055,9 +2049,9 @@ def _check_subsections(content: list[tuple[int, str]], problems: list[str]) -> N
             m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", c_line)
             if m:
                 in_fence = True
-                seq = re.match(r"^ {0,3}(`+|~+)", c_line).group(1)  # type: ignore[union-attr]
+                seq = m[1]
                 fence_char = seq[0]
-                fence_len = len(seq)
+                fence_len = len(seq) - len(seq.lstrip(seq[0]))
                 continue
 
             c_stripped = c_line.strip()
@@ -2072,7 +2066,7 @@ def _check_subsections(content: list[tuple[int, str]], problems: list[str]) -> N
             if (
                 sub_title is not None
                 and c_stripped
-                and c_stripped not in ("-", "*", "- [ ]", "* [ ]")
+                and not re.fullmatch(r"(?:[-*+]|\d{1,9}[.)])(?:\s+\[ \])?", c_stripped)
             ):
                 has_content = True
         else:
@@ -2147,24 +2141,11 @@ def check_notes(body: str, cfg: Config) -> list[str]:
     in_fence: bool = False
 
     for idx, line in enumerate(lines, start=1):
-        if not in_fence:
-            m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
-            if m:
-                in_fence = True
-                seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
-                fence_char = seq[0]
-                fence_len = len(seq)
-                if current_title is not None:
-                    current_content.append((idx, line))
-                continue
-        else:
+        was_fence = in_fence
+        in_fence, fence_char, fence_len = _update_fence(line, in_fence, fence_char, fence_len)
+        if was_fence or in_fence:
             if current_title is not None:
                 current_content.append((idx, line))
-            pat = r"^ {0,3}" + re.escape(fence_char) + "{" + str(fence_len) + ",}\\s*$"
-            if re.match(pat, line):
-                in_fence = False
-                fence_char = ""
-                fence_len = 0
             continue
 
         stripped = line.strip()
@@ -2182,12 +2163,14 @@ def check_notes(body: str, cfg: Config) -> list[str]:
             if m:
                 has_version_heading = True
                 release_version = m.group(1)
-            flush_section()
-            current_title = None
-            current_rank = -1
-            current_line_no = idx
-            current_content = []
-            continue
+                flush_section()
+                current_title = None
+                current_rank = -1
+                current_line_no = idx
+                current_content = []
+                continue
+            problems.append(f"line {idx}: section heading must use ###")
+            line = re.sub(r"^ {0,3}##\s+", "### ", line)
 
         if not re.match(r"^ {4,}", line):
             classified = _classify_offline_heading(line, idx, cfg, problems, release_version)
@@ -2206,6 +2189,8 @@ def check_notes(body: str, cfg: Config) -> list[str]:
         _check_bylines(line, idx, cfg, problems)
 
     flush_section()
+    if in_fence:
+        problems.append("unclosed code fence")
 
     content_sections = [s for s in sections if s[0] != "Full Changelog"]
     if not has_version_heading:

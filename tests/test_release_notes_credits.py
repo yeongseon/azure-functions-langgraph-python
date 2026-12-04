@@ -10,6 +10,121 @@ from tests.test_release_notes import CFG, FakeGitHub
 from tools import release_notes as rn
 
 
+def test_apply_rejects_lost_upgrade_notes(tmp_path: Path) -> None:
+    # Given: a published breaking change with migration instructions absent from the source.
+    source = "## v1.0.1\n\n### Breaking Changes\n\n- Require shared storage (#12)\n"
+    live = source + "\n#### Upgrade Notes\n\nSet STORAGE_URL before restarting workers.\n"
+    path = tmp_path / "source.md"
+    path.write_text(source, encoding="utf-8")
+    gh = FakeGitHub(bodies={"v1.0.1": live})
+    args = argparse.Namespace(
+        tag="v1.0.1", force=True, source_file=str(path), dry_run=False, backup=None
+    )
+    # When/Then: a forced apply refuses the deletion before writing the release.
+    with pytest.raises(ValueError, match="lost upgrade"):
+        rn.cmd_apply(args, CFG, gh)
+    assert gh.bodies["v1.0.1"] == live
+
+
+def test_apply_accepts_identical_lease_continuation(tmp_path: Path) -> None:
+    # Given: unchanged instructions containing both acquisition and release words.
+    body = (
+        "## v1.0.1\n\n### Bug Fixes\n\n- Replace leases safely (#12)\n"
+        "  Acquire a replacement lease before releasing the current lease.\n"
+        "  Stop renewing the old lease after acquiring its replacement.\n"
+    )
+    path = tmp_path / "source.md"
+    path.write_text(body, encoding="utf-8")
+    gh = FakeGitHub(bodies={"v1.0.1": body})
+    args = argparse.Namespace(
+        tag="v1.0.1", force=True, source_file=str(path), dry_run=False, backup=None
+    )
+    # When: applying the same source through the live write guard.
+    result = rn.cmd_apply(args, CFG, gh)
+    # Then: both instructions survive the successful write.
+    assert result == 0
+    assert (
+        rn.parse_body(gh.bodies["v1.0.1"], CFG).items[0].extra
+        == rn.parse_body(body, CFG).items[0].extra
+    )
+
+
+@pytest.mark.parametrize("other_type", ["feat", "fix"])
+def test_attribution_omits_ambiguous_or_different_type_authors(other_type: str) -> None:
+    # Given: an owner fix and another author's identical description.
+    gh = FakeGitHub(
+        commits={
+            ("v1.0.0", "v1.0.1"): [
+                rn.Commit("a" * 40, "fix(native): preserve checkpoint", "", "maint"),
+                rn.Commit("b" * 40, f"{other_type}(native): preserve checkpoint", "", "alice"),
+            ]
+        },
+        veterans={"maint", "alice"},
+    )
+    # When: rendering an entry without explicit authorship references.
+    rendered = rn.build_notes(
+        "v1.0.1", "### Bug Fixes\n- **native:** preserve checkpoint\n", gh, CFG
+    )
+    # Then: neither a different type nor an ambiguous same-type match earns a byline.
+    assert "by @alice" not in rendered
+
+
+@pytest.mark.parametrize("slashes, credited", [(1, False), (2, True), (3, False)])
+def test_render_handles_escaped_backticks_before_comments(slashes: int, credited: bool) -> None:
+    # Given: odd backslashes escape a backtick; even backslashes leave a code opener.
+    source = "### Bug Fixes\n- preserve " + "\\" * slashes + "` <!-- (#88) --> ` suffix\n"
+    gh = FakeGitHub(prs={88: ("alice", False)})
+    # When: rendering with independently known PR authors.
+    rendered = rn.build_notes("v1.0.1", source, gh, CFG)
+    # Then: only a real code span preserves the comment-shaped reference.
+    assert ("(#88)" in rendered) == credited
+    assert ("by @alice" in rendered) == credited
+
+
+@pytest.mark.parametrize("fence", ["```python", "~~~~"])
+def test_check_rejects_unclosed_notes_fence(fence: str, tmp_path: Path) -> None:
+    # Given: an open fence hides a mismatched compare link.
+    body = (
+        "## v1.0.1\n\n### Notes\n\n" + fence + "\nexample\n\n"
+        "**Full Changelog**: https://github.com/acme/pkg/compare/v1.0.0...v9.0.0\n"
+    )
+    path = tmp_path / "notes.md"
+    path.write_text(body, encoding="utf-8")
+    # When/Then: the offline CLI rejects it, not just its section contents.
+    assert rn.cmd_check(argparse.Namespace(file=str(path)), CFG) == 1
+
+
+def test_render_rejects_unclosed_notes_fence() -> None:
+    # Given: notes that would swallow the renderer's generated compare link.
+    body = "### Notes\n\n```python\nexample\n"
+    # When/Then: online rendering refuses malformed Markdown.
+    with pytest.raises(ValueError, match="unclosed code fence"):
+        rn.build_notes("v1.0.1", body, FakeGitHub(), CFG)
+
+
+def test_check_rejects_level_two_contributor_section() -> None:
+    # Given: a misplaced section after otherwise valid Notes.
+    body = (
+        "## v1.0.1\n\n### Notes\n\nMaintenance release.\n\n"
+        "## New Contributors\n\n- @dependabot[bot] made their first contribution in #1\n"
+    )
+    # When: validating the entire body.
+    problems = rn.check_notes(body, CFG)
+    # Then: the heading cannot bypass layout or bot-credit enforcement.
+    assert any("section heading must use ###" in p for p in problems)
+    assert any("bot credit '@dependabot[bot]'" in p for p in problems)
+
+
+@pytest.mark.parametrize("marker", ["+", "1.", "2)", "+ [ ]", "1. [ ]"])
+def test_check_rejects_empty_list_markers(marker: str) -> None:
+    # Given: a section whose only apparent content is an empty Markdown list item.
+    body = f"## v1.0.1\n\n### Features\n\n{marker}\n"
+    # When: checking section content.
+    problems = rn.check_notes(body, CFG)
+    # Then: all supported Markdown list marker forms are empty.
+    assert any("empty section: 'Features'" in p for p in problems)
+
+
 def test_offline_check_accepts_clean_patch_release() -> None:
     # Given: a valid patch release with bug fixes and no owner byline
     body = (
