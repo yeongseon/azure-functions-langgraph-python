@@ -88,6 +88,7 @@ class Scenario:
         authorize: Any = None,
         payload: dict[str, Any] | None = None,
         native_json: bool = False,
+        app_options: dict[str, Any] | None = None,
     ) -> tuple[int, bytes]:
         body = json.dumps(
             payload
@@ -113,7 +114,12 @@ class Scenario:
 
             self.request = Request({"type": "http", "headers": []}, receive)
         else:
-            app = LangGraphApp(authorize=authorize, thread_lock=self.lock, observer=self.observer)
+            app = LangGraphApp(
+                authorize=authorize,
+                thread_lock=self.lock,
+                observer=self.observer,
+                **(app_options or {}),
+            )
             self.request = func.HttpRequest(method="POST", url="https://example.test", body=body)
         app.register(
             self.graph,

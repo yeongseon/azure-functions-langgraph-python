@@ -52,7 +52,6 @@ async def run_sync_retaining_ownership(func: Callable[[], _T]) -> _T:
         if cancellation is not None:
             logger.debug(
                 "Sync worker raised after caller cancellation; propagating cancellation",
-                exc_info=True,
             )
             raise cancellation from None
         raise

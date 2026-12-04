@@ -211,7 +211,11 @@ def _cancel_future(future: asyncio.Future[Any]) -> None:
 
 def safe_execution_error(error: BaseException, kwargs: dict[str, Any]) -> BaseException:
     """Do not hand context-bearing upstream exceptions or tracebacks to telemetry."""
-    if "context" in kwargs and isinstance(error, Exception):
+    if "context" in kwargs:
+        if isinstance(error, asyncio.CancelledError):
+            return asyncio.CancelledError()
+        if isinstance(error, GeneratorExit):
+            return GeneratorExit()
         return RuntimeError("Graph execution failed with server-owned runtime context")
     return error
 

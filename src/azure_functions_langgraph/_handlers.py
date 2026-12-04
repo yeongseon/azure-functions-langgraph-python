@@ -275,7 +275,7 @@ def _parse_native_request(
     return request
 
 
-def _serialize_graph_output(result: Any) -> dict[str, Any]:
+def _serialize_graph_output(result: Any, *, redact_errors: bool = False) -> dict[str, Any]:
     """Convert a graph invoke result to a JSON-serializable dict.
 
     Handles:
@@ -293,14 +293,14 @@ def _serialize_graph_output(result: Any) -> dict[str, Any]:
         try:
             return model_dump(mode="json")  # type: ignore[no-any-return]
         except Exception as exc:  # pragma: no cover - defensive fallback
-            logger.debug("model_dump failed: %s", exc)
+            logger.debug("model_dump failed: %s", "redacted" if redact_errors else exc)
 
     # dataclass
     if dataclasses.is_dataclass(result) and not isinstance(result, type):
         try:
             return dict(encode_interrupts(result, dataclasses.asdict(result)))
         except Exception as exc:  # pragma: no cover - defensive fallback
-            logger.debug("dataclasses.asdict failed: %s", exc)
+            logger.debug("dataclasses.asdict failed: %s", "redacted" if redact_errors else exc)
 
     # Fallback
     logger.warning(
@@ -383,6 +383,7 @@ def handle_invoke(
             )
     safe_observer_call(observer, "on_run_started", ctx)
     release_error: Exception | None = None
+    execution_error: BaseException | None = None
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
         result = method(
@@ -392,7 +393,7 @@ def handle_invoke(
         output = (
             result
             if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
-            else _serialize_graph_output(result)
+            else _serialize_graph_output(result, redact_errors="context" in context_kwargs)
         )
         body = dumps_native_invoke(
             {"output": output},
@@ -404,12 +405,14 @@ def handle_invoke(
         logger.error(
             "Graph %s invoke failed", reg.name, exc_info=(type(error), error, error.__traceback__)
         )
-        safe_observer_call(observer, "on_run_failed", finish_context(ctx), error)
-        return _error_response(500, "Graph execution failed", ctx.run_id)
+        execution_error = error
     finally:
         if lock_token is not None and thread_id is not None:
             release_error = _release_lock(thread_lock, reg.name, thread_id, lock_token)
 
+    if execution_error is not None:
+        safe_observer_call(observer, "on_run_failed", finish_context(ctx), execution_error)
+        return _error_response(500, "Graph execution failed", ctx.run_id)
     if release_error is not None:
         # The graph finished, but its result is not handed out as a success: the lock state is
         # unknown and the run's effects may already have happened.
@@ -545,17 +548,23 @@ def handle_stream(
     safe_observer_call(observer, "on_run_started", ctx)
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
-        for event in method(
+        iterator = method(
             request.input,
             config=run_config,
             stream_mode=request.stream_mode,
             **version_kwargs,
             **context_kwargs,
-        ):
-            serialized = dumps(event, allow_nan=False)
-            if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
-                stream_error = RuntimeError("stream response exceeded max buffered size")
-                break
+        )
+        try:
+            for event in iterator:
+                serialized = dumps(event, allow_nan=False)
+                if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
+                    stream_error = RuntimeError("stream response exceeded max buffered size")
+                    break
+        finally:
+            close = getattr(iterator, "close", None)
+            if close is not None:
+                close()
         if stream_error is None:
             check_ownership_guard(guard)
     except Exception as exc:
@@ -660,6 +669,7 @@ async def handle_invoke_async(
         return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
+    execution_error: BaseException | None = None
     async with AsyncExitStack() as lock_stack:
         try:
             lock_token = await lock_stack.enter_async_context(
@@ -693,7 +703,7 @@ async def handle_invoke_async(
             output = (
                 result
                 if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
-                else _serialize_graph_output(result)
+                else _serialize_graph_output(result, redact_errors="context" in context_kwargs)
             )
             body = dumps_native_invoke(
                 {"output": output},
@@ -707,9 +717,11 @@ async def handle_invoke_async(
                 reg.name,
                 exc_info=(type(error), error, error.__traceback__),
             )
-            safe_observer_call(observer, "on_run_failed", finish_context(ctx), error)
-            return _error_response(500, "Graph execution failed", ctx.run_id)
+            execution_error = error
 
+    if execution_error is not None:
+        safe_observer_call(observer, "on_run_failed", finish_context(ctx), execution_error)
+        return _error_response(500, "Graph execution failed", ctx.run_id)
     if release_errors:
         # The graph finished, but its result is not handed out as a success: the lock state is
         # unknown and the run's effects may already have happened.
@@ -870,25 +882,20 @@ async def handle_stream_async(
                         break
                 if stream_error is None:
                     check_ownership_guard(guard)
-            except Exception as exc:
-                stream_error = safe_execution_error(exc, context_kwargs)
-                logger.error(
-                    "Graph %s astream failed",
-                    reg.name,
-                    exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
-                )
-                error_payload = json.dumps(
-                    {"error": "stream processing failed", "request_id": ctx.run_id}
-                )
-                _append_chunk(f"event: error\ndata: {error_payload}\n\n")
-        finally:
-            # Explicitly finish the async generator's cleanup (its own
-            # ``finally``) while the thread lock is still held, on every
-            # exit path: normal completion, the byte-cap break above, and
-            # the astream() exception above. Breaking out of ``async for``
-            # does not itself await that cleanup (#650).
-            if agen is not None:
-                await _aclose_async_iterator(agen)
+            finally:
+                if agen is not None:
+                    await _aclose_async_iterator(agen)
+        except Exception as exc:
+            stream_error = safe_execution_error(exc, context_kwargs)
+            logger.error(
+                "Graph %s astream failed",
+                reg.name,
+                exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+            )
+            error_payload = json.dumps(
+                {"error": "stream processing failed", "request_id": ctx.run_id}
+            )
+            _append_chunk(f"event: error\ndata: {error_payload}\n\n")
 
     if release_errors and stream_error is None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), release_errors[0])

@@ -478,7 +478,12 @@ async def _sse_event_stream(
         finally:
             terminal_error = primary_error or stream_error
             if terminal_error is not None:
-                safe_observer_call(observer, "on_run_failed", finish_context(ctx), terminal_error)
+                safe_observer_call(
+                    observer,
+                    "on_run_failed",
+                    finish_context(ctx),
+                    safe_execution_error(terminal_error, version_kwargs),
+                )
             else:
                 safe_observer_call(observer, "on_run_completed", finish_context(ctx))
 
@@ -908,7 +913,9 @@ class StreamingLangGraphApp:
                     raise
             if reg.native_json:
                 result = (
-                    _serialize_graph_output(result) if dataclasses.is_dataclass(result) else result
+                    _serialize_graph_output(result, redact_errors="context" in context_kwargs)
+                    if dataclasses.is_dataclass(result)
+                    else result
                 )
                 return JSONResponse(
                     content=json.loads(
@@ -918,7 +925,7 @@ class StreamingLangGraphApp:
                     ),
                     status_code=200,
                 )
-            output = _serialize_graph_output(result)
+            output = _serialize_graph_output(result, redact_errors="context" in context_kwargs)
             return JSONResponse(
                 content={
                     "output": encode_interrupts(
@@ -944,7 +951,12 @@ class StreamingLangGraphApp:
         finally:
             if started:
                 if invoke_error is not None:
-                    safe_observer_call(observer, "on_run_failed", finish_context(ctx), invoke_error)
+                    safe_observer_call(
+                        observer,
+                        "on_run_failed",
+                        finish_context(ctx),
+                        safe_execution_error(invoke_error, context_kwargs),
+                    )
                 else:
                     safe_observer_call(observer, "on_run_completed", finish_context(ctx))
 
