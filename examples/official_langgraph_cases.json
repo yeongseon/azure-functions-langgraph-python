@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "universal_coverage": false,
-  "scope": "Seven representative official Python scenarios only. No universal coverage, exhaustive census, provider/backend matrix, RAG/SQL/multi-agent or dedicated time-travel claim. Paths are repository-relative. Sources and MIT notices fetched at their recorded commits on 2026-12-02; source availability is not execution evidence.",
+  "scope": "Seven representative official Python LangGraph scenarios plus one separately recorded optional LangChain adoption probe. No universal coverage, exhaustive census, provider/backend matrix, RAG/SQL/multi-agent or dedicated time-travel claim. Paths are repository-relative. Sources and MIT notices fetched at their recorded commits; source availability is not execution evidence.",
   "cases": [
     {
       "id": "basic-stategraph",
@@ -153,6 +153,29 @@
       "issues": [1111, 1117],
       "runner": "Standalone parity_cases.parallel_send.run() and tests/test_parity_parallel_send.py compare native and registered-handler invoke/values/updates. Deterministic original graph, no substitution. Not a certify_primary_examples --examples choice: shared roster/schema and aggregate/CI-gating integration requires separate follow-up work. Existing whole-suite installed-wheel discovery can collect the tests, but no wheel or Core Tools execution is claimed here.",
       "limitations": ["Registered-handler local evidence only, not local-host verified; the shared aggregate still reports parallel-send unverified because its roster is intentionally unchanged.", "No nested subgraph/namespace, arbitrary Send/Command variants, persistence or Azure evidence claimed. State means complete execution values, not checkpoint state/history; upstream has no checkpointer.", "best_joke is a fixed upstream selector, not model-based ranking. Routing is observed as exactly three distinct worker updates between generate_topics and best_joke; this does not prove wall-clock overlap or incremental delivery."]
+    }
+  ],
+  "adoption_cases": [
+    {
+      "id": "langchain-create-agent",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx"],
+        "attribution": "LangChain official Quickstart, Build a basic agent, Python OpenAI fence; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Retained Python OpenAI fence in scripts/upstream_baselines/langchain_create_agent.txt with adjacent MIT notice. Omit only result invoke/print from construction. Patch the factory model initializer with WeatherModel; unchanged get_weather, create_agent, tools and system_prompt. Same loader and compiled agent for direct and registered handler paths; staged host uses the same loader.",
+      "dependencies": ["Optional isolated pins: scripts/upstream_baselines/langchain-current.txt", "Minimum LangGraph probe: scripts/upstream_baselines/langchain-minimum.txt"],
+      "model": "Original OpenAI gpt-6.1-sol; WeatherModel deterministic substitution only, no provider integration installed or called",
+      "backend": "None; no checkpointer or runtime context",
+      "input": "What's the weather in San Francisco?; separate Say hello. no-tool/no-context control, config={}",
+      "expected_behavior": "get_weather(city='San Francisco') returns It's always sunny in San Francisco!; tool-call id links AIMessage to ToolMessage; final reply reads the actual tool result. Compare complete normalized invoke messages and ordered values-mode buffered SSE, including end and no-tool control.",
+      "status": "substituted-partial",
+      "evidence": ["tests/test_parity_langchain_agent.py", "docs/testing.md#langchain-create-agent-no-context-adoption-probe"],
+      "issues": [1165],
+      "runner": "Standalone installed-wheel scripts/certify_upstream_examples.py official_langchain_agent --parity --evidence <path>; optional scripts/certify_upstream_host.py selection with --parity. certify_parity dispatch only; not a certify_primary_examples aggregate choice or new CI roster member.",
+      "limitations": ["Fake model only; original provider and Azure unverified. No credentials or external calls.", "No structured output or middleware in selected basic source; no runtime-context, multi-mode or stream-resume claims (#1162/#1163/#1164).", "Current LangChain 1.5.2 requires LangGraph >=1.2.12 and cannot resolve with minimum 1.0.0; older optional version probe is distinct from all-package floors. Base dependency floors unchanged."]
     }
   ]
 }

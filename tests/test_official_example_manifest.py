@@ -44,10 +44,14 @@ def test_rejects_execution_claim_without_evidence(status: str) -> None:
         _ = Manifest.model_validate_json(document.model_dump_json())
 
 
-def test_rejects_duplicate_case_id() -> None:
+@pytest.mark.parametrize("adoption", [False, True])
+def test_rejects_duplicate_case_id(adoption: bool) -> None:
     # Given two entries identifying the same case.
     manifest = load_manifest()
-    document = manifest.model_copy(update={"cases": (*manifest.cases, manifest.cases[0])})
+    collection = "adoption_cases" if adoption else "cases"
+    document = manifest.model_copy(
+        update={collection: (*getattr(manifest, collection), manifest.cases[0])}
+    )
     # When parsed, then ambiguous identity is rejected.
     with pytest.raises(ValidationError, match="duplicate_id"):
         _ = Manifest.model_validate_json(document.model_dump_json())
