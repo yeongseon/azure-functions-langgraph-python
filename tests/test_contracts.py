@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_args
 
-from pydantic import BaseModel, ValidationError
+from langgraph.types import StreamMode
+from pydantic import BaseModel, JsonValue, ValidationError
 import pytest
 
 from azure_functions_langgraph.contracts import (
@@ -119,10 +120,39 @@ class TestStreamRequest:
         req = StreamRequest(input={"messages": []})
         assert req.stream_mode == "values"
         assert req.config is None
+        assert req.subgraphs is None
 
     def test_custom_stream_mode(self) -> None:
         req = StreamRequest(input={"messages": []}, stream_mode="updates")
         assert req.stream_mode == "updates"
+
+    @pytest.mark.parametrize("custom", [False, True])
+    def test_stream_options_schema_and_admission(self, custom: bool) -> None:
+        # Given the generic or inner-model OpenAPI envelope.
+        class Input(BaseModel):
+            message: str
+
+        model = build_stream_request_model(Input if custom else None)
+        payload = {"input": {"message": "hi"}, "stream_mode": ["updates"], "subgraphs": False}
+        # When parsing and generating schema, then list form and false survive.
+        assert model.model_validate(payload).model_dump()["stream_mode"] == ["updates"]
+        assert model.model_validate(payload).model_dump()["subgraphs"] is False
+        options = model.model_json_schema()["properties"]["stream_mode"]["anyOf"]
+        array = next(option for option in options if option["type"] == "array")
+        assert array["minItems"] == 1
+        assert array["items"]["enum"] == list(get_args(StreamMode))
+        for bad in ([], ["not-a-mode"], ["updates", 7], [None], [["updates"]], None, True):
+            with pytest.raises(ValidationError):
+                model.model_validate({**payload, "stream_mode": bad})
+        invalid_booleans: tuple[JsonValue, ...] = (0, 1, "true", [], {})
+        for bad_bool in invalid_booleans:
+            with pytest.raises(ValidationError):
+                model.model_validate({**payload, "subgraphs": bad_bool})
+
+    def test_malformed_list_has_bounded_validation_errors(self) -> None:
+        with pytest.raises(ValidationError) as error:
+            StreamRequest.model_validate({"input": {}, "stream_mode": [0] * 1000})
+        assert error.value.error_count() == 1
 
 
 class TestInvokeResponse:

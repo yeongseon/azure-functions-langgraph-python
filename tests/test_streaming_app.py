@@ -17,6 +17,7 @@ import json
 from typing import Any
 import warnings
 
+import anyio
 import azure.functions as func
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
@@ -33,7 +34,6 @@ from azure_functions_langgraph.streaming import (
     _aiter_graph_events,
     _extract_thread_id,
     _format_data_event,
-    _import_fastapi_extension,
     _JsonError,
     _read_json_body,
     _resolve_version_kwarg,
@@ -43,9 +43,93 @@ from azure_functions_langgraph.streaming import (
 )
 
 # The extension response/request types (installed via the ``streaming`` extra).
-_ext = _import_fastapi_extension()
+_ext = pytest.importorskip("azurefunctions.extensions.http.fastapi")
 JSONResponse = _ext.JSONResponse
 StreamingResponse = _ext.StreamingResponse
+
+
+@pytest.mark.parametrize("event", [[1, 2, 3], 42])
+async def test_custom_messages_mode_retains_nonmessage_wrapper(event: Any) -> None:
+    class Graph(FakeSyncGraph):
+        def stream(
+            self, input: Any, config: Any = None, stream_mode: str = "values"
+        ) -> Iterator[Any]:
+            yield event
+
+    app, reg = _app_with(Graph())
+    response = await app._handle_stream(
+        FakeRequest({"input": {}, "stream_mode": "messages"}),
+        reg,
+        False,
+        JSONResponse,
+        StreamingResponse,
+        NoOpRunObserver(),
+        _lock(app),
+    )
+    frames = await _read_stream_response(response)
+    assert json.loads(frames[0].split("data: ")[1]) == {"data": str(event)}
+    assert frames[1] == "event: end\ndata: {}\n\n"
+
+
+async def test_multi_mode_delivers_before_completion_and_retains_lock() -> None:
+    # Given a graph whose second event cannot finish until the consumer releases it.
+    released = anyio.Event()
+    second_pull = anyio.Event()
+    completed = False
+
+    class Graph(FakeAsyncGraph):
+        async def astream(
+            self,
+            input: dict[str, Any],
+            config: Any = None,
+            stream_mode: str | list[str] = "values",
+            *,
+            subgraphs: bool = False,
+        ) -> AsyncIterator[Any]:
+            nonlocal completed
+            assert stream_mode == ["custom", "updates", "custom"]
+            assert subgraphs is True
+            yield (("child:task",), "custom", {"ready": True})
+            second_pull.set()
+            await released.wait()
+            completed = True
+            yield ((), "updates", {"done": True})
+
+    lock = RecordingLock()
+    observer = RecordingObserver()
+    app = StreamingLangGraphApp(thread_lock=lock, observer=observer)
+    app.register(Graph(checkpointer=True), "agent", async_mode=True)
+    handler = next(
+        f.get_user_function()
+        for f in app.function_app.get_functions()
+        if f.get_function_name() == "aflg_agent_stream"
+    )
+    # When pulling only the first frame, then execution/ownership remain live without read-ahead.
+    with anyio.fail_after(5):
+        response = await handler(
+            FakeRequest(
+                {
+                    "input": {},
+                    "stream_mode": ["custom", "updates", "custom"],
+                    "subgraphs": True,
+                    "config": {"configurable": {"thread_id": "thread"}},
+                }
+            )
+        )
+        iterator = response.body_iterator
+        first = await anext(iterator)
+        assert json.loads(first.split("data: ")[1]) == [["child:task"], "custom", {"ready": True}]
+        assert not completed
+        await anyio.lowlevel.checkpoint()
+        assert not second_pull.is_set()
+        assert lock.released == []
+        assert observer.contexts[0].stream_mode == ("custom", "updates")
+        released.set()
+        remaining = [frame async for frame in iterator]
+    assert completed
+    assert remaining[-1] == "event: end\ndata: {}\n\n"
+    assert json.loads(remaining[0].split("data: ")[1]) == [[], "updates", {"done": True}]
+    assert len(lock.released) == 1
 
 
 # ------------------------------------------------------------------
@@ -1082,18 +1166,32 @@ class TestVersionAndThreadIdBranches:
         )
         assert resp.status_code == 422
 
-    async def test_stream_version_rejected(self) -> None:
-        app, reg = _app_with(FakeSyncGraph())
+    @pytest.mark.parametrize(
+        ("options", "reason"),
+        [
+            ({"version": "v2"}, "unsupported_version"),
+            ({"stream_mode": ["updates"]}, "invalid_request"),
+            ({"subgraphs": True}, "invalid_request"),
+        ],
+    )
+    async def test_stream_options_rejected_before_lock(
+        self, options: dict[str, Any], reason: str
+    ) -> None:
+        app, reg = _app_with(FakeSyncGraph(checkpointer=True))
+        observer = RecordingObserver()
+        lock = RecordingLock()
         resp = await app._handle_stream(
-            FakeRequest({"input": {}, "version": "v2"}),
+            FakeRequest({"input": {}, "config": {"configurable": {"thread_id": "t"}}, **options}),
             reg,
             False,
             JSONResponse,
             StreamingResponse,
-            NoOpRunObserver(),
-            _lock(app),
+            observer,
+            lock,
         )
         assert resp.status_code == 422
+        assert observer.events == [f"rejected:{reason}"]
+        assert lock.acquired == []
 
     async def test_invoke_invalid_thread_id(self) -> None:
         app, reg = _app_with(FakeSyncGraph(checkpointer=object()))

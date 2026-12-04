@@ -428,8 +428,79 @@ Content-Type: application/json
 |-------|------|----------|---------|-------------|
 | `input` | `dict` | Yes | — | Input state for the graph |
 | `config` | `dict` or `null` | No | `null` | LangGraph config |
-| `stream_mode` | `str` | No | `"values"` | Stream mode: `"values"`, `"updates"`, `"messages"`, or `"custom"` |
-| `metadata` | `dict` or `null` | No | `null` | Additional metadata |
+| `stream_mode` | `str` or nonempty `list[str]` | No | `"values"` | Modes supported by the installed LangGraph; list form is preserved, including a one-element list |
+| `subgraphs` | `bool` or `null` | No | `null` | Include subgraph events when true; omitted/null does not pass a keyword; explicit false is forwarded |
+| `version` | `"v1"`, `"v2"` or `null` | No | `null` | Select an upstream output envelope on a capable graph; omission keeps upstream defaults |
+
+### Multiple modes and subgraphs
+
+Both native transports accept, for example:
+
+```json
+{"input":{"messages":[{"role":"user","content":"Hello"}]},"stream_mode":["updates","custom","messages"],"subgraphs":true}
+```
+
+The mode list is passed unchanged, without sorting, deduplication or fallback.
+On LangGraph **1.0.0**, supported modes are `values`, `updates`, `checkpoints`,
+`tasks`, `debug`, `messages` and `custom`. On **1.2.25**, `tools` is additionally
+supported. Validation and generated list schemas use the installed upstream
+`StreamMode`, not a union of modes from different versions. On 1.0.0, omitted
+`version` and explicit `"v1"` both use the upstream default without forwarding a
+version keyword; explicit `"v2"` is rejected rather than silently swallowed by
+deprecated `**kwargs`. Unknown modes on upstream graphs,
+empty/malformed lists, nonboolean `subgraphs`, and unsupported method capabilities
+return HTTP 422 before graph execution or lock acquisition.
+
+Protocol-based custom graphs retain legacy string modes and receive no new keyword
+when `subgraphs` is absent/null. Explicit `subgraphs` requires a keyword-capable
+parameter on the actual selected callable, not merely its `__wrapped__` signature.
+List mode requires an explicit keyword-capable `stream_mode` parameter; a catch-all
+`**kwargs` alone or a scalar-only annotation (`str`, `StreamMode`, or their
+optional/`Annotated` forms) is insufficient.
+Unannotated or ambiguous custom methods explicitly accepting `stream_mode` are responsible
+for implementing its semantics; execution errors use the existing SSE error path.
+No arbitrary request fields are forwarded as execution kwargs.
+
+For v1, multi-mode events become `[mode, payload]`; with subgraphs they become
+`[namespace, mode, payload]`. Single-mode subgraph events are `[namespace, payload]`.
+Namespace tuples become arrays without removing parent/child identity. Message
+chunks retain `message_to_dict` structure and metadata. V2 preserves the emitted
+`type`, `ns`, `data` and, where present, `interrupts` fields; it does not add
+`interrupts` to events that lack it. Event ordering and SSE `data`/`end`/`error`
+framing are unchanged. Observer mode metadata stays a string for single mode and
+an immutable tuple of distinct requested modes for lists, never event payloads.
+
+#### Stream migration
+
+Python callers reading `StreamRequest.stream_mode` must now narrow string versus
+list before using string methods. Default/single-mode dictionary frames remain
+unchanged. True-streaming `messages` tuples now arrive as JSON arrays rather than
+`{"data":"<Python repr>"}`; consume the message/metadata pair directly.
+Native stream `Interrupt` entries now retain object fields instead of Python
+strings, including upstream `response_schema` when present. Decode fields rather
+than parsing repr strings. Prompt **values** have these precise encoding limits:
+
+- Finite JSON scalars, dictionaries and lists retain their values; tuples become
+  arrays. Nested LangChain messages use `message_to_dict`; Pydantic models use
+  their JSON-mode serialization.
+- In single-mode v1 without subgraphs, plain dataclass prompts (including those
+  nested in dictionaries/lists) still use `str`: `Tag(n=4)` is a string, not
+  `{"n":4}`. This is not a promise of arbitrary structured prompt preservation.
+- V2, list-mode and `subgraphs: true` output encode plain dataclasses recursively
+  as field objects, including prompts and state. Other opaque custom objects
+  still use `str`; non-finite floats produce the existing SSE encoding error.
+
+Single-mode v1 message metadata uses the same codec in both transports: tuple
+framing alone does not opt nested dataclasses into field-object encoding. The
+dataclass prompt handling added for **invoke** does not apply to stream. Stream
+resume and further structured interrupt semantics remain tracked by #1164.
+Legacy ASGI scalar wrappers and custom
+single-mode non-message list wrappers remain unchanged. This intentionally
+changes those structured payload formats; Platform and invoke codecs are unchanged.
+
+Handler parity is verified on LangGraph 1.0.0 / Pydantic 2.7.4 and LangGraph
+1.2.25 / Pydantic 2.14.4. Local installed-wheel Core Tools evidence is separate
+from Azure certification; see the [streaming compatibility record](upstream-compatibility.md#streaming-updates-streaming-updates).
 
 ### Response
 

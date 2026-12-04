@@ -21,6 +21,29 @@
   ],
   "changes": [
     {
+      "id": "changed:azure_functions_langgraph:StreamRequest.stream_mode.default",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1163"],
+      "rationale": "Only the Field description changes; the default remains the string values. The gate compares the entire Field expression."
+    },
+    {
+      "id": "changed:azure_functions_langgraph:StreamRequest.stream_mode.annotation",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1163"],
+      "migration": "Narrow StreamRequest.stream_mode to str or list before calling string methods; see docs/usage.md#stream-migration.",
+      "rationale": "HTTP string requests and defaults remain supported, but the public Python field can now contain a nonempty list of installed upstream modes. Typed readers must narrow the union."
+    },
+    {
+      "id": "native-http:stream:structured-events",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1163"],
+      "migration": "Read native stream Interrupt fields as objects rather than Python strings. Plain dataclass prompt values still stringify in single-mode v1 without subgraphs; v2/list/subgraph output preserves their fields. True-streaming message/metadata pairs become JSON arrays. See docs/usage.md#stream-migration.",
+      "rationale": "Native SSE preserves upstream tuple structure and Interrupt fields, not arbitrary Python prompt objects. Both transports use the same payload codec. Existing dictionary single-mode framing, scalar ASGI wrappers, error/end frames, Platform and invoke encoding are unchanged."
+    },
+    {
       "id": "native-http:invoke-stream:reject-client-context",
       "baseline": "0.13.0",
       "classification": "breaking",

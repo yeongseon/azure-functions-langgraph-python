@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from typing import Final
@@ -113,26 +114,34 @@ def hosted(call: Transport) -> list[Observation]:
     return results
 
 
-def buffered_transport() -> Transport:
+def buffered_transport(*, async_mode: bool = False, bound: bool = False) -> Transport:
+    from parity_cases.streaming_modes import graph as modes_graph
+
     app = LangGraphApp()
-    app.register(graph=graph(), name="parity")
-    handler = next(
-        f.get_user_function()
-        for f in app.function_app.get_functions()
-        if f.get_function_name() == "aflg_parity_stream"
+    app.register(graph=graph(), name="parity", async_mode=async_mode)
+    modes = modes_graph()
+    app.register(
+        graph=getattr(modes, "bind")(subgraphs=True) if bound else modes,
+        name="modes",
+        async_mode=async_mode,
     )
+    handlers = {
+        f.get_function_name(): f.get_user_function() for f in app.function_app.get_functions()
+    }
 
     def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
-        if operation != "stream":
+        if operation not in {"stream", "stream-modes"}:
             raise RuntimeError("streaming parity must not invoke")
-        response = handler(
-            func.HttpRequest(
-                method="POST",
-                url="/stream",
-                headers={"Content-Type": "application/json"},
-                body=json.dumps(payload).encode(),
-            )
+        handler = handlers[
+            "aflg_modes_stream" if operation == "stream-modes" else "aflg_parity_stream"
+        ]
+        request = func.HttpRequest(
+            method="POST",
+            url="/stream",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps(payload).encode(),
         )
+        response = anyio.run(handler, request) if async_mode else handler(request)
         return response.status_code, response.get_body().decode()
 
     return call
@@ -146,16 +155,25 @@ class Request:
         return json.dumps(self.payload).encode()
 
 
-def true_transport() -> Transport:
-    app = StreamingLangGraphApp()
-    app.register(graph=graph(), name="parity")
-    handler = next(
-        f.get_user_function()
-        for f in app.function_app.get_functions()
-        if f.get_function_name() == "aflg_parity_stream"
-    )
+def true_transport(*, async_mode: bool = False, bound: bool = False) -> Transport:
+    from parity_cases.streaming_modes import graph as modes_graph
 
-    async def collect(payload: dict[str, JsonValue]) -> tuple[int, str]:
+    app = StreamingLangGraphApp()
+    app.register(graph=graph(), name="parity", async_mode=async_mode)
+    modes = modes_graph()
+    app.register(
+        graph=getattr(modes, "bind")(subgraphs=True) if bound else modes,
+        name="modes",
+        async_mode=async_mode,
+    )
+    handlers = {
+        f.get_function_name(): f.get_user_function() for f in app.function_app.get_functions()
+    }
+
+    async def collect(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        handler = handlers[
+            "aflg_modes_stream" if operation == "stream-modes" else "aflg_parity_stream"
+        ]
         response = await handler(Request(payload))
         if response.status_code != 200:
             return response.status_code, response.body.decode()
@@ -165,32 +183,42 @@ def true_transport() -> Transport:
         )
 
     def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
-        if operation != "stream":
+        if operation not in {"stream", "stream-modes"}:
             raise RuntimeError("streaming parity must not invoke")
-        return anyio.run(collect, payload)
+        return anyio.run(collect, operation, payload)
 
     return call
 
 
 def run(call: Transport | None = None) -> Evidence:
     from certify_parity import environment
+    from parity_cases.streaming_modes import compare_modes
 
     blocker = stream_v2_blocker()
     supports_v2 = blocker is None
     native_trace = native() if supports_v2 else []
     buffered = hosted(call or buffered_transport()) if supports_v2 else []
     comparisons = compare(native_trace, buffered)
+    supplemental: dict[str, JsonValue] = {}
     if supports_v2:
+        if os.environ.get("AFLG_PARITY_LANE") != "published":
+            supplemental["multi_mode_events"] = compare_modes(call or buffered_transport())
         status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
         comparisons["unsupported_v3_rejected"] = status == 422
         if call is None:
+            if os.environ.get("AFLG_PARITY_LANE") != "published":
+                supplemental["multi_mode_true_events"] = compare_modes(true_transport())
             comparisons["true_events"] = all(
                 compare(native_trace, hosted(true_transport())).values()
             )
     return Evidence(
         case_id="streaming-updates",
         level="local-host" if call else "registered-handler",
-        outcome="blocked" if not supports_v2 else "pass" if all(comparisons.values()) else "fail",
+        outcome="blocked"
+        if not supports_v2
+        else "pass"
+        if all(comparisons.values()) and all(supplemental.values())
+        else "fail",
         blocked_reason=blocker,
         comparisons=comparisons,
         fingerprints={
@@ -214,7 +242,7 @@ def run(call: Transport | None = None) -> Evidence:
             )
         }
         if blocker
-        else {},
+        else {"supplemental_fake_model": supplemental},
     )
 
 
@@ -224,6 +252,7 @@ def stage(app: Path, true_streaming: bool) -> None:
     from certify_parity import ROOT
 
     shutil.copyfile(SOURCE, app / "upstream_graph.py")
+    shutil.copyfile(Path(__file__).with_name("streaming_modes.py"), app / "streaming_modes.py")
     shutil.copyfile(BASELINES / "streaming_updates.LICENSE", app / "streaming_updates.LICENSE")
     shutil.copyfile(ROOT / "examples/official_langgraph_basic/host.json", app / "host.json")
     module, cls = (
@@ -234,6 +263,8 @@ def stage(app: Path, true_streaming: bool) -> None:
     (app / "function_app.py").write_text(
         f"from {module} import {cls}\nfrom upstream_graph import graph\n"
         f"langgraph_app = {cls}()\nlanggraph_app.register(graph=graph, name='official_streaming')\n"
+        "from streaming_modes import graph as modes_graph\n"
+        "langgraph_app.register(graph=modes_graph(), name='official_streaming_modes')\n"
         "app = langgraph_app.function_app\n"
     )
     from parity_cases.streaming_delivery import stage_gate

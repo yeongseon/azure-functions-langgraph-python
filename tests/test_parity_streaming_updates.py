@@ -29,6 +29,7 @@ def streaming(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 def test_streaming_matches_native_without_invoke(streaming: ModuleType) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
     # Given the original official graph, not an invoke-based substitute.
     # When both registered stream handlers consume the same updates/v2 inputs.
     report = streaming.run()
@@ -67,7 +68,7 @@ def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) ->
 
     def corrupt(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
         status, body = original(operation, payload)
-        if status != 200:
+        if status != 200 or operation != "stream":
             return status, body
         frames = body.strip().split("\n\n")
         if mutation == "payload":
@@ -86,6 +87,93 @@ def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) ->
 
     # When comparing those events, then no mutation can pass.
     assert streaming.run(corrupt).outcome == "fail"
+
+
+@pytest.mark.parametrize("transport", ["buffered_transport", "true_transport"])
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("bound", [False, True])
+def test_multi_mode_nested_messages_match_upstream(
+    streaming: ModuleType, transport: str, async_mode: bool, bound: bool
+) -> None:
+    # Given real nested LangGraph execution with a deterministic fake chat model.
+    if transport == "true_transport":
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    modes = importlib.import_module("parity_cases.streaming_modes")
+    call = getattr(streaming, transport)(async_mode=async_mode, bound=bound)
+    # When driving registered handlers, then v1 arrays/v2 envelopes retain order and namespaces.
+    assert modes.compare_modes(call, async_mode=async_mode, bound=bound)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["namespace", "message", "custom", "order", "types", "payload-id", "split-namespace"],
+)
+def test_multi_mode_trace_detects_lost_structure(streaming: ModuleType, mutation: str) -> None:
+    # Given valid streams with one independently meaningful corruption.
+    modes = importlib.import_module("parity_cases.streaming_modes")
+    original = streaming.buffered_transport()
+
+    def corrupt(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
+        status, body = original(operation, payload)
+        if mutation == "namespace":
+            body = body.replace("child:", "lost:")
+        elif mutation == "split-namespace":
+            import re
+
+            body = re.sub(
+                r"child:[0-9a-f-]{36}", "child:00000000-0000-0000-0000-000000000003", body, count=1
+            )
+        elif mutation == "message":
+            body = body.replace('"content": "h"', '"content": "wrong"')
+        elif mutation == "custom":
+            body = body.replace('"progress": [1, true, null]', '"progress": "lost"')
+        elif mutation == "types":
+            body = body.replace('"progress": [1, true, null]', '"progress": [true, 1, null]')
+        elif mutation == "payload-id":
+            body = body.replace(
+                "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"
+            )
+        else:
+            frames = body.strip().split("\n\n")
+            body = "\n\n".join([*reversed(frames[:-1]), frames[-1]]) + "\n\n"
+        return status, body
+
+    # When comparing, then the corruption must fail rather than normalize away.
+    assert not modes.compare_modes(corrupt)
+
+
+def test_published_baseline_does_not_require_candidate_stream_options(
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if streaming.stream_v2_blocker() is not None:
+        pytest.skip("original v2 baseline unavailable")
+    original = streaming.buffered_transport()
+
+    def legacy(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
+        if operation == "stream-modes":
+            return 422, "unsupported"
+        status, body = original(operation, payload)
+        return status, body
+
+    monkeypatch.setenv("AFLG_PARITY_LANE", "published")
+    assert streaming.run(legacy).outcome == "pass"
+    monkeypatch.setenv("AFLG_PARITY_LANE", "candidate")
+    assert streaming.run(legacy).outcome == "fail"
+
+
+def test_normalization_preserves_ordinary_update_ids(streaming: ModuleType) -> None:
+    modes = importlib.import_module("parity_cases.streaming_modes")
+    events = [
+        [
+            "updates",
+            {
+                "chat": {
+                    "audit": {"type": "ai", "data": {"id": "00000000-0000-0000-0000-000000000001"}}
+                }
+            },
+        ]
+    ]
+    assert modes.normalize(events) == events
 
 
 @pytest.mark.parametrize("filename", ["parity.json", "local-host.json", "local-host-true.json"])

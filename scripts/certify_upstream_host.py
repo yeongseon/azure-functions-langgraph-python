@@ -98,6 +98,8 @@ def parity_request(
         if operation == "trace"
         else path + "/threads/" + str(payload["thread_id"]) + "/state"
         if operation == "state"
+        else path + "_modes/stream"
+        if operation == "stream-modes"
         else path + "/" + operation
     )
     return request_text(port, route, None if operation in {"state", "trace"} else payload, key)
