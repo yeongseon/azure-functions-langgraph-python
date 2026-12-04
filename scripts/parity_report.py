@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import importlib
 import importlib.util
 import json
 from pathlib import Path
@@ -11,6 +12,8 @@ import sys
 from typing import Annotated, ClassVar, Final, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+policy = importlib.import_module(f"{__package__}.parity_policy" if __package__ else "parity_policy")
 
 WIRED: Final = {
     "basic-stategraph": "official_langgraph_basic",
@@ -97,14 +100,19 @@ def compare(native: list[Observation], hosted: list[Observation]) -> dict[str, b
     }
 
 
-def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
+def require_evidence(
+    path: Path, case_id: str, level: str, *, dependencies: str | None = None
+) -> Evidence:
     """A missing, malformed, wrong-case, incomplete or failed report is never a pass."""
     evidence = Evidence.model_validate_json(path.read_text())
+    policy.require_fixture(case_id, evidence.source_sha256)
+    if dependencies is not None:
+        policy.require_dependencies(evidence.environment, dependencies)
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
-    if evidence.case_id == "functional-task":
-        raise RuntimeError("functional task/replay parity has no complete hosted evidence")
     expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
+    if case_id == "functional-task":
+        expected = {"invoke", "continuation", "state", "missing_input", "both_keys"}
     if case_id == "streaming-updates":
         expected |= {"unsupported_v3_rejected"}
         if level == "registered-handler":
@@ -126,7 +134,9 @@ def require_evidence(path: Path, case_id: str, level: str) -> Evidence:
     return evidence
 
 
-def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -> bool:
+def manifest_report(
+    output: Path, examples: tuple[str, ...], local_host: bool, *, dependencies: str = "current"
+) -> bool:
     """Inventory all selected manifest cases, never inherit historical evidence status."""
     # The manifest validator remains the only schema authority. Loading by path keeps
     # the repository src directory off the installed-wheel interpreter's import path.
@@ -141,7 +151,20 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
     spec.loader.exec_module(module)
     manifest = module.load_manifest()
     rows = []
-    complete = True
+    errors = []
+    if not examples or len(set(examples)) != len(examples) or set(examples) - set(WIRED.values()):
+        errors.append("empty, duplicate or unknown case selection")
+    manifest_examples = {WIRED[case.id] for case in manifest.cases if case.id in WIRED}
+    if set(examples) - manifest_examples:
+        errors.append("selected case missing from manifest")
+    expected_paths = policy.evidence_paths(output, examples, local_host)
+    for path in output.rglob("*.json"):
+        if path.name.startswith("parity") or path.name.startswith("local-host"):
+            if path == output / "parity-summary.json":
+                continue
+            if path not in expected_paths:
+                errors.append(f"unexpected evidence: {path.relative_to(output)}")
+    complete = not errors
     for case in manifest.cases:
         row: CaseResult = {
             "id": case.id,
@@ -155,6 +178,8 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
             row["reason"] = DEFERRED[case.id]
             row["status"] = "blocked" if case.id == "conversation-postgres" else "unverified"
         elif example in examples:
+            path = output / example / "parity.json"
+            level = "registered-handler"
             try:
                 for level, filename in (
                     ("registered-handler", "parity.json"),
@@ -166,7 +191,7 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
                     ),
                 ):
                     path = output / example / filename
-                    evidence = require_evidence(path, case.id, level)
+                    evidence = require_evidence(path, case.id, level, dependencies=dependencies)
                     if case.id == "streaming-updates" and level == "local-host":
                         expected_transport = (
                             "true HTTP streaming"
@@ -189,9 +214,30 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
                     else "native and registered-handler comparison passed"
                 )
             except BlockedEvidenceError as error:
-                complete = False
+                blocked = Evidence.model_validate_json(path.read_text())
+                allowed_blocker = (
+                    case.id == "streaming-updates"
+                    and dependencies == "minimum"
+                    and level == "registered-handler"
+                    and not local_host
+                    and error.reason
+                    == (
+                        "blocked: installed LangGraph lacks stream version=v2 envelopes "
+                        "(type/ns/data)"
+                    )
+                    and blocked.environment.get("langgraph") == "1.0.0"
+                    and blocked.comparisons == {"complete": False}
+                    and blocked.diagnostics.get("stream_v2_probe")
+                    == [
+                        {"refine_topic": {"topic": "ice cream and cats"}},
+                        {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
+                    ]
+                )
+                complete = complete and allowed_blocker
                 row["status"] = "blocked"
                 row["reason"] = error.reason
+                if allowed_blocker:
+                    row["evidence"].append(blocked.model_dump(mode="json"))
             except (OSError, ValueError, RuntimeError):
                 complete = False
                 row["status"] = "blocked"
@@ -204,6 +250,9 @@ def manifest_report(output: Path, examples: tuple[str, ...], local_host: bool) -
                 "azure": AZURE,
                 "local_host": "requested" if local_host else "skipped: --local-host not enabled",
                 "selected_evidence_complete": complete,
+                "dependencies": dependencies,
+                "selected_examples": examples,
+                "errors": errors,
                 "cases": rows,
             },
             indent=2,

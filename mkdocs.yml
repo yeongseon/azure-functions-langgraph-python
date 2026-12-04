@@ -54,6 +54,7 @@ nav:
       - API Reference: api.md
       - Configuration: configuration.md
       - Usage: usage.md
+      - Upstream Compatibility: upstream-compatibility.md
       - Adapter Reference & Migration: adapter-reference.md
       - Cosmos Credential Migration: cosmos-migration.md
       - API Boundary & Migration Policy: api-boundary.md

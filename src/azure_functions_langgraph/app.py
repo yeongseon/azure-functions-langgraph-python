@@ -95,6 +95,7 @@ class _GraphRegistration:
     request_model: type[Any] | None = None
     response_model: type[Any] | None = None
     allowed_configurable_keys: frozenset[str] = frozenset()
+    native_json: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,8 +120,8 @@ def _resolve_endpoint_spec(reg: _GraphRegistration, endpoint: str) -> _EndpointS
         # generated OpenAPI matches the runtime wire contract ({input, config}
         # -> {output}); see issue #349 and ``_handlers.handle_invoke``.
         return _EndpointSpec(
-            build_invoke_request_model(reg.request_model),
-            build_invoke_response_model(reg.response_model),
+            build_invoke_request_model(reg.request_model, native_json=reg.native_json),
+            build_invoke_response_model(reg.response_model, native_json=reg.native_json),
             (),
         )
     if endpoint == "stream":
@@ -294,6 +295,7 @@ class LangGraphApp:
         response_model: type[Any] | None = None,
         async_mode: bool = False,
         allowed_configurable_keys: frozenset[str] = frozenset(),
+        native_json: bool = False,
     ) -> None:
         """Register a compiled LangGraph graph.
 
@@ -302,6 +304,8 @@ class LangGraphApp:
                 (typically a ``CompiledStateGraph`` from ``langgraph``).
             name: Unique name for this graph (used in URL routes).
             description: Optional human-readable description.
+            native_json: Opt in to arbitrary JSON invoke input/output and state values,
+                including explicit null continuation. Defaults to the legacy dict contract.
             stream: Whether to enable the stream endpoint for this graph.
             auth_level: Override app-level auth for this graph's endpoints.
                 When ``None`` (default), the app-level ``auth_level`` is used.
@@ -375,6 +379,7 @@ class LangGraphApp:
             request_model=request_model,
             response_model=response_model,
             allowed_configurable_keys=frozenset(allowed_configurable_keys),
+            native_json=native_json,
         )
         # Reset cached function app so routes are re-generated
         self._function_app = None

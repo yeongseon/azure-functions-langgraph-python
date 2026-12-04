@@ -85,6 +85,7 @@ set -euo pipefail
 git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
 cd azure-functions-langgraph-python
 # For an exactly repeatable run, check out the release tag or commit you intend to verify.
+command -v "${HATCH:-hatch}" >/dev/null || { make bootstrap && export HATCH=.venv/bin/hatch; }
 make install
 SUBSCRIPTION_ID=$(az account show --subscription "$SUBSCRIPTION" --query id -o tsv)
 test -n "$SUBSCRIPTION_ID"
@@ -184,7 +185,7 @@ export REF882_RESOURCE_GROUP="$RG" REF882_APP="$APP"
 export REF882_EVIDENCE="$(mktemp)"
 REF882_FUNCTION_KEY="$(az functionapp keys list -g "$RG" -n "$APP" \
   --query functionKeys.default -o tsv)" \
-hatch run python -m pytest tests/e2e_reference -m e2e_reference \
+"${HATCH:-hatch}" run python -m pytest tests/e2e_reference -m e2e_reference \
   -o addopts='' --tb=no --show-capture=no -q
 ```
 

@@ -363,10 +363,11 @@ environment. From the repository root, after `make bootstrap PYTHON=python3.11`,
 keep Hatch environments isolated under this checkout:
 
 ```bash
+unset HATCH_ENV_TYPE_VIRTUAL_PATH
 export HATCH_DATA_DIR="$PWD/.hatch-data"
-export HATCH_ENV_TYPE_VIRTUAL_PATH="$PWD/.venv-openapi"
-make install HATCH="$PWD/.venv/bin/hatch"
-make test-openapi HATCH="$PWD/.venv/bin/hatch"
+export HATCH="$PWD/.venv/bin/hatch"
+make install
+make test-openapi
 ```
 
 Generate a **candidate**, preserving the route-to-payload mapping and capturing
@@ -447,13 +448,7 @@ langgraph
 azure-functions-langgraph
 ```
 
-For local development:
-
-```bash
-git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
-cd azure-functions-langgraph
-pip install -e .[dev]
-```
+For local development, follow [Development Setup](development.md#setup) for the step-by-step repository setup with Hatch or the local `.venv` bootstrap.
 
 ## Quick Start
 
@@ -1285,10 +1280,11 @@ Azure scan measurements are in #797; the index's real-Azure evidence is recorded
 
 ```python
 store = AzureTableThreadStore.from_connection_string(
-    conn, "langgraphthreads",
-    status_index=True,                      # write hints; read them only while the marker is ready
-    status_index_offset_cap=200,            # deeper offsets scan instead
-    status_index_state_ttl_seconds=30.0,    # how long a process caches the marker
+    conn,
+    "langgraphthreads",
+    status_index=True,  # write hints; read them only while the marker is ready
+    status_index_offset_cap=200,  # deeper offsets scan instead
+    status_index_state_ttl_seconds=30.0,  # how long a process caches the marker
 )
 ```
 
@@ -1594,13 +1590,13 @@ az storage account create --name "$account" --resource-group "$rg" \
   --allow-blob-public-access false --min-tls-version TLS1_2 --only-show-errors -o none
 export BENCH_TABLE_CS="$(az storage account show-connection-string \
   --name "$account" --resource-group "$rg" --query connectionString -o tsv --only-show-errors)"
-timeout 3600 hatch run table:python -m tools.benchmark_table_status_index \
+timeout 3600 "${HATCH:-hatch}" run table:python -m tools.benchmark_table_status_index \
   --connection-string-env BENCH_TABLE_CS --sizes 1000,10000,100000 --reps 3 \
   > /tmp/opencode/evidence801-index.json
-timeout 1800 hatch run table:python tools/benchmark_table_store.py \
+timeout 1800 "${HATCH:-hatch}" run table:python tools/benchmark_table_store.py \
   --connection-string-env BENCH_TABLE_CS --sizes 1000,10000,100000 --reps 3 \
   > /tmp/opencode/evidence801-scan.md
-TABLE_TEST_CONNECTION_STRING_ENV=BENCH_TABLE_CS timeout 1800 hatch run table:python \
+TABLE_TEST_CONNECTION_STRING_ENV=BENCH_TABLE_CS timeout 1800 "${HATCH:-hatch}" run table:python \
   -m pytest -v -m integration tests/integration/test_table_store_integration.py \
   -k 'status_index_scenario or test_u1 or test_u2 or test_u3 or test_u5' \
   --no-cov --tb=short > /tmp/opencode/evidence801-scenarios.txt

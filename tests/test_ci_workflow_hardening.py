@@ -111,23 +111,105 @@ def test_codecov_failure_is_visible_without_blocking_tests() -> None:
     upload = workflow.split("      - name: Upload coverage to Codecov\n", 1)[1]
     upload, report = upload.split("      - name: Report Codecov upload failure\n", 1)
     report = report.split("\n  minimum-dependencies:", 1)[0]
+    preflight = workflow.split("      - name: Check Codecov upload eligibility\n", 1)[1]
+    preflight = preflight.split("      - name: Upload coverage to Codecov\n", 1)[0]
 
     eligibility = "matrix.python-version == '3.11' && github.actor != 'dependabot[bot]'"
-    assert f"if: {eligibility}" in upload
+    assert f"if: {eligibility}" in preflight
+    assert "id: codecov_preflight" in preflight
+    assert "github.event.pull_request.head.repo.full_name != github.repository" in preflight
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in preflight
+    assert "&& secrets.CODECOV_TOKEN || ''" in preflight
+    assert workflow.index("- name: Verify coverage output") < workflow.index(
+        "- name: Check Codecov upload eligibility"
+    )
+    assert (
+        "if: steps.codecov_preflight.outcome == 'success' && "
+        "steps.codecov_preflight.outputs.available == 'true'"
+    ) in upload
     assert "id: codecov" in upload
     assert "continue-on-error: true" in upload
     assert "fail_ci_if_error: true" in upload
-    assert f"if: {eligibility} && steps.codecov.outcome == 'failure'" in report
+    assert "continue-on-error: true" in report
+    assert (
+        "if: steps.codecov_preflight.outcome == 'failure' || steps.codecov.outcome == 'failure'"
+    ) in report
 
 
-def test_codecov_failure_report_emits_warning_and_appends_summary(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("false", "synthetic-token-not-a-credential", "true", ""),
+        ("false", "", "false", "### Codecov upload skipped (token unavailable)"),
+        (
+            "true",
+            "synthetic-token-not-a-credential",
+            "false",
+            "### Codecov upload skipped (fork PR)",
+        ),
+        ("true", "", "false", "### Codecov upload skipped (fork PR)"),
+    ],
+)
+def test_codecov_preflight_gates_upload_without_exposing_token(
+    tmp_path: Path, case: tuple[str, str, str, str]
+) -> None:
+    # Given the actual workflow preflight and isolated runner output files.
+    is_fork, token, available, summary_heading = case
+    preflight = CI_WORKFLOW.read_text().split(
+        "      - name: Check Codecov upload eligibility\n", 1
+    )[1]
+    preflight = preflight.split("      - name: Upload coverage to Codecov\n", 1)[0]
+    program = preflight.split("        run: |\n", 1)[1]
+    program = "\n".join(line[10:] for line in program.splitlines())
+    output = tmp_path / "output"
+    summary = tmp_path / "summary.md"
+    summary.write_text("Existing summary\n")
+
+    # When the runner checks fork status and token availability.
+    result = subprocess.run(
+        ["bash", "-e", "-c", program],
+        env={
+            "IS_FORK_PR": is_fork,
+            "CODECOV_TOKEN": token,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # Then only eligible uploads proceed; skips append visible, credential-free evidence.
+    assert result.returncode == 0
+    assert output.read_text() == f"available={available}\n"
+    summary_text = summary.read_text()
+    if summary_heading:
+        assert "::warning::" in result.stdout
+        assert summary_text.startswith("Existing summary\n")
+        assert summary_heading in summary_text
+    else:
+        assert result.stdout == ""
+        assert summary_text == "Existing summary\n"
+    if token:
+        assert token not in result.stdout + result.stderr + output.read_text() + summary_text
+
+
+@pytest.mark.parametrize("summary_writable", [True, False])
+def test_codecov_failure_report_emits_warning_without_blocking(
+    tmp_path: Path, summary_writable: bool
+) -> None:
+    # Given the real reporter and a writable summary or an invalid summary destination.
     workflow = CI_WORKFLOW.read_text()
     report = workflow.split("      - name: Report Codecov upload failure\n", 1)[1]
     program = report.split("        run: |\n", 1)[1].split("\n  minimum-dependencies:", 1)[0]
     program = "\n".join(line[10:] for line in program.splitlines())
     summary = tmp_path / "summary.md"
-    summary.write_text("Existing summary\n")
+    if summary_writable:
+        summary.write_text("Existing summary\n")
+    else:
+        summary.mkdir()
 
+    # When the runner reports a Codecov failure under its fail-fast shell.
     result = subprocess.run(
         ["bash", "-e", "-c", program],
         env={"GITHUB_STEP_SUMMARY": str(summary)},
@@ -136,7 +218,9 @@ def test_codecov_failure_report_emits_warning_and_appends_summary(tmp_path: Path
         check=False,
     )
 
+    # Then the warning remains visible and summary I/O cannot fail the reporter.
     assert result.returncode == 0
     assert "::warning::" in result.stdout
-    assert summary.read_text().startswith("Existing summary\n")
-    assert len(summary.read_text()) > len("Existing summary\n")
+    if summary_writable:
+        assert summary.read_text().startswith("Existing summary\n")
+        assert len(summary.read_text()) > len("Existing summary\n")

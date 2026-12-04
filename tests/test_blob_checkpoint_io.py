@@ -8,11 +8,13 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import importlib
+from inspect import signature
 from itertools import count
 import sys
 import threading
 import types
 from typing import Any, cast
+from unittest.mock import patch
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata
@@ -328,12 +330,21 @@ async def test_pending_write_only_reads_are_bounded_and_numerically_ordered(
     saver, store = _saver()
     _seed(saver, 1, channels=0, writes=40)
     store.max_in_flight = 0
-    # Hold the sync batch open: an unbounded executor can start all forty reads;
-    # the bounded executor releases its first eight through the fake's timeout.
-    store.gate_threshold = 40
-    result = (
-        await saver.aget_tuple(_cfg("cp-000")) if native_async else saver.get_tuple(_cfg("cp-000"))
-    )
+    store.gate_threshold = 2
+    module = importlib.import_module("azure_functions_langgraph.checkpointers.azure_blob")
+    with patch.object(module, "ThreadPoolExecutor", wraps=ThreadPoolExecutor) as executor:
+        result = (
+            await saver.aget_tuple(_cfg("cp-000"))
+            if native_async
+            else saver.get_tuple(_cfg("cp-000"))
+        )
+    if not native_async:
+        assert executor.call_args_list
+        for call in executor.call_args_list:
+            arguments = signature(ThreadPoolExecutor).bind(*call.args, **call.kwargs)
+            arguments.apply_defaults()
+            workers = arguments.arguments["max_workers"]
+            assert isinstance(workers, int) and 2 <= workers <= 8
     assert result is not None
     assert result.checkpoint["channel_values"] == {}
     assert result.pending_writes == [("task", f"w{i}", f"cp-000-w{i}") for i in range(40)]

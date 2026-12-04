@@ -85,11 +85,11 @@
       "backend": "InMemorySaver; preserve unchanged for equivalent baseline/host comparison",
       "input": "{'action_details': 'Transfer $500', 'status': 'pending'}, config thread_id='approval-123'; then Command(resume=True) on same thread. False uses a separate fresh interrupted thread.",
       "expected_behavior": "Interrupt contains question/details and pending state; True resumes to approved, False to rejected. Compare thread identity, replay and invalid/missing resume behavior without promising exactly-once side effects.",
-      "status": "unsupported",
+      "status": "baseline-only",
       "evidence": ["docs/testing.md#official-interrupt-and-resume-local-findings", "tests/test_parity_interrupt_resume.py", "scripts/parity_cases/interrupt_resume.py"],
       "issues": [1111, 1114, 1116],
-      "runner": "Explicit --parity --examples official_langgraph_interrupt selection; optional --local-host. Native original graph/InMemorySaver and v3 driver compared with installed-wheel native handler and Core Tools. Expected nonzero: resume-shaped dicts do not become Command and interrupts stringify. Default parity selection remains basic/calculator.",
-      "limitations": ["Demonstrated unsupported native HTTP Command resume and structured interrupt serialization on candidate 0.15.0 / LangGraph 1.2.25; not local-host verified parity. Findings are dependency-specific: LangGraph 1.0.0 lacks executable v3 graph streaming and omits status from resume-shaped dict output. Actual execution probes mark the scenario blocked and skip dependent tests on such environments; a skip is never verified evidence.", "v3 stream_events and checkpoint history have no native HTTP routes. Missing Command resume raises an upstream UnboundLocalError on LangGraph 1.2.25; truthy non-boolean resume is accepted by the unchanged upstream node.", "Process-local checkpoint lifetime only; no Durable/restart or exactly-once certification. Azure not covered: no authorization."]
+      "runner": "Explicit --parity --examples official_langgraph_interrupt selection; optional --local-host. Compare the original graph/InMemorySaver and v3 driver with explicit HTTP command.resume requests. Structured interrupt values, non-empty checkpoint-stable IDs, returned and saved final state, thread isolation and node re-entry must match for success. Corrupt or incomplete evidence exits nonzero. Default parity selection is unchanged.",
+      "limitations": ["Registered-handler structured interrupt/resume parity passes in the development tests; the historical unsupported finding predates explicit command.resume decoding. No new installed-wheel Core Tools run is claimed. LangGraph 1.0.0 lacks executable v3 graph streaming; actual capability probes block dependent parity tests, never count a skip as verified evidence.", "v3 stream_events and checkpoint history have no native HTTP routes. Truthy non-boolean resume values retain the unchanged upstream node semantics.", "Process-local checkpoint lifetime only; no Durable/restart or exactly-once certification. Azure not covered: no authorization."]
     },
     {
       "id": "functional-task",
@@ -106,11 +106,11 @@
       "backend": "InMemorySaver",
       "input": "Integer 3 and config configurable.thread_id='workflow-1'",
       "expected_behavior": "Task multiplies input by two; future.result() and entrypoint result equal 6. Compare native/hosted scalar input/output and checkpoint/task results; replay requires separate evidence.",
-      "status": "blocked",
+      "status": "baseline-only",
       "evidence": ["docs/testing-functional-task.md", "tests/test_parity_functional_task.py"],
       "issues": [1111, 1115],
-      "runner": "--parity --examples official_langgraph_functional; native invoke/task/checkpoint/replay baseline and direct Pregel registration, with optional --local-host. Reports blocked rather than passing on scalar invoke/null replay rejection and scalar state loss. See docs/testing-functional-task.md for reproduction and recorded local evidence.",
-      "limitations": ["Pregel registration succeeds; native HTTP InvokeRequest rejects scalar 3 and null replay with 422 dict_type, blocking hosted invoke/task/replay comparison.", "After a native-only preseed on a separate thread, hosted state values={} loses native scalar 6; this is a serialization mismatch, not successful hosted execution.", "No interrupt in this selection; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure: not covered: no authorization."]
+      "runner": "--parity --examples official_langgraph_functional; unchanged official task/entrypoint and InMemorySaver, registered with native_json=True. Compares scalar invoke, scalar state and same-thread null continuation plus invalid-envelope rejection. Optional --local-host stages the same opt-in but requires fresh installed-wheel host evidence.",
+      "limitations": ["Default dict-only registrations intentionally retain legacy behavior. Current source tests establish registered-handler behavior, not a fresh local-host or Azure result.", "Native-only baseline inspects task writes and historical replay; hosted evidence covers completed same-thread continuation only. Historical replay needs checkpoint_id in config and explicit allowlisting; hosted task writes/history are not inspected.", "No interrupt in this selection; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure: not covered: no authorization."]
     },
     {
       "id": "streaming-updates",
@@ -142,17 +142,17 @@
         "license": "MIT",
         "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
       },
-      "assembly": "Copy the whole Python fence, preserving OverallState/JokeState, operator.add reducer, Send routing and all edges. Append result = graph.invoke({'topic': 'jokes'}). The source uses a deterministic joke_map, not a provider.",
+      "assembly": "Whole Python fence retained unchanged in scripts/upstream_baselines/parallel_send.txt, with adjacent parallel_send.LICENSE; sha256 6496d5108891e5274963956dfe521ceb16f1be3eab733693e4617baa347063e9. Preserve OverallState/JokeState, operator.add reducer, Send routing and all edges. The standalone harness invokes {'topic': 'jokes'} and streams values/updates on independent graph instances. The source uses a deterministic joke_map, not a provider.",
       "dependencies": ["langgraph", "typing-extensions"],
       "model": "None; deterministic joke_map",
       "backend": "No checkpointer",
       "input": "{'topic': 'jokes'}",
       "expected_behavior": "generate_topics returns lions/elephants/penguins; three Send workers contribute three jokes through the reducer; best_selected_joke='penguins'. Assert fan-out precedes join and compare joke membership, not arbitrary parallel completion order.",
-      "status": "unverified",
-      "evidence": [],
+      "status": "baseline-only",
+      "evidence": ["docs/testing.md#official-parallel-send-standalone-parity", "tests/test_parity_parallel_send.py", "scripts/parity_cases/parallel_send.py"],
       "issues": [1111, 1117],
-      "runner": "Not an existing choice. #1111/#1117 add installed-wheel baseline/handler and host probes for reducer results and causal ordering; reuse calculator conditional routing rather than expanding into every graph pattern.",
-      "limitations": ["No nested subgraph/namespace, arbitrary Send/Command variants, persistence or Azure evidence claimed.", "best_joke is a fixed upstream selector, not model-based ranking."]
+      "runner": "Standalone parity_cases.parallel_send.run() and tests/test_parity_parallel_send.py compare native and registered-handler invoke/values/updates. Deterministic original graph, no substitution. Not a certify_primary_examples --examples choice: shared roster/schema and aggregate/CI-gating integration requires separate follow-up work. Existing whole-suite installed-wheel discovery can collect the tests, but no wheel or Core Tools execution is claimed here.",
+      "limitations": ["Registered-handler local evidence only, not local-host verified; the shared aggregate still reports parallel-send unverified because its roster is intentionally unchanged.", "No nested subgraph/namespace, arbitrary Send/Command variants, persistence or Azure evidence claimed. State means complete execution values, not checkpoint state/history; upstream has no checkpointer.", "best_joke is a fixed upstream selector, not model-based ranking. Routing is observed as exactly three distinct worker updates between generate_topics and best_joke; this does not prove wall-clock overlap or incremental delivery."]
     }
   ]
 }
