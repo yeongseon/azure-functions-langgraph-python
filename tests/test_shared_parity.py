@@ -54,6 +54,44 @@ def test_native_and_registered_handler_share_success_error_and_stream_contracts(
     assert evidence.outcome == "pass"
     assert len(evidence.comparisons) == 6
     assert all(evidence.comparisons.values())
+    if example == "official_langgraph_basic":
+        assert evidence.diagnostics["runtime_context"]["matched"] is True
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["missing_end", "late_error", "missing_data", "unterminated", "leading_space", "raw_newline"],
+)
+def test_context_diagnostic_rejects_incomplete_stream(
+    parity: Any, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    import azure.functions as func
+
+    from azure_functions_langgraph import LangGraphApp
+
+    probe = importlib.import_module("parity_cases.runtime_context")
+    original = LangGraphApp._handle_stream
+
+    def broken(self: Any, request: Any, registration: Any) -> func.HttpResponse:
+        response = original(self, request, registration)
+        body = response.get_body()
+        if failure in {"missing_end", "late_error"}:
+            body = body.replace(b"event: end\ndata: {}\n\n", b"")
+        if failure == "late_error":
+            body += b'event: error\ndata: {"error":"failed"}\n\nevent: end\ndata: {}\n\n'
+        if failure == "missing_data":
+            body = body.replace(b"event: data\ndata: ", b"event: data\n")
+        if failure == "unterminated":
+            body = body.rstrip(b"\n")
+        if failure == "leading_space":
+            body = b" " + body
+        if failure == "raw_newline":
+            body = body.replace(b'"value": ', b'"value":\n')
+        return func.HttpResponse(body=body, mimetype="text/event-stream")
+
+    monkeypatch.setattr(LangGraphApp, "_handle_stream", broken)
+    with pytest.raises(RuntimeError, match="stream did not complete"):
+        probe.run()
 
 
 def test_calculator_actually_executes_tool_loop(parity: Any) -> None:

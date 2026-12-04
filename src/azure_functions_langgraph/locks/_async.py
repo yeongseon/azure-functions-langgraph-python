@@ -52,7 +52,6 @@ async def run_sync_retaining_ownership(func: Callable[[], _T]) -> _T:
         if cancellation is not None:
             logger.debug(
                 "Sync worker raised after caller cancellation; propagating cancellation",
-                exc_info=True,
             )
             raise cancellation from None
         raise
@@ -95,7 +94,6 @@ async def release_thread_lock(
             logger.warning(
                 "Thread lock release failed after caller cancellation; propagating cancellation",
                 extra={"graph_name": graph_name, "thread_id": thread_id},
-                exc_info=True,
             )
             raise cancellation from None
         raise
@@ -146,7 +144,6 @@ async def acquire_thread_lock(
             logger.debug(
                 "Thread lock acquisition failed after caller cancellation",
                 extra={"graph_name": graph_name, "thread_id": thread_id},
-                exc_info=True,
             )
             raise cancellation from None
         raise
@@ -162,7 +159,7 @@ async def acquire_thread_lock(
             except asyncio.CancelledError:
                 pass
             except Exception:
-                logger.exception(
+                logger.error(
                     "Thread lock release failed after caller cancellation; "
                     "propagating cancellation",
                     extra={"graph_name": graph_name, "thread_id": thread_id},

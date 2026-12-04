@@ -40,7 +40,8 @@ blocker and failing aggregate remain, so the CI parity gate roster is unchanged.
 
 ## Native HTTP API boundary
 
-This is a source-level inventory at `a38defa`, not new execution evidence.
+This source-level inventory starts at `a38defa`; the runtime-context row includes
+the change described below. It is not blanket execution evidence.
 Graph-internal LangGraph behavior is distinct from features exposed by HTTP.
 Planned work is described in the [design](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/DESIGN.md#upstream-api-compatibility-design).
 
@@ -49,7 +50,7 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 | Invoke and async invoke | Dictionary input by default; opt-in JSON scalar/list/null via `native_json=True`; explicit resume command; output version 1 or 2 on capable upstream versions. |
 | Classic / true stream | Dictionary input, one string stream mode, output version 1 or 2; classic buffers SSE, ASGI can deliver incrementally. No stream resume or native JSON stream input yet. |
 | Multiple stream modes / subgraph event option | Not exposed by native request models. |
-| Runtime context | Native routes do not forward invocation context; the optional Platform surface has a separate context contract. |
+| Runtime context | Optional per-registration server-owned `context_factory` forwards the typed object on native invoke/stream; explicit selected-method capability required. HTTP top-level `context` is rejected. See [wiring and migration](usage.md#server-owned-runtime-context). Platform retains its separate contract. |
 | State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
 | Event streaming v3 | No native HTTP event-stream v3 contract; not equivalent to v2 stream. |
 | LangChain create_agent / Deep Agents | LangChain basic weather agent: substituted-model no-context installed-wheel handler and local-host probe below. Deep Agents remains unverified. No broader ecosystem certification. |
@@ -57,6 +58,17 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 See the linked design and roadmap for implementation owners. Do not interpret
 the selected LangGraph example results below as complete LangChain or Deep
 Agents certification.
+
+Runtime context has registered-route regressions with a real `context_schema`
+graph, including classic sync/async and ASGI invoke/stream, plus an installed-wheel
+registered-handler diagnostic attached to the existing basic scenario. Candidate
+`0.16.0` was compared directly versus hosted handlers on LangGraph `1.0.0` and
+`1.2.25`; both passed. This supplemental diagnostic does not modify the official
+graph, add a catalog entry, or certify Core Tools/Azure context execution.
+Reproduce after `make build` with
+`make certify-examples-candidate WHEEL=/path/to/candidate.whl CERTIFY_ARGS='--parity --examples official_langgraph_basic --dependencies minimum'`
+and repeat with `--dependencies current`. Results are under
+`diagnostics.runtime_context` in the runner's `parity.json`.
 
 ## Representative Scenario Matrix
 

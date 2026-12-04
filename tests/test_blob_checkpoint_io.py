@@ -20,6 +20,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata
 import pytest
 
+from tests.runtime_context_support import Dependencies, Scenario
 from tests.test_checkpointers_azure_blob import install_hint_sdk
 
 _ETAGS = count()
@@ -254,6 +255,22 @@ def _saver() -> tuple[Any, _Store]:
         container_client=_SyncContainer(store), aio_container_client=_AsyncContainer(store)
     )
     return saver, store
+
+
+async def test_blob_saver_does_not_serialize_runtime_context() -> None:
+    scenario = Scenario("classic", "invoke", False)
+    scenario.graph.checkpointer, store = _saver()
+    dependency = Dependencies(lambda value: value * 7)
+
+    status, _ = await scenario.run(lambda ctx: dependency)
+
+    assert status == 200
+    assert scenario.seen == [dependency]
+    assert any(name.endswith("checkpoint.bin") for name in store.blobs)
+    assert any("/writes/" in name for name in store.blobs)
+    for payload, metadata in store.blobs.values():
+        assert dependency.secret.encode() not in payload
+        assert dependency.secret not in repr(metadata)
 
 
 def _cfg(checkpoint_id: str | None = None) -> RunnableConfig:
