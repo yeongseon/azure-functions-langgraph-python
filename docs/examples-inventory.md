@@ -2,7 +2,7 @@
 
 This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122: no example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
 
-Consolidation under issue #1122 follows one governing rule: do not delete or retire custom examples until equivalent official upstream replacements pass verification on installed wheels and live Azure hosts. Removing examples prematurely risks breaking adapter coverage, regression fixtures, or contributor reservations.
+For upstream replacement candidates, do not delete or retire custom examples until equivalent official replacements pass verification on installed wheels and live Azure hosts. Relocating utility scripts or proof fixtures instead requires preserved behavior, assertions, imports and public-path references, not an unrelated upstream Azure run. Premature removal risks breaking adapter coverage, regression fixtures, or contributor reservations.
 
 ## Contributor Reservations and Disjoint Scope
 
@@ -44,7 +44,7 @@ The inventory classifies each directory under one of five decisions:
 | `openapi_bridge` | keep | OpenAPI metadata forwarding | Interop and smoke tests |
 | `persistent_agent_blob_table` | keep | Blob and Table persistence | Startup and smoke tests |
 | `platform_compat_sdk` | keep | LangGraph Platform SDK API | SDK client tests, smoke test |
-| `platform_thread_isolation` | keep | Concurrent thread isolation | Thread isolation test, smoke test |
+| `platform_thread_isolation` | keep | Sequential per-thread state separation | Thread isolation test, smoke test |
 | `postgres_checkpoint_production` | keep | PostgreSQL persistence | Settings and troubleshooting tests |
 | `production_auth` | keep | Per-graph host authorization levels | Smoke test |
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
@@ -389,7 +389,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 ### platform_thread_isolation
 
 - **Directory**: `examples/platform_thread_isolation`
-- **Unique Learning Purpose**: Proves strict thread isolation and state boundary guarantees when running concurrent invocations under the Platform compatibility layer.
+- **Unique Learning Purpose**: Demonstrates per-thread state separation with sequential blocking SDK requests under the Platform compatibility layer. It does not demonstrate concurrent invocation safety or authenticated ownership.
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_platform_thread_isolation_example.py`
   - Docs: None
@@ -398,7 +398,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
   - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
   - Makefile: None
 - **External Links**: `https://langchain-ai.github.io/langgraph/concepts/persistence/`
-- **Verification Tier**: Dedicated behavioural tests verifying concurrent thread isolation.
+- **Verification Tier**: Dedicated behavioural tests verifying repeated-thread continuation and distinct-thread state separation using sequential requests.
 - **Open PRs and Contributor Claims**: None.
 - **Decision**: keep.
 - **Reason**: Protects state separation between thread IDs. Thread separation is not authenticated tenant ownership; applications must authorize access.
@@ -474,7 +474,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 ### run_observer_offline_proof
 
 - **Directory**: `examples/run_observer_offline_proof`
-- **Unique Learning Purpose**: Offline verification harness demonstrating that `LoggingRunObserver` and error handling never leak request or response payloads, message text, or raw exception strings into telemetry output.
+- **Unique Learning Purpose**: Offline harness checking payload redaction in built-in `LoggingRunObserver` records. It does not establish redaction of all application or host logs: the host error log can contain the canary and traceback.
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_run_observer_offline_proof_example.py`
   - Docs: None
@@ -512,7 +512,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 ### service_bus_agent
 
 - **Directory**: `examples/service_bus_agent`
-- **Unique Learning Purpose**: Demonstrates event-driven asynchronous execution. An Azure Service Bus queue trigger receives messages and executes a LangGraph agent in the background without exposing public HTTP endpoints.
+- **Unique Learning Purpose**: Demonstrates event-driven execution through a Service Bus queue trigger rather than an HTTP graph endpoint. The app still exposes anonymous `GET /api/health`; it is not an HTTP-free deployment.
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_storage_example_startup.py`
   - Docs: `docs/adapter-reference.md`, `docs/production-guide.md`, `mkdocs.yml`
@@ -546,7 +546,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 ### simple_agent
 
 - **Directory**: `examples/simple_agent`
-- **Unique Learning Purpose**: The canonical minimal Quickstart. Shows how to expose a two-node LangGraph StateGraph as Azure Functions HTTP endpoints (`/api/graphs/simple_agent/invoke`, `/stream`, `/state`) with zero cloud dependencies or external credentials.
+- **Unique Learning Purpose**: The canonical minimal Quickstart. Exposes a stateless two-node StateGraph through `/api/graphs/simple_agent/invoke` and `/api/graphs/simple_agent/stream`, with no model credentials or application checkpoint storage. State inspection is not part of this Quickstart.
 - **References**:
   - Tests: `tests/test_azure_openai_deploy_docs.py`, `tests/test_default_path_release_line.py`, `tests/test_deployment_walkthrough.py`, `tests/test_examples_smoke.py`, `tests/test_host_smoke_lifecycle.py`, `tests/test_native_troubleshooting_docs.py`, `tests/test_onboarding_baseline.py`, `tests/test_tutorial_smoke.py`
   - Docs: `docs/adapter-reference.md`, `docs/api-boundary.md`, `docs/deployment.md`, `docs/development.md`, `docs/examples/simple_agent.md`, `docs/getting-started.md`, `docs/index.md`, `docs/installation.md`, `docs/llms.txt`, `docs/onboarding-baseline.md`, `docs/production-backend-decision.md`, `docs/testing.md`, `docs/troubleshooting.md`, `docs/tutorial-5-min.md`, `mkdocs.yml`
