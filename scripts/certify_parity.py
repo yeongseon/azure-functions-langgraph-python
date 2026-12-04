@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import platform
 import tempfile
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from unittest.mock import patch
 
 import azure.functions as func
@@ -28,6 +28,9 @@ from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph.protocols import LangGraphLike
 
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
+
+if TYPE_CHECKING:
+    from parity_cases.langchain_agent import AgentEvidence
 
 
 def environment() -> dict[str, str]:
@@ -123,6 +126,10 @@ def graph(example: str, native: bool) -> LangGraphLike:
 
 
 def payloads(example: str) -> list[dict[str, JsonValue]]:
+    if example == "official_langchain_agent":
+        from parity_cases.langchain_agent import payloads as agent_payloads
+
+        return agent_payloads()
     if example == "official_langgraph_streaming":
         from parity_cases.streaming_updates import payloads as streaming_payloads
 
@@ -233,7 +240,11 @@ def hosted_observations(example: str, call: Transport) -> list[Observation]:
     return results
 
 
-def run(example: str, call: Transport | None = None) -> Evidence:
+def run(example: str, call: Transport | None = None) -> Evidence | AgentEvidence:
+    if example == "official_langchain_agent":
+        from parity_cases.langchain_agent import run as run_agent
+
+        return run_agent(call)
     if example == "official_langgraph_functional":
         from parity_cases.functional_task import run as run_functional
 

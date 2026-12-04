@@ -96,6 +96,10 @@ def request_text(
             headers,
         )
         response = connection.getresponse()
+        if path.startswith("/api/graphs/official_langchain_agent/") and response.status == 200:
+            expected = "text/event-stream" if path.endswith("/stream") else "application/json"
+            if response.getheader("Content-Type", "").split(";")[0] != expected:
+                raise RuntimeError("LangChain host response Content-Type mismatch")
         body = response.read()
         return response.status, body.decode()
     finally:
@@ -171,7 +175,37 @@ def install_termination_handlers() -> None:
         signal.signal(signum, interrupted)
 
 
+def stage_adoption_or_functional(example: str, app: Path, env: dict[str, str]) -> None:
+    if example == "official_langchain_agent":
+        from parity_cases.langchain_agent import stage_host
+
+        stage_host(app, env)
+    else:
+        from parity_cases.functional_task import stage
+
+        stage(app)
+
+
+def require_adoption_success(example: str, result: dict[str, Any]) -> None:
+    if example == "official_langchain_agent" and result.get("outcome") != "pass":
+        raise RuntimeError("LangChain local-host comparison failed")
+
+
+def validate_adoption_options(args: argparse.Namespace) -> None:
+    if args.example == "official_langchain_agent" and (args.true_streaming or not args.parity):
+        raise ValueError("LangChain adoption requires --parity and buffered streaming only")
+
+
+def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> None:
+    if args.example == "official_langchain_agent":
+        result["level"] = "local-host"
+    args.evidence.write_text(json.dumps(result, indent=2) + "\n")
+    require_adoption_success(args.example, result)
+
+
 def run(args: argparse.Namespace) -> None:
+    validate_adoption_options(args)
+    args.evidence.unlink(missing_ok=True)
     func = executable("func")
     azurite_executable = executable("azurite")
     for port in (args.host_port, *range(args.storage_port, args.storage_port + 3)):
@@ -184,10 +218,8 @@ def run(args: argparse.Namespace) -> None:
         root = Path(temporary)
         app = root / "app"
         app.mkdir()
-        if args.example == "official_langgraph_functional":
-            from parity_cases.functional_task import stage as stage_functional
-
-            stage_functional(app)
+        if args.example in {"official_langchain_agent", "official_langgraph_functional"}:
+            stage_adoption_or_functional(args.example, app, env)
         elif args.example == "official_langgraph_interrupt":
             from parity_cases.interrupt_resume import stage as stage_interrupt
 
@@ -300,6 +332,9 @@ def run(args: argparse.Namespace) -> None:
                     )
                     if args.example == "official_langgraph_interrupt":
                         name = "official_interrupt"
+                    name = {"official_langchain_agent": "official_langchain_agent"}.get(
+                        args.example, name
+                    )
                     probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"
                     for rejected_key in ("", "wrong-" + key):
@@ -363,7 +398,7 @@ def run(args: argparse.Namespace) -> None:
             result["environment"]["cleanup"] = (
                 "owned process groups stopped; temporary keys/logs/storage removed on context exit"
             )
-        args.evidence.write_text(json.dumps(result, indent=2) + "\n")
+        write_host_evidence(args, result)
         print(json.dumps(result, indent=2))
 
 
@@ -372,6 +407,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "example",
         choices=(
+            "official_langchain_agent",
             "official_langgraph_basic",
             "official_langgraph_conversation",
             "official_langgraph_calculator",

@@ -140,7 +140,10 @@ if __name__ == "__main__":
         from certify_parity import run as run_parity
 
         logging.disable(logging.CRITICAL)
-        report = run_parity(sys.argv[1]).model_dump_json(indent=2)
+        evidence = run_parity(sys.argv[1])
+        report = evidence.model_dump_json(indent=2)
         Path(sys.argv[sys.argv.index("--evidence") + 1]).write_text(report + "\n")
+        if sys.argv[1] == "official_langchain_agent" and evidence.outcome != "pass":
+            raise SystemExit("LangChain adoption comparison failed")
     else:
         print(json.dumps(run(sys.argv[1]), indent=2))
