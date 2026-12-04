@@ -132,7 +132,10 @@ export UV_CACHE_DIR=/tmp/opencode/py315/cache
 export HATCH_DATA_DIR=/tmp/opencode/py315/hatch-data
 export HATCH_CACHE_DIR=/tmp/opencode/py315/hatch-cache
 uv python list
-make build
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
 uv venv --seed --python 3.15 /tmp/opencode/py315/base
 /tmp/opencode/py315/base/bin/python -VV
 /tmp/opencode/py315/base/bin/python -m pip --version
@@ -141,9 +144,9 @@ uv venv --seed --python 3.15 /tmp/opencode/py315/base
 uv venv --seed --python /tmp/opencode/py315/base/bin/python /tmp/opencode/py315/base-probe
 uv venv --seed --python /tmp/opencode/py315/base/bin/python /tmp/opencode/py315/openapi-probe
 uv venv --seed --python /tmp/opencode/py315/base/bin/python /tmp/opencode/py315/storage-probe
-/tmp/opencode/py315/base-probe/bin/python -m pip install dist/azure_functions_langgraph-0.15.0-py3-none-any.whl
-/tmp/opencode/py315/openapi-probe/bin/python -m pip install 'dist/azure_functions_langgraph-0.15.0-py3-none-any.whl[openapi]'
-/tmp/opencode/py315/storage-probe/bin/python -m pip install 'dist/azure_functions_langgraph-0.15.0-py3-none-any.whl[azure-blob,azure-table,azure-identity,postgres,sqlite,cosmos,otel]'
+/tmp/opencode/py315/base-probe/bin/python -m pip install "$WHEEL"
+/tmp/opencode/py315/openapi-probe/bin/python -m pip install "$WHEEL[openapi]"
+/tmp/opencode/py315/storage-probe/bin/python -m pip install "$WHEEL[azure-blob,azure-table,azure-identity,postgres,sqlite,cosmos,otel]"
 /tmp/opencode/py315/base/bin/python -m pip install 'langgraph>=1,<2' 'langgraph-sdk>=0.2.2,<0.5' langchain
 /tmp/opencode/py315/base/bin/python -m pip install 'langgraph-sdk>=0.2.2,<0.5'
 /tmp/opencode/py315/base/bin/python -m pip install 'azure-functions-openapi>=0.30,<1'
