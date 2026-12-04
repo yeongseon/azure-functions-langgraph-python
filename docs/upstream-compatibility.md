@@ -238,9 +238,13 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 make test
 
 # Run parity certifier (compares registered handler against native baseline)
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_interrupt --output-dir /tmp/opencode/interrupt-parity'
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/opencode/interrupt-handler-rerun.XXXXXX) || exit 1
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --examples official_langgraph_interrupt --output-dir $OUTPUT_ROOT"
 ```
 
 - **Recorded evidence**: Registered-handler structured interrupt and resume tests in `tests/test_parity_interrupt_resume.py` and `scripts/parity_cases/interrupt_resume.py`; documented in [`docs/testing.md`](testing.md#official-interrupt-and-resume-local-findings) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. The test suite exercises initial interrupt pausing with structured value and checkpoint-stable id, state inspection on paused threads, resume to approved and rejected branches on isolated threads, and re-entry verification.
@@ -272,9 +276,13 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-
 make test
 
 # Run local parity certifier (compares registered handler with native_json=True)
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
-  CERTIFY_ARGS="--parity --examples official_langgraph_functional --output-dir $(mktemp -d /tmp/opencode/functional-rerun.XXXXXX)"
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/opencode/functional-handler-rerun.XXXXXX) || exit 1
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --examples official_langgraph_functional --output-dir $OUTPUT_ROOT"
 ```
 
 - **Recorded evidence**: Registered-handler scalar invoke and continuation tests in `tests/test_parity_functional_task.py` and `scripts/parity_cases/functional_task.py`; documented in [`docs/testing-functional-task.md`](testing-functional-task.md) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. Testing validates scalar integer input `3` returning `6`, scalar state preservation `values=6`, and explicit null on the same thread returning `6`.

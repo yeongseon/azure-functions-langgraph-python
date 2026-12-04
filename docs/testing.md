@@ -284,9 +284,13 @@ on context exit. No new published-wheel, Azure, HTTP v3 event/history route,
 Durable recovery, fencing or exactly-once evidence is claimed.
 
 ```bash
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/interrupt-parity'
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/opencode/interrupt-host-rerun.XXXXXX) || exit 1
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --dependencies current --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir $OUTPUT_ROOT"
 ```
 
 Use the actual built wheel and free ports. With the resume fix and a capable
