@@ -20,6 +20,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata
 import pytest
 
+from tests.runtime_context_support import Dependencies, Scenario
 from tests.test_checkpointers_azure_blob import install_hint_sdk
 
 _ETAGS = count()
@@ -257,8 +258,6 @@ def _saver() -> tuple[Any, _Store]:
 
 
 async def test_blob_saver_does_not_serialize_runtime_context() -> None:
-    from tests.runtime_context_support import Dependencies, Scenario
-
     scenario = Scenario("classic", "invoke", False)
     scenario.graph.checkpointer, store = _saver()
     dependency = Dependencies(lambda value: value * 7)
