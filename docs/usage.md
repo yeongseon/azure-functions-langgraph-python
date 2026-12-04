@@ -385,8 +385,11 @@ Migration notes:
 - Read `output["value"]` instead of `output` for `invoke`, and `event["data"]` instead of the bare
   snapshot for each `stream` event. The state inside is identical.
 - `LangGraphApp` `/stream` is still buffered SSE (`StreamingLangGraphApp` is the incremental option); `version` changes the event shape, not the delivery.
-- A graph whose `invoke`/`stream` does not accept `version` (e.g. `langgraph<1.1`) returns `422`; an
-  unknown value such as `"v9"` is also rejected with `422`.
+- On legacy upstream Pregel methods (e.g. LangGraph 1.0.0), explicit `"v1"` uses the
+  existing default output without forwarding an unsupported keyword. Explicit `"v2"` returns
+  `422` before execution, even though those methods accept arbitrary keyword arguments.
+- On custom graph methods, explicit versions still follow their keyword-forwarding contract;
+  methods that cannot accept `version` and unknown values such as `"v9"` return `422`.
 
 A runnable, offline comparison (no Azure host, network, credentials or model calls) is in
 [`examples/versioned_output_agent`](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/versioned_output_agent):

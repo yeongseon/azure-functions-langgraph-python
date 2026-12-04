@@ -97,8 +97,8 @@ async def test_pause_preserves_structured_interrupt(
 ) -> None:
     # Given a real graph whose interrupt carries nested JSON.
     graph = approval_graph()
-    if version == "v2" and "version" not in inspect.signature(graph.invoke).parameters:
-        pytest.skip("LangGraph does not expose the v2 output capability")
+    method = graph.ainvoke if async_mode else graph.invoke
+    supports_v2 = "version" in inspect.signature(method).parameters
     app.register(graph, "approval", async_mode=async_mode)
 
     # When the registered route pauses the graph.
@@ -111,6 +111,12 @@ async def test_pause_preserves_structured_interrupt(
         },
         async_mode,
     )
+
+    # On the floor a v2 request must not execute or checkpoint the graph.
+    if version == "v2" and not supports_v2:
+        assert response.status_code == 422
+        assert graph.get_state({"configurable": {"thread_id": "pause"}}).values == {}
+        return
 
     # Then value and identity survive in the version-specific output envelope.
     assert response.status_code == 200
