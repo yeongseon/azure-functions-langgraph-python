@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Iterator
 import inspect
 import json
 import logging
@@ -11,6 +12,149 @@ import pytest
 
 from azure_functions_langgraph.authorization import AuthorizationAction, AuthorizationContext
 from tests.runtime_context_support import Dependencies, Scenario
+
+
+@pytest.mark.parametrize(
+    "surface,async_mode", [("classic", False), ("classic", True), ("asgi", False), ("asgi", True)]
+)
+async def test_multi_mode_subgraphs_with_required_typed_context(
+    surface: str, async_mode: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a real graph behind a selected method requiring keyword-only typed context.
+    scenario = Scenario(surface, "stream", async_mode)
+    dependency = Dependencies(lambda value: value * 7)
+    original_stream, original_astream = scenario.graph.stream, scenario.graph.astream
+    expected = list(
+        original_stream(
+            {"value": 3},
+            {"configurable": {"thread_id": "direct"}},
+            context=dependency,
+            stream_mode=["updates", "values"],
+            subgraphs=True,
+        )
+    )
+    scenario.seen.clear()
+
+    def stream(
+        input: Any,
+        config: Any,
+        *,
+        stream_mode: str | list[str],
+        subgraphs: bool,
+        context: Dependencies,
+    ) -> Iterator[Any]:
+        assert context is dependency
+        yield from original_stream(
+            input, config, stream_mode=stream_mode, subgraphs=subgraphs, context=context
+        )
+
+    async def astream(
+        input: Any,
+        config: Any,
+        *,
+        stream_mode: str | list[str],
+        subgraphs: bool,
+        context: Dependencies,
+    ) -> AsyncIterator[Any]:
+        assert context is dependency
+        async for event in original_astream(
+            input, config, stream_mode=stream_mode, subgraphs=subgraphs, context=context
+        ):
+            yield event
+
+    monkeypatch.setattr(scenario.graph, "stream", stream)
+    monkeypatch.setattr(scenario.graph, "astream", astream)
+    factory_calls: list[object] = []
+
+    def factory(authorization: object) -> Dependencies:
+        assert scenario.lock.attempts == 0
+        factory_calls.append(authorization)
+        return dependency
+
+    # When list mode and subgraphs are requested together through the registered route.
+    status, body = await scenario.run(
+        factory,
+        payload={
+            "input": {"value": 3},
+            "config": {"configurable": {"thread_id": "owned"}},
+            "stream_mode": ["updates", "values"],
+            "subgraphs": True,
+        },
+    )
+    # Then preflight leaves room for context and execution preserves the upstream tuple shapes.
+    assert status == 200
+    frames = body.decode().strip().split("\n\n")
+    assert frames[-1] == "event: end\ndata: {}"
+    assert [
+        json.loads(frame.removeprefix("event: data\ndata: ")) for frame in frames[:-1]
+    ] == json.loads(json.dumps(expected))
+    assert scenario.seen == [dependency]
+    assert len(factory_calls) == 1
+
+
+@pytest.mark.parametrize(
+    "surface,async_mode", [("classic", False), ("classic", True), ("asgi", False), ("asgi", True)]
+)
+async def test_rejected_upstream_mode_is_not_observed(
+    surface: str, async_mode: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Given an arbitrary secret in an unsupported upstream mode string.
+    scenario = Scenario(surface, "stream", async_mode)
+    caplog.set_level(logging.DEBUG)
+    # When admission rejects it, then neither execution nor logs receive that mode.
+    status, body = await scenario.run(
+        None,
+        payload={
+            "input": {"value": 3},
+            "config": {"configurable": {"thread_id": "owned"}},
+            "stream_mode": "rejected-mode-secret-canary",
+        },
+    )
+    assert status == 422
+    assert scenario.seen == []
+    assert scenario.lock.attempts == 0
+    assert "rejected-mode-secret-canary" not in body.decode() + repr(
+        [record.__dict__ for record in caplog.records]
+    )
+
+
+@pytest.mark.parametrize("surface,async_mode", [("classic", False), ("asgi", True)])
+async def test_accepted_custom_mode_remains_observed(
+    surface: str,
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scenario = Scenario(surface, "stream", async_mode)
+
+    def stream(input: object, config: object, stream_mode: str) -> Iterator[dict[str, str]]:
+        yield {"mode": stream_mode}
+
+    async def astream(
+        input: object, config: object, stream_mode: str
+    ) -> AsyncIterator[dict[str, str]]:
+        yield {"mode": stream_mode}
+
+    monkeypatch.setattr(scenario.graph, "stream", stream)
+    monkeypatch.setattr(scenario.graph, "astream", astream)
+    caplog.set_level(logging.INFO)
+    status, body = await scenario.run(
+        None,
+        payload={
+            "input": {},
+            "config": {"configurable": {"thread_id": "owned"}},
+            "stream_mode": "custom-protocol-mode",
+        },
+    )
+    assert status == 200
+    assert (
+        body == b'event: data\ndata: {"mode": "custom-protocol-mode"}\n\nevent: end\ndata: {}\n\n'
+    )
+    observed = [
+        record.langgraph_run for record in caplog.records if hasattr(record, "langgraph_run")
+    ]
+    assert [fields["status"] for fields in observed] == ["started", "completed"]
+    assert all(fields["stream_mode"] == "custom-protocol-mode" for fields in observed)
 
 
 @pytest.fixture(

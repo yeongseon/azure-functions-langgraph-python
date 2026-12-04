@@ -531,19 +531,15 @@ def handle_stream(
     config, thread_id, cfg_err = plan_run_config(request.config, reg.graph)
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
-    ctx = dataclasses.replace(
-        ctx,
-        thread_id=thread_id,
-        stream_mode=tuple(dict.fromkeys(request.stream_mode))
-        if isinstance(request.stream_mode, list)
-        else request.stream_mode,
-    )
+    ctx = dataclasses.replace(ctx, thread_id=thread_id)
     authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
     status = native_authorization_status(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
     method = reg.graph.stream
-    stream_plan = prepare_stream_kwargs(method, request, reg.name)
+    stream_plan = prepare_stream_kwargs(
+        method, request, reg.name, has_context=getattr(reg, "context_factory", None) is not None
+    )
     version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
     if stream_error_detail:
         return _reject(
@@ -552,6 +548,12 @@ def handle_stream(
             stream_error_detail.reason,
             _error_response(422, stream_error_detail.detail),
         )
+    ctx = dataclasses.replace(
+        ctx,
+        stream_mode=tuple(dict.fromkeys(request.stream_mode))
+        if isinstance(request.stream_mode, list)
+        else request.stream_mode,
+    )
     context_kwargs = prepare_context(method, getattr(reg, "context_factory", None), authorization)
     if isinstance(context_kwargs, Rejection):
         return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
@@ -874,19 +876,15 @@ async def handle_stream_async(
     config, thread_id, cfg_err = plan_run_config(request.config, reg.graph)
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
-    ctx = dataclasses.replace(
-        ctx,
-        thread_id=thread_id,
-        stream_mode=tuple(dict.fromkeys(request.stream_mode))
-        if isinstance(request.stream_mode, list)
-        else request.stream_mode,
-    )
+    ctx = dataclasses.replace(ctx, thread_id=thread_id)
     authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
     status = await native_authorization_status_async(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
     method = reg.graph.astream
-    stream_plan = prepare_stream_kwargs(method, request, reg.name)
+    stream_plan = prepare_stream_kwargs(
+        method, request, reg.name, has_context=getattr(reg, "context_factory", None) is not None
+    )
     version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
     if stream_error_detail:
         return _reject(
@@ -895,6 +893,12 @@ async def handle_stream_async(
             stream_error_detail.reason,
             _error_response(422, stream_error_detail.detail),
         )
+    ctx = dataclasses.replace(
+        ctx,
+        stream_mode=tuple(dict.fromkeys(request.stream_mode))
+        if isinstance(request.stream_mode, list)
+        else request.stream_mode,
+    )
     context_kwargs = await prepare_context_async(
         method, getattr(reg, "context_factory", None), authorization
     )

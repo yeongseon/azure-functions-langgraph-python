@@ -358,7 +358,7 @@ def _format_data_event(
     """Serialize one graph event as an SSE ``data`` frame (native wire format)."""
     serialized = dumps_native_stream(
         event if structural or isinstance(event, dict) else {"data": str(event)},
-        structural=structural or structural_data,
+        structural=structural_data,
     )
     return f"event: data\ndata: {serialized}\n\n"
 
@@ -1074,15 +1074,11 @@ class StreamingLangGraphApp:
                 "authorization_denied",
                 _JsonError(status, "Access denied"),
             )
-        ctx = dataclasses.replace(
-            ctx,
-            thread_id=thread_id,
-            stream_mode=tuple(dict.fromkeys(request.stream_mode))
-            if isinstance(request.stream_mode, list)
-            else request.stream_mode,
-        )
+        ctx = dataclasses.replace(ctx, thread_id=thread_id)
         method = reg.graph.astream if is_async else reg.graph.stream
-        stream_plan = prepare_stream_kwargs(method, request, reg.name)
+        stream_plan = prepare_stream_kwargs(
+            method, request, reg.name, has_context=reg.context_factory is not None
+        )
         version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
         if stream_error_detail:
             return self._reject(
@@ -1092,6 +1088,12 @@ class StreamingLangGraphApp:
                 stream_error_detail.reason,
                 _JsonError(422, stream_error_detail.detail),
             )
+        ctx = dataclasses.replace(
+            ctx,
+            stream_mode=tuple(dict.fromkeys(request.stream_mode))
+            if isinstance(request.stream_mode, list)
+            else request.stream_mode,
+        )
         context_kwargs = await prepare_context_async(method, reg.context_factory, authorization)
         if isinstance(context_kwargs, Rejection):
             return self._reject(
