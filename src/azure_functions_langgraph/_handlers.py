@@ -568,14 +568,18 @@ def handle_stream(
         if stream_error is None:
             check_ownership_guard(guard)
     except Exception as exc:
-        stream_error = safe_execution_error(exc, context_kwargs)
+        error = safe_execution_error(exc, context_kwargs)
         logger.error(
             "Graph %s stream failed",
             reg.name,
-            exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+            exc_info=(type(error), error, error.__traceback__),
         )
-        error_payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
-        _append_chunk(f"event: error\ndata: {error_payload}\n\n")
+        if stream_error is None:
+            stream_error = error
+            error_payload = json.dumps(
+                {"error": "stream processing failed", "request_id": ctx.run_id}
+            )
+            _append_chunk(f"event: error\ndata: {error_payload}\n\n")
     finally:
         if lock_token is not None and thread_id is not None:
             release_error = _release_lock(thread_lock, reg.name, thread_id, lock_token)
@@ -886,16 +890,18 @@ async def handle_stream_async(
                 if agen is not None:
                     await _aclose_async_iterator(agen)
         except Exception as exc:
-            stream_error = safe_execution_error(exc, context_kwargs)
+            error = safe_execution_error(exc, context_kwargs)
             logger.error(
                 "Graph %s astream failed",
                 reg.name,
-                exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+                exc_info=(type(error), error, error.__traceback__),
             )
-            error_payload = json.dumps(
-                {"error": "stream processing failed", "request_id": ctx.run_id}
-            )
-            _append_chunk(f"event: error\ndata: {error_payload}\n\n")
+            if stream_error is None:
+                stream_error = error
+                error_payload = json.dumps(
+                    {"error": "stream processing failed", "request_id": ctx.run_id}
+                )
+                _append_chunk(f"event: error\ndata: {error_payload}\n\n")
 
     if release_errors and stream_error is None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), release_errors[0])

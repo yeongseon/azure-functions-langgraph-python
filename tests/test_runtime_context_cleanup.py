@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import logging
 import sys
@@ -41,6 +42,7 @@ async def test_stream_close_failure_is_sanitized_after_byte_limit(
     )
     assert status == 200
     assert body.endswith(b"event: end\ndata: {}\n\n")
+    assert body.count(b"event: error") == 1
     assert unraisable == []
     assert "cleanup-context-canary" not in caplog.text + body.decode()
     assert scenario.observer.failures
@@ -130,3 +132,101 @@ async def test_cancelled_asgi_worker_failure_does_not_log_context(
         assert error.__context__ is None
         assert error.__cause__ is None
         assert error.__traceback__ is None
+
+
+async def test_stream_worker_failure_preserves_caller_cancellation() -> None:
+    from azure_functions_langgraph.streaming import _await_sync_worker
+
+    release = asyncio.Event()
+
+    async def worker() -> None:
+        await release.wait()
+        raise RuntimeError("stream-worker-canary")
+
+    task = asyncio.create_task(worker())
+    waiter = asyncio.create_task(_await_sync_worker(task))
+    await asyncio.sleep(0)
+    waiter.cancel()
+    asyncio.get_running_loop().call_soon(release.set)
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+
+
+async def test_disconnect_after_error_cannot_leak_context_through_cleanup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from azure_functions_langgraph.locks import InProcessThreadLock
+    from azure_functions_langgraph.observability import new_run_context
+    from azure_functions_langgraph.streaming import _sse_event_stream
+
+    class Lock(InProcessThreadLock):
+        def release(self, graph_name: str, thread_id: str, token: str) -> None:
+            super().release(graph_name, thread_id, token)
+            raise RuntimeError("release failed")
+
+    class Graph:
+        def stream(self, input: Any, *, context: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("disconnect-context-canary")
+
+    lock = Lock()
+    token = lock.acquire("agent", "owned")
+    observer = RecordingObserver()
+    stream = _sse_event_stream(
+        graph=Graph(),
+        graph_name="agent",
+        input_={},
+        config={},
+        stream_mode="values",
+        version_kwargs={"context": Dependencies(lambda value: value)},
+        thread_id="owned",
+        lock_token=token,
+        thread_lock=lock,
+        observer=observer,
+        ctx=new_run_context("agent", "stream"),
+        max_stream_events=10,
+    )
+    caplog.set_level(logging.DEBUG)
+    assert (await anext(stream)).startswith("event: error")
+    assert isinstance(stream, AsyncGenerator)
+    await stream.aclose()
+    assert "disconnect-context-canary" not in caplog.text
+
+
+async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from azure_functions_langgraph.locks import InProcessThreadLock
+    from azure_functions_langgraph.observability import new_run_context
+    from azure_functions_langgraph.streaming import _sse_event_stream
+
+    class Observer(RecordingObserver):
+        def on_run_failed(self, ctx: RunContext, error: BaseException) -> None:
+            raise RuntimeError("observer failed")
+
+    class Graph:
+        async def astream(self, input: Any, *, context: Any, **kwargs: Any) -> Any:
+            try:
+                raise RuntimeError("cancel-observer-canary")
+            except RuntimeError as exc:
+                raise asyncio.CancelledError from exc
+            yield {}
+
+    stream = _sse_event_stream(
+        graph=Graph(),
+        graph_name="agent",
+        input_={},
+        config={},
+        stream_mode="values",
+        version_kwargs={"context": Dependencies(lambda value: value)},
+        thread_id=None,
+        lock_token=None,
+        thread_lock=InProcessThreadLock(),
+        observer=Observer(),
+        ctx=new_run_context("agent", "stream"),
+        max_stream_events=10,
+        async_mode=True,
+    )
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(asyncio.CancelledError):
+        await anext(stream)
+    assert "cancel-observer-canary" not in caplog.text

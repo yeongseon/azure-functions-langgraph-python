@@ -277,6 +277,8 @@ async def _await_sync_worker(task: asyncio.Task[Any]) -> Any:
             await asyncio.shield(task)
         except asyncio.CancelledError as exc:
             cancellation = exc
+        except Exception:
+            break
     try:
         result = task.result()
     except Exception:
@@ -388,6 +390,7 @@ async def _sse_event_stream(
     reported through the ordinary ``error`` frame path.
     """
     stream_error: BaseException | None = None
+    error_frame: str | None = None
     count = 0
     events = _aiter_graph_events(
         graph,
@@ -431,7 +434,7 @@ async def _sse_event_stream(
             exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
         )
         payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
-        yield f"event: error\ndata: {payload}\n\n"
+        error_frame = f"event: error\ndata: {payload}\n\n"
     except BaseException as exc:
         stream_error = exc
         raise
@@ -474,7 +477,16 @@ async def _sse_event_stream(
                         if primary_error is None and stream_error is None:
                             stream_error = exc
                             raise
-                        logger.exception("Graph %s stream lock release failed", graph_name)
+                        release_error = safe_execution_error(exc, version_kwargs)
+                        logger.error(
+                            "Graph %s stream lock release failed",
+                            graph_name,
+                            exc_info=(
+                                type(release_error),
+                                release_error,
+                                release_error.__traceback__,
+                            ),
+                        )
         finally:
             terminal_error = primary_error or stream_error
             if terminal_error is not None:
@@ -483,10 +495,13 @@ async def _sse_event_stream(
                     "on_run_failed",
                     finish_context(ctx),
                     safe_execution_error(terminal_error, version_kwargs),
+                    redact_errors="context" in version_kwargs,
                 )
             else:
                 safe_observer_call(observer, "on_run_completed", finish_context(ctx))
 
+    if error_frame is not None:
+        yield error_frame
     yield "event: end\ndata: {}\n\n"
 
 
@@ -956,6 +971,7 @@ class StreamingLangGraphApp:
                         "on_run_failed",
                         finish_context(ctx),
                         safe_execution_error(invoke_error, context_kwargs),
+                        redact_errors="context" in context_kwargs,
                     )
                 else:
                     safe_observer_call(observer, "on_run_completed", finish_context(ctx))

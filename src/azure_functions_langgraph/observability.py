@@ -202,7 +202,9 @@ def finish_context(ctx: RunContext) -> RunContext:
     return dataclasses.replace(ctx, ended_at_ns=time.monotonic_ns())
 
 
-def safe_observer_call(observer: RunObserver, method: str, *args: object) -> None:
+def safe_observer_call(
+    observer: RunObserver, method: str, *args: object, redact_errors: bool = False
+) -> None:
     """Invoke ``observer.<method>(*args)``, swallowing and logging any error.
 
     Observer bugs must never change HTTP behaviour or interfere with thread-lock
@@ -211,7 +213,7 @@ def safe_observer_call(observer: RunObserver, method: str, *args: object) -> Non
     try:
         getattr(observer, method)(*args)
     except Exception:
-        logger.exception("RunObserver.%s raised; ignoring", method)
+        logger.error("RunObserver.%s raised; ignoring", method, exc_info=not redact_errors)
 
 
 def _duration_ms(ctx: RunContext) -> float | None:
