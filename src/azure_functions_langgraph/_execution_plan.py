@@ -240,14 +240,20 @@ def _dispose_future(future: asyncio.Future[Any]) -> None:
             _cancel_future(future)
 
 
-def safe_execution_error(error: BaseException, kwargs: dict[str, Any]) -> BaseException:
+def safe_execution_error(
+    error: BaseException, kwargs: dict[str, Any], *, resume: bool = False
+) -> BaseException:
     """Do not hand context-bearing upstream exceptions or tracebacks to telemetry."""
-    if "context" in kwargs:
+    if "context" in kwargs or resume:
         if isinstance(error, asyncio.CancelledError):
             return asyncio.CancelledError()
         if isinstance(error, GeneratorExit):
             return GeneratorExit()
-        return RuntimeError("Graph execution failed with server-owned runtime context")
+        return RuntimeError(
+            "Graph execution failed during interrupt resume"
+            if resume
+            else "Graph execution failed with server-owned runtime context"
+        )
     return error
 
 

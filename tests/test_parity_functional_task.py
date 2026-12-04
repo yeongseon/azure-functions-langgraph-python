@@ -62,7 +62,7 @@ def test_host_transport_reads_the_invoked_thread(
                 return 200, '{"values": {}}'
             state_result: tuple[int, str] = call("state", {})
             return state_result
-        invoke_result: tuple[int, str] = call("invoke", payload or {})
+        invoke_result: tuple[int, str] = call(path.rsplit("/", 1)[-1], payload or {})
         return invoke_result
 
     monkeypatch.setattr(host, "request_text", request_text)
@@ -104,6 +104,7 @@ def test_registration_verifies_scalar_and_continuation(functional: ModuleType) -
         "both_keys": True,
     }
     assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
+    assert evidence.diagnostics["streams"]["outcome"] == "pass"
 
 
 def test_legacy_wheel_records_blocked_evidence_and_stages_host(
@@ -280,3 +281,35 @@ def test_ignored_input_cannot_certify_command_exclusivity(functional: ModuleType
 
     assert evidence.outcome == "fail"
     assert evidence.comparisons["both_keys"] is False
+
+
+@pytest.mark.parametrize(
+    "true_streaming,async_mode", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_functional_stream_matches_direct_upstream(
+    functional: ModuleType, true_streaming: bool, async_mode: bool
+) -> None:
+    if true_streaming:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    call = functional.stream_transport(
+        functional.workflow().my_workflow,
+        native_json=True,
+        true_streaming=true_streaming,
+        async_mode=async_mode,
+    )
+    assert functional.stream_parity(call)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize("corruption", ["value", "terminal"])
+def test_functional_stream_corruption_fails_comparison(
+    functional: ModuleType, corruption: str
+) -> None:
+    call = functional.handler_transport()
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = call(operation, payload)
+        return status, body.replace("6", "9") if corruption == "value" else body.replace(
+            "event: end", "event: data"
+        )
+
+    assert functional.stream_parity(corrupt)["outcome"] == "fail"

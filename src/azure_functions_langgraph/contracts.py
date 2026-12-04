@@ -203,17 +203,9 @@ class InvokeRequest(BaseModel):
         return self
 
 
-class StreamRequest(BaseModel):
-    """Request body for graph streaming."""
+class _StreamOptions(BaseModel):
+    """Shared stream fields, independent of legacy versus JSON input admission."""
 
-    model_config = ConfigDict(json_schema_extra={"not": {"required": ["context"]}})
-    _server_context_only = model_validator(mode="before")(_reject_client_context)
-
-    input: dict[str, Any] = Field(description="Input to the graph")
-    config: dict[str, Any] | None = Field(
-        default=None,
-        description="LangGraph config, e.g. {'configurable': {'thread_id': '...'}}",
-    )
     stream_mode: str | Annotated[list[_StreamMode], Field(min_length=1)] = Field(
         default="values",
         description=(
@@ -244,6 +236,10 @@ class StreamRequest(BaseModel):
             message = "stream_mode must be a nonempty list of supported strings"
             raise ValueError(message)
         return value
+
+
+class StreamRequest(_StreamOptions, InvokeRequest):
+    """Stream with the same dictionary input or resume envelope as invoke."""
 
 
 class InvokeResponse(BaseModel):
@@ -337,7 +333,9 @@ def build_invoke_response_model(
     return InvokeResponse
 
 
-def build_stream_request_model(input_model: type[Any] | None) -> type[BaseModel]:
+def build_stream_request_model(
+    input_model: type[Any] | None, *, native_json: bool = False
+) -> type[BaseModel]:
     """Wrap a graph-input model in the ``stream`` transport envelope.
 
     Returns a model equivalent to
@@ -345,13 +343,17 @@ def build_stream_request_model(input_model: type[Any] | None) -> type[BaseModel]
     to the generic :class:`StreamRequest` when *input_model* is not a Pydantic
     model.
     """
+    from azure_functions_langgraph._native_json import NativeJsonStreamRequest
+
+    base = NativeJsonStreamRequest if native_json else StreamRequest
     if _is_model_type(input_model):
+        input_annotation: Any = input_model | None if native_json else input_model
         return create_model(
             f"StreamRequest_{input_model.__name__}",
-            __base__=StreamRequest,
-            input=(input_model, Field(description="Input to the graph")),
+            __base__=base,
+            input=(input_annotation, Field(default=None, description="Input to the graph")),
         )
-    return StreamRequest
+    return base
 
 
 class GraphInfo(BaseModel):

@@ -11,6 +11,12 @@ These are distinct transport/state/lifecycle choices, not interchangeable execut
 | Long-running async runs | Experimental `LangGraphApp(async_runs="durable")` (`durable` extra) | Returns `202`/`run_id` for polling/cancellation; graph execution is a Durable activity, not a streamed HTTP response. Activity timeouts still apply; termination does not stop an already-running activity, and Durable history does not replace graph checkpoints. See [Durable lifecycle](production-guide.md#async-runs-via-durable-functions-experimental) and [cancellation limits](production-guide.md#cancellation-of-durable-runs). |
 
 Native stream request options are described in [multiple modes and subgraphs](usage.md#multiple-modes-and-subgraphs).
+Per-registration `native_json=True` applies to invoke **and stream** input. Stream
+accepts explicit `command.resume` under either registration mode, using invoke's
+thread, enabled-checkpointer and authorization requirements. With native JSON,
+explicit null remains distinct from an absent input key and ASGI SSE preserves
+JSON scalars/lists/null. Default legacy scalar output wrappers remain unchanged.
+See [stream input migration](usage.md#stream-input-and-resume-migration).
 `stream_mode` defaults to `"values"` and accepts a nonempty list of installed
 LangGraph modes. `subgraphs` is optional and strictly boolean when non-null;
 omission does not add a keyword to custom graph calls. No registration flag or

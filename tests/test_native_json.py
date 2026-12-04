@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Iterator
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +22,16 @@ from tests.test_native_resume import approval_graph, invoke
 
 
 class JsonGraph:
+    def stream(
+        self, input: JsonValue, config: dict[str, JsonValue], stream_mode: str
+    ) -> Iterator[JsonValue]:
+        yield input
+
+    async def astream(
+        self, input: JsonValue, config: dict[str, JsonValue], stream_mode: str
+    ) -> AsyncIterator[JsonValue]:
+        yield input
+
     def invoke(self, input: JsonValue, config: dict[str, JsonValue] | None = None) -> JsonValue:
         return input
 
@@ -45,17 +56,24 @@ def app(request: pytest.FixtureRequest) -> LangGraphApp | StreamingLangGraphApp:
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("operation", ["invoke", "stream"])
 @pytest.mark.parametrize("value", [3, [1, False, None], {"value": 2}, None, False, 0, "hello", []])
 async def test_native_json_preserves_input_and_output(
-    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool, value: JsonValue
+    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool, value: JsonValue, operation: str
 ) -> None:
     # Given an opted-in structural graph with no version keyword (LangGraph floor contract).
     app.register(JsonGraph(), "approval", native_json=True, async_mode=async_mode)
     # When a JSON value crosses the registered invoke handler.
-    response = await invoke(app, {"input": value}, async_mode)
+    response = await invoke(app, {"input": value}, async_mode, operation)
     # Then its value and JSON type survive unchanged, including false and zero.
     assert response.status_code == 200
-    output = json.loads(response.get_body())["output"]
+    if operation == "stream":
+        frame, terminal, trailing = response.get_body().decode().split("\n\n")
+        assert terminal == "event: end\ndata: {}"
+        assert trailing == ""
+        output = json.loads(frame.removeprefix("event: data\ndata: "))
+    else:
+        output = json.loads(response.get_body())["output"]
     assert output == value
     assert type(output) is type(value)
 

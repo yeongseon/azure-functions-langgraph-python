@@ -49,7 +49,8 @@ import warnings
 
 import azure.functions as func
 from langchain_core.messages import BaseMessage
-from pydantic import ValidationError
+from langgraph.types import Command
+from pydantic import JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
@@ -71,7 +72,7 @@ from azure_functions_langgraph._json import (
     dumps_native_stream,
     encode_interrupts,
 )
-from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
+from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStreamRequest
 from azure_functions_langgraph._topology import (
     build_topology_plan,
     check_declared_lock_backend,
@@ -229,7 +230,7 @@ def _validate_request(
 
     Returns the validated model instance, or a ``_JsonError`` on failure.
     """
-    if model in (InvokeRequest, NativeJsonInvokeRequest):
+    if issubclass(model, (InvokeRequest, NativeJsonInvokeRequest)):
         from azure_functions_langgraph._validation import validate_resume_structure
 
         if error := validate_resume_structure(
@@ -240,7 +241,7 @@ def _validate_request(
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
         details = sanitized_validation_errors(
-            exc, redact_command=model in (InvokeRequest, NativeJsonInvokeRequest)
+            exc, redact_command=issubclass(model, (InvokeRequest, NativeJsonInvokeRequest))
         )
         logger.debug("Streaming request validation failed: %s", details)
         return _JsonError(422, details)
@@ -298,7 +299,7 @@ async def _await_sync_worker(task: asyncio.Task[Any]) -> Any:
 
 async def _aiter_graph_events(
     graph: Any,
-    input_: dict[str, Any],
+    input_: JsonValue | dict[str, Any] | Command[Any],
     config: dict[str, Any],
     stream_mode: str | Sequence[str],
     version_kwargs: dict[str, Any],
@@ -353,12 +354,17 @@ async def _aiter_graph_events(
 
 
 def _format_data_event(
-    event: Any, *, structural: bool = False, structural_data: bool = False
+    event: Any,
+    *,
+    structural: bool = False,
+    structural_data: bool = False,
+    native_json: bool = False,
 ) -> str:
     """Serialize one graph event as an SSE ``data`` frame (native wire format)."""
     serialized = dumps_native_stream(
         event if structural or isinstance(event, dict) else {"data": str(event)},
         structural=structural_data,
+        native_json=native_json,
     )
     return f"event: data\ndata: {serialized}\n\n"
 
@@ -367,7 +373,7 @@ async def _sse_event_stream(
     *,
     graph: Any,
     graph_name: str,
-    input_: dict[str, Any],
+    input_: JsonValue | dict[str, Any] | Command[Any],
     config: dict[str, Any],
     stream_mode: str | Sequence[str],
     version_kwargs: dict[str, Any],
@@ -383,6 +389,7 @@ async def _sse_event_stream(
     subgraphs: bool = False,
     structural_data: bool = False,
     execution_method: Any = None,
+    native_json: bool = False,
 ) -> AsyncIterator[str]:
     """Produce a true-streaming SSE body, one frame at a time.
 
@@ -412,6 +419,10 @@ async def _sse_event_stream(
     stream_error: BaseException | None = None
     error_frame: str | None = None
     count = 0
+
+    def sanitize_error(error: BaseException) -> BaseException:
+        return safe_execution_error(error, version_kwargs, resume=isinstance(input_, Command))
+
     events = _aiter_graph_events(
         graph,
         input_,
@@ -424,6 +435,8 @@ async def _sse_event_stream(
     try:
         if prime:
             yield ""
+        if isinstance(input_, Command):
+            check_ownership_guard(guard)
         async for event in events:
             if count >= max_stream_events:
                 stream_error = RuntimeError(f"stream exceeded max events ({max_stream_events})")
@@ -438,7 +451,9 @@ async def _sse_event_stream(
             yield _format_data_event(
                 event,
                 structural_data=structural_data or version_kwargs.get("version") == "v2",
-                structural=isinstance(stream_mode, list)
+                native_json=native_json,
+                structural=native_json
+                or isinstance(stream_mode, list)
                 or (
                     stream_mode == "messages"
                     and isinstance(event, (tuple, list))
@@ -455,12 +470,12 @@ async def _sse_event_stream(
     except asyncio.CancelledError as exc:
         logger.info("Graph %s stream cancelled (client disconnect)", graph_name)
         stream_error = exc
-        raise safe_execution_error(exc, version_kwargs) from None
+        raise sanitize_error(exc) from None
     except GeneratorExit as exc:
         stream_error = exc
-        raise
+        raise sanitize_error(exc) from None
     except Exception as exc:
-        stream_error = safe_execution_error(exc, version_kwargs)
+        stream_error = sanitize_error(exc)
         logger.error(
             "Graph %s stream failed",
             graph_name,
@@ -478,7 +493,7 @@ async def _sse_event_stream(
             try:
                 await events.aclose()
             except BaseException as exc:
-                cleanup_error = safe_execution_error(exc, version_kwargs)
+                cleanup_error = sanitize_error(exc)
                 logger.error(
                     "Graph %s stream cleanup (aclose) failed",
                     graph_name,
@@ -506,15 +521,13 @@ async def _sse_event_stream(
                             )
                         ):
                             stream_error = (
-                                safe_execution_error(exc, version_kwargs)
-                                if stream_error is None
-                                else stream_error
+                                sanitize_error(exc) if stream_error is None else stream_error
                             )
-                            raise safe_execution_error(exc, version_kwargs) from None
+                            raise sanitize_error(exc) from None
                         if primary_error is None and stream_error is None:
-                            stream_error = safe_execution_error(exc, version_kwargs)
+                            stream_error = sanitize_error(exc)
                             raise stream_error from None
-                        release_error = safe_execution_error(exc, version_kwargs)
+                        release_error = sanitize_error(exc)
                         logger.error(
                             "Graph %s stream lock release failed",
                             graph_name,
@@ -531,7 +544,7 @@ async def _sse_event_stream(
                     observer,
                     "on_run_failed",
                     finish_context(ctx),
-                    safe_execution_error(terminal_error, version_kwargs),
+                    sanitize_error(terminal_error),
                     redact_errors="context" in version_kwargs,
                 )
             else:
@@ -640,8 +653,8 @@ class StreamingLangGraphApp:
             request_model: Optional Pydantic model class for request body (metadata only).
             response_model: Optional Pydantic model class for response body (metadata only).
             async_mode: Route invoke/stream through the async graph methods.
-            native_json: Opt in to arbitrary JSON invoke input/output, including
-                explicit null continuation. Stream requests retain their dict contract.
+            native_json: Opt in to JSON invoke/stream input/output, including
+                explicit null continuation. Defaults to the legacy dict contract.
             allowed_configurable_keys: Explicit client-selectable keys beneath
                 ``config.configurable``, in addition to ``thread_id``. Internal
                 ``__*`` names and top-level execution controls remain forbidden.
@@ -1048,7 +1061,8 @@ class StreamingLangGraphApp:
             return self._reject(JSONResponse, observer, ctx, "invalid_request", body)
         parsed = _validate_request(
             body,
-            StreamRequest,
+            NativeJsonStreamRequest if reg.native_json else StreamRequest,
+            has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
             max_input_depth=self.max_input_depth,
             max_input_nodes=self.max_input_nodes,
@@ -1126,7 +1140,7 @@ class StreamingLangGraphApp:
     async def _prepare_stream_response(
         self,
         reg: _StreamRegistration,
-        request: StreamRequest,
+        request: StreamRequest | NativeJsonStreamRequest,
         config: dict[str, Any],
         thread_id: str | None,
         has_cp: bool,
@@ -1163,7 +1177,7 @@ class StreamingLangGraphApp:
             generator = _sse_event_stream(
                 graph=reg.graph,
                 graph_name=reg.name,
-                input_=request.input,
+                input_=decode_invoke_input(request),
                 config=run_config,
                 stream_mode=request.stream_mode,
                 version_kwargs=version_kwargs,
@@ -1179,6 +1193,7 @@ class StreamingLangGraphApp:
                 subgraphs=subgraphs,
                 structural_data=structural_data,
                 execution_method=execution_method,
+                native_json=reg.native_json,
             )
             response = StreamingResponse(
                 generator,

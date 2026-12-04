@@ -292,8 +292,9 @@ and absent alternatives remain absent. Resume commands, structured interrupts an
 v2 GraphOutput retain their existing shape. Config admission, authorization,
 thread locks and request/structure limits are shared with the default path.
 
-Both apps support the opt-in for sync/async invoke. Only classic `LangGraphApp`
-exposes state inspection; `/stream` request contracts are unchanged on both apps.
+Both apps support the opt-in for sync/async invoke and stream. Only classic
+`LangGraphApp` exposes state inspection. Stream input uses exactly the same
+admission and decoder as invoke; explicit null is forwarded without coercion.
 OpenAPI uses exclusive `oneOf` branches requiring each key and forbidding the
 other. Optional custom request/response models still describe the inner payload
 with component references; typed invoke envelopes also accept explicit null for
@@ -303,9 +304,10 @@ behavior, not a migration of existing clients or the default OpenAPI schema.
 
 ### Resuming interrupts
 
-The native `/invoke` body requires exactly one of `input` (a JSON object) or
-`command`. This applies to sync/async `LangGraphApp` and the invoke endpoint on
-`StreamingLangGraphApp`; `/stream` still requires ordinary `input`.
+The native `/invoke` and `/stream` bodies require exactly one of `input` (a JSON
+object by default) or `command`. This applies to sync/async `LangGraphApp` and
+`StreamingLangGraphApp`. With `native_json=True`, input may be any finite JSON
+value, including explicit null, and the stricter key-presence rule above applies.
 
 After a checkpointed graph pauses at `interrupt()`, answer it on the **same thread**:
 
@@ -393,7 +395,8 @@ This is a breaking Native HTTP output and public Python typing change:
   and `id`; on newer LangGraph releases they previously also included
   `response_schema`. Consumers of either route must
   no longer rely on that extra field. Stream routes and Durable activity results
-  retain their existing serialization.
+   retain their separate serialization; stream interrupts preserve all upstream
+   fields, including `response_schema` when present.
 - `InvokeRequest.input` is now annotated `dict[str, Any] | None`. Python consumers
   must check `request.input is not None` before indexing it; command-only requests
   have no input dictionary. Existing dictionary-only HTTP requests remain valid.
@@ -426,7 +429,8 @@ Content-Type: application/json
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `input` | `dict` | Yes | — | Input state for the graph |
+| `input` | `dict`, or any JSON with `native_json=True` | `input` OR `command` | — | Same admission as invoke, including explicit null in native JSON mode |
+| `command` | `{"resume": JSON value}` | `input` OR `command` | — | Non-null answer or ID-to-answer map; no update/goto/graph keys; requires enabled checkpointing and a validated authorized thread |
 | `config` | `dict` or `null` | No | `null` | LangGraph config |
 | `stream_mode` | `str` or nonempty `list[str]` | No | `"values"` | Modes supported by the installed LangGraph; list form is preserved, including a one-element list |
 | `subgraphs` | `bool` or `null` | No | `null` | Include subgraph events when true; omitted/null does not pass a keyword; explicit false is forwarded |
@@ -483,24 +487,62 @@ than parsing repr strings. Prompt **values** have these precise encoding limits:
 - Finite JSON scalars, dictionaries and lists retain their values; tuples become
   arrays. Nested LangChain messages use `message_to_dict`; Pydantic models use
   their JSON-mode serialization.
-- In single-mode v1 without subgraphs, plain dataclass prompts (including those
-  nested in dictionaries/lists) still use `str`: `Tag(n=4)` is a string, not
-  `{"n":4}`. This is not a promise of arbitrary structured prompt preservation.
+- Interrupt prompt dataclasses (including those nested in dictionaries/lists)
+  become field objects with `native_json=True` or the existing version 2/list/subgraph
+  opt-in: `Tag(n=4)` becomes `{"n":4}`. Legacy single-mode v1 retains repr strings,
+  including custom repr behavior. Message and Pydantic leaves retain their existing
+  serializers. Full field serialization includes `repr=False` fields;
+  do not put secrets in prompts intended for those opted-in clients.
 - V2, list-mode and `subgraphs: true` output encode plain dataclasses recursively
   as field objects, including prompts and state. Other opaque custom objects
   still use `str`; non-finite floats produce the existing SSE encoding error.
 
 Single-mode v1 message metadata uses the same codec in both transports: tuple
-framing alone does not opt nested dataclasses into field-object encoding. The
-dataclass prompt handling added for **invoke** does not apply to stream. Stream
-resume and further structured interrupt semantics remain tracked by #1164.
-Legacy ASGI scalar wrappers and custom
-single-mode non-message list wrappers remain unchanged. This intentionally
+framing alone does not opt ordinary nested dataclasses into field-object encoding.
+Legacy ASGI scalar wrappers and custom single-mode non-message list wrappers
+remain unchanged unless `native_json=True`. This intentionally
 changes those structured payload formats; Platform and invoke codecs are unchanged.
 
 Handler parity is verified on LangGraph 1.0.0 / Pydantic 2.7.4 and LangGraph
 1.2.25 / Pydantic 2.14.4. Local installed-wheel Core Tools evidence is separate
 from Azure certification; see the [streaming compatibility record](upstream-compatibility.md#streaming-updates-streaming-updates).
+
+#### Stream input and resume migration
+
+Stream uses the existing invoke `command.resume` protocol, not a new resume API.
+POST the same command envelope shown above to `/stream`, optionally alongside
+`stream_mode`, `subgraphs` and `version`. Resume on the interrupted thread with
+the original enabled checkpointer. A Function key is not ownership: configure
+the RUN authorizer to enforce it. Authorization and stream-option preflight run
+before `context_factory`; the lock covers iteration and cleanup, not merely
+response creation. Existing cancellation, caps and error/end framing remain.
+
+This change is marked **breaking** for supported observable contracts:
+
+- Python `StreamRequest.input` is now nullable. Check it before dictionary access;
+  command-only requests have no input dictionary.
+- Top-level `command` was previously ignored on stream. It is now reserved for
+  resume; move ordinary state keys inside `input`. A non-null command beside
+  ordinary input returns 422. Legacy null-alternative tolerance matches invoke;
+  native JSON mode rejects both keys even if one is null.
+- Previously-422 command-only stream requests and opted-in scalar/list/null
+  inputs are now admitted. For `native_json=True`, ASGI data frames preserve
+  scalar/list/null JSON rather than wrapping a string under `data`. Consume the
+  decoded JSON directly. Default legacy wrappers and dictionary frames are unchanged.
+- Opted-in native JSON dataclass interrupt prompts are objects, not repr strings.
+  Legacy single-mode prompt repr behavior remains unchanged.
+  Interrupt IDs and other emitted fields are retained; answer maps keep their IDs
+  and JSON values without boolean coercion. Invoke output remains unchanged.
+
+Stream-resume execution failures are sanitized in adapter logs and observer
+callbacks even without `context_factory`. This does not redact successful graph
+outputs, client-selected debug/task event data, upstream checkpoint error writes,
+or application/host logging. Do not put sensitive answers in node exceptions.
+
+Explicit null continues the latest checkpoint only where upstream permits it.
+It is not `command.resume: null` (still rejected), historical replay, or an
+exactly-once guarantee. Interrupted nodes restart; preceding effects may repeat.
+See [verified stream-input evidence](upstream-compatibility.md#stream-input-and-resume-evidence).
 
 ### Response
 

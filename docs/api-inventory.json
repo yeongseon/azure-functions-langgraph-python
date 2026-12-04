@@ -599,7 +599,8 @@
         },
         {
           "bases": [
-            "BaseModel"
+            "_StreamOptions",
+            "InvokeRequest"
           ],
           "consumers": {
             "docs": true,
@@ -611,7 +612,7 @@
           "kind": "class",
           "methods": [],
           "name": "StreamRequest",
-          "signature": "(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), stream_mode: str | Annotated[list[_StreamMode], Field(min_length=1)] = Field(default='values', description='One mode or a nonempty list of modes supported by the installed LangGraph. Custom protocol graphs retain their legacy string modes.'), subgraphs: StrictBool | None = Field(default=None, description='Include subgraph events; forwarded only when set and supported.'), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.stream(..., version=...) only when set; requires langgraph>=1.1. 'v2' emits unified StreamPart {'type','ns','data','interrupts'} events.\"))"
+          "signature": "()"
         },
         {
           "bases": [
@@ -1658,7 +1659,8 @@
         },
         {
           "bases": [
-            "BaseModel"
+            "_StreamOptions",
+            "InvokeRequest"
           ],
           "consumers": {
             "docs": true,
@@ -1670,7 +1672,7 @@
           "kind": "class",
           "methods": [],
           "name": "StreamRequest",
-          "signature": "(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), stream_mode: str | Annotated[list[_StreamMode], Field(min_length=1)] = Field(default='values', description='One mode or a nonempty list of modes supported by the installed LangGraph. Custom protocol graphs retain their legacy string modes.'), subgraphs: StrictBool | None = Field(default=None, description='Include subgraph events; forwarded only when set and supported.'), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.stream(..., version=...) only when set; requires langgraph>=1.1. 'v2' emits unified StreamPart {'type','ns','data','interrupts'} events.\"))"
+          "signature": "()"
         },
         {
           "bases": [],
@@ -1712,7 +1714,7 @@
           "kind": "function",
           "methods": [],
           "name": "build_stream_request_model",
-          "signature": "(input_model: type[Any] | None) -> type[BaseModel]"
+          "signature": "(input_model: type[Any] | None, *, native_json: bool=False) -> type[BaseModel]"
         }
       ],
       "tier": "Stable-intent Core",
@@ -5171,7 +5173,7 @@
         "name": "StreamRequest",
         "requires_extra": null,
         "requires_runtime_deps": false,
-        "signature": "(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), stream_mode: str | Annotated[list[_StreamMode], Field(min_length=1)] = Field(default='values', description='One mode or a nonempty list of modes supported by the installed LangGraph. Custom protocol graphs retain their legacy string modes.'), subgraphs: StrictBool | None = Field(default=None, description='Include subgraph events; forwarded only when set and supported.'), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.stream(..., version=...) only when set; requires langgraph>=1.1. 'v2' emits unified StreamPart {'type','ns','data','interrupts'} events.\"))",
+        "signature": "()",
         "tier": "Stable-intent Core",
         "tier_basis": "README"
       },

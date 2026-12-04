@@ -130,7 +130,9 @@ def _resolve_endpoint_spec(reg: _GraphRegistration, endpoint: str) -> _EndpointS
     if endpoint == "stream":
         # Stream responses are SSE, not a single JSON body, so only the request
         # envelope ({input, config, stream_mode}) is described.
-        return _EndpointSpec(build_stream_request_model(reg.request_model), None, ())
+        return _EndpointSpec(
+            build_stream_request_model(reg.request_model, native_json=reg.native_json), None, ()
+        )
     if endpoint == "state":
         return _EndpointSpec(
             None,
@@ -311,7 +313,7 @@ class LangGraphApp:
                 (typically a ``CompiledStateGraph`` from ``langgraph``).
             name: Unique name for this graph (used in URL routes).
             description: Optional human-readable description.
-            native_json: Opt in to arbitrary JSON invoke input/output and state values,
+            native_json: Opt in to JSON invoke/stream input/output and state values,
                 including explicit null continuation. Defaults to the legacy dict contract.
             stream: Whether to enable the stream endpoint for this graph.
             auth_level: Override app-level auth for this graph's endpoints.

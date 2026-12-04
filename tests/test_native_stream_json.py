@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _collections_abc import dict_items
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 import inspect
@@ -136,6 +137,22 @@ async def test_message_metadata_codec_matches_across_transports(async_mode: bool
         ([_CustomValue()], ["custom\nvalue"]),
         ({"nested": _StructuralValue("secret")}, {"nested": "_StructuralValue()"}),
         (
+            {"__interrupt__": [Interrupt(value={"prompt": [_StructuralValue("visible")]}, id="p")]},
+            {
+                "__interrupt__": [
+                    {
+                        "value": {"prompt": ["_StructuralValue()"]},
+                        "id": "p",
+                        **(
+                            {"response_schema": None}
+                            if "response_schema" in inspect.signature(Interrupt).parameters
+                            else {}
+                        ),
+                    }
+                ]
+            },
+        ),
+        (
             {"type": "values", "ns": [], "data": _StructuralValue("secret")},
             {"type": "values", "ns": [], "data": "_StructuralValue()"},
         ),
@@ -241,6 +258,35 @@ async def test_native_stream_encoding_failure_keeps_error_and_end_frames(
     }
     assert end_frame == "event: end\ndata: {}"
     assert trailing == ""
+
+
+@pytest.mark.parametrize("native_json", [False, True])
+def test_prompt_hidden_fields_require_structured_opt_in(native_json: bool) -> None:
+    from azure_functions_langgraph._json import dumps_native_stream
+
+    prompt = _StructuralValue("explicitly-public")
+    event = {"__interrupt__": [Interrupt(value=prompt, id="prompt")]}
+    encoded = json.loads(dumps_native_stream(event, native_json=native_json))
+    assert encoded["__interrupt__"][0]["value"] == (
+        {"secret": "explicitly-public"} if native_json else "_StructuralValue()"
+    )
+    assert "explicitly-public" not in dumps_native_stream(event)
+    assert json.loads(dumps_native_stream(event, structural=True))["__interrupt__"][0]["value"] == {
+        "secret": "explicitly-public"
+    }
+
+
+def test_structured_prompt_preserves_mapping_items_disclosure() -> None:
+    from azure_functions_langgraph._json import dumps_native_stream
+
+    class PublicItems(dict[str, str]):
+        def items(self) -> dict_items[str, str]:
+            return {"question": self["question"]}.items()
+
+    prompt = PublicItems(question="Approve?", secret="private-mapping-value")
+    event = {"__interrupt__": [Interrupt(value=prompt, id="prompt")]}
+    encoded = json.loads(dumps_native_stream(event, structural=True))
+    assert encoded["__interrupt__"][0]["value"] == {"question": "Approve?"}
 
 
 @pytest.mark.parametrize("async_mode", [False, True])

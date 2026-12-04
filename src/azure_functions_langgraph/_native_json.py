@@ -24,6 +24,7 @@ from azure_functions_langgraph.contracts import (
     ResumeCommand,
     _field_input_names,
     _reject_client_context,
+    _StreamOptions,
 )
 
 
@@ -142,6 +143,10 @@ class NativeJsonInvokeRequest(BaseModel):
                 {"command": self.command, "config": self.config}, context=info.context
             )
         return self
+
+
+class NativeJsonStreamRequest(_StreamOptions, NativeJsonInvokeRequest):
+    """Stream JSON input or resume with invoke's exact key-presence admission."""
 
 
 class NativeJsonInvokeResponse(BaseModel):
