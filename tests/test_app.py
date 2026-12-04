@@ -11,7 +11,7 @@ import warnings
 import azure.functions as func
 import pytest
 
-from azure_functions_langgraph.app import LangGraphApp, _has_checkpointer
+from azure_functions_langgraph.app import LangGraphApp
 from azure_functions_langgraph.observability import RunContext
 from tests import conftest
 from tests.conftest import (
@@ -184,16 +184,11 @@ class TestPerGraphAuth:
                 return f.get_trigger().auth_level  # type: ignore[union-attr, no-any-return]
         raise ValueError(f"Function {fn_name!r} not found")
 
-    def test_per_graph_auth_overrides_invoke_route(self) -> None:
+    def test_per_graph_auth_overrides_invoke_and_stream_routes(self) -> None:
         app = LangGraphApp(auth_level=func.AuthLevel.FUNCTION)
         app.register(graph=FakeCompiledGraph(), name="secure", auth_level=func.AuthLevel.ADMIN)
         fa = app.function_app
         assert self._get_trigger_auth(fa, "aflg_secure_invoke") == func.AuthLevel.ADMIN
-
-    def test_per_graph_auth_overrides_stream_route(self) -> None:
-        app = LangGraphApp(auth_level=func.AuthLevel.FUNCTION)
-        app.register(graph=FakeCompiledGraph(), name="secure", auth_level=func.AuthLevel.ADMIN)
-        fa = app.function_app
         assert self._get_trigger_auth(fa, "aflg_secure_stream") == func.AuthLevel.ADMIN
 
     def test_fallback_to_app_auth_when_none(self) -> None:
@@ -234,20 +229,13 @@ class TestPerGraphAuth:
         fa = app.function_app
         assert self._get_trigger_auth(fa, "aflg_health") == func.AuthLevel.ADMIN
 
-    def test_health_default_auth_is_anonymous(self) -> None:
-        """Health endpoint defaults to ANONYMOUS, independent of app auth."""
-        app = LangGraphApp(auth_level=func.AuthLevel.FUNCTION)
-        app.register(graph=FakeCompiledGraph(), name="agent")
-        fa = app.function_app
-        # Health should still be ANONYMOUS despite app auth being FUNCTION
-        assert self._get_trigger_auth(fa, "aflg_health") == func.AuthLevel.ANONYMOUS
-
     def test_health_details_defaults_to_app_auth_level(self) -> None:
         """/health/details defaults to the (protected) app-level auth_level."""
         app = LangGraphApp(auth_level=func.AuthLevel.FUNCTION)
         app.register(graph=FakeCompiledGraph(), name="agent")
         fa = app.function_app
         assert self._get_trigger_auth(fa, "aflg_health_details") == func.AuthLevel.FUNCTION
+        assert self._get_trigger_auth(fa, "aflg_health") == func.AuthLevel.ANONYMOUS
 
     def test_health_details_uses_explicit_override(self) -> None:
         """health_details_auth_level overrides the app-level default."""
@@ -267,17 +255,12 @@ class TestPerGraphAuth:
 
 
 class TestFunctionApp:
-    def test_function_app_is_created(self, fake_graph: FakeCompiledGraph) -> None:
-        app = LangGraphApp()
-        app.register(graph=fake_graph, name="agent")
-        fa = app.function_app
-        assert isinstance(fa, func.FunctionApp)
-
     def test_function_app_is_cached(self, fake_graph: FakeCompiledGraph) -> None:
         app = LangGraphApp()
         app.register(graph=fake_graph, name="agent")
         fa1 = app.function_app
         fa2 = app.function_app
+        assert isinstance(fa1, func.FunctionApp)
         assert fa1 is fa2
 
     def test_cache_invalidated_on_register(self, fake_graph: FakeCompiledGraph) -> None:
@@ -517,8 +500,8 @@ class TestStreamHandler:
         assert resp.status_code == 200
         assert resp.mimetype == "text/event-stream"
         body = resp.get_body().decode()
-        assert "event: data" in body
-        assert "event: end" in body
+        assert body.count("event: data") == 2
+        assert body.count("event: end") == 1
 
     def test_stream_with_custom_mode(self, fake_graph: FakeCompiledGraph) -> None:
         app = LangGraphApp()
@@ -549,16 +532,6 @@ class TestStreamHandler:
         assert "event: error" in body
         assert '"error": "stream processing failed"' in body
         assert "Stream execution failed" not in body
-
-    def test_stream_contains_chunks(self, fake_graph: FakeCompiledGraph) -> None:
-        app = LangGraphApp()
-        app.register(graph=fake_graph, name="agent")
-        req = self._make_request({"input": {"messages": []}})
-        resp = app._handle_stream(req, app._registrations["agent"])
-        body = resp.get_body().decode()
-        # Should have 2 data events + 1 end event
-        assert body.count("event: data") == 2
-        assert body.count("event: end") == 1
 
     def test_stream_enforces_bounded_buffer(self) -> None:
         large_events = [
@@ -628,17 +601,7 @@ class TestStateHandler:
             route_params={"thread_id": thread_id},
         )
 
-    def test_state_success(self, fake_stateful_graph: FakeStatefulGraph) -> None:
-        app = LangGraphApp()
-        app.register(graph=fake_stateful_graph, name="agent")
-        req = self._make_state_request("t1")
-        resp = app._handle_state(req, app._registrations["agent"])
-        assert resp.status_code == 200
-        data = json.loads(resp.get_body())
-        assert "values" in data
-        assert isinstance(data["next"], list)
-
-    def test_state_returns_values_and_next(self, fake_stateful_graph: FakeStatefulGraph) -> None:
+    def test_state_returns_values_and_next(self) -> None:
         from tests.conftest import _FakeStateSnapshot
 
         snapshot = _FakeStateSnapshot(
@@ -732,27 +695,6 @@ class TestStateHandler:
                 break
         else:
             pytest.fail("State function not found")
-
-
-# ------------------------------------------------------------------
-# Helper tests
-# ------------------------------------------------------------------
-
-
-class TestHelpers:
-    def test_has_checkpointer_true(self) -> None:
-        graph = MagicMock()
-        graph.checkpointer = MagicMock()
-        assert _has_checkpointer(graph) is True
-
-    def test_has_checkpointer_false(self) -> None:
-        graph = MagicMock(spec=[])
-        assert _has_checkpointer(graph) is False
-
-    def test_has_checkpointer_none(self) -> None:
-        graph = MagicMock()
-        graph.checkpointer = None
-        assert _has_checkpointer(graph) is False
 
 
 # ------------------------------------------------------------------

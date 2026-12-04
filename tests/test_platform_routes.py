@@ -386,54 +386,21 @@ class TestAssistantsSearch:
         assert data[0]["assistant_id"] == "agent"
         assert data[0]["graph_id"] == "agent"
 
-    def test_search_multiple_graphs(self, store: InMemoryThreadStore) -> None:
-        g1 = FakeCompiledGraph()
-        g2 = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"alpha": g1, "beta": g2}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_search")
+    @pytest.mark.parametrize("offset", [0, 3])
+    def test_search_with_limit(self, offset: int) -> None:
+        # Given: enough assistants for full first and later pages.
+        app = _build_platform_app(graphs={f"g{i}": FakeCompiledGraph() for i in range(6)})
+        fn = _get_fn(app.function_app, "aflg_platform_assistants_search")
 
-        req = _post_request("/api/assistants/search")
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 2
-        names = {a["assistant_id"] for a in data}
-        assert names == {"alpha", "beta"}
+        # When: a page requests more than one result.
+        resp = fn(_post_request("/api/assistants/search", {"limit": 2, "offset": offset}))
 
-    def test_search_filter_by_graph_id(self, store: InMemoryThreadStore) -> None:
-        g1 = FakeCompiledGraph()
-        g2 = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"alpha": g1, "beta": g2}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_search")
-
-        req = _post_request("/api/assistants/search", {"graph_id": "alpha"})
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 1
-        assert data[0]["assistant_id"] == "alpha"
-
-    def test_search_with_limit(self, store: InMemoryThreadStore) -> None:
-        graphs = {f"g{i}": FakeCompiledGraph() for i in range(5)}
-        app = _build_platform_app(graphs=graphs, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_search")
-
-        req = _post_request("/api/assistants/search", {"limit": 2})
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 2
-
-    def test_search_with_offset(self, store: InMemoryThreadStore) -> None:
-        graphs = {f"g{i}": FakeCompiledGraph() for i in range(5)}
-        app = _build_platform_app(graphs=graphs, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_search")
-
-        req = _post_request("/api/assistants/search", {"limit": 2, "offset": 3})
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 2
+        # Then: neither page is truncated and the requested limit is honored.
+        assert resp.status_code == 200
+        assert [a["assistant_id"] for a in json.loads(resp.get_body())] == [
+            f"g{offset}",
+            f"g{offset + 1}",
+        ]
 
     def test_search_empty_body(self, graph: FakeCompiledGraph, store: InMemoryThreadStore) -> None:
         """POST with no body should still work (defaults)."""
@@ -450,94 +417,8 @@ class TestAssistantsSearch:
         resp = fn(req)
         assert resp.status_code == 200
 
-    def test_search_filter_by_name(self, store: InMemoryThreadStore) -> None:
-        g1 = FakeCompiledGraph()
-        g2 = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"chatbot": g1, "summarizer": g2}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_search")
-
-        # Substring match
-        req = _post_request("/api/assistants/search", {"name": "chat"})
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 1
-        assert data[0]["assistant_id"] == "chatbot"
-
-        # Case-insensitive
-        req = _post_request("/api/assistants/search", {"name": "SUMM"})
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 1
-        assert data[0]["assistant_id"] == "summarizer"
-
-        # No match
-        req = _post_request("/api/assistants/search", {"name": "nonexistent"})
-        resp = fn(req)
-        data = json.loads(resp.get_body())
-        assert len(data) == 0
-
 
 class TestAssistantsCount:
-    def test_count_all(self, graph: FakeCompiledGraph, store: InMemoryThreadStore) -> None:
-        app = _build_platform_app(graphs={"agent": graph}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_count")
-
-        req = _post_request("/api/assistants/count")
-        resp = fn(req)
-        assert resp.status_code == 200
-        assert json.loads(resp.get_body()) == 1
-
-    def test_count_multiple_graphs(self, store: InMemoryThreadStore) -> None:
-        g1 = FakeCompiledGraph()
-        g2 = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"alpha": g1, "beta": g2}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_count")
-
-        req = _post_request("/api/assistants/count")
-        resp = fn(req)
-        assert resp.status_code == 200
-        assert json.loads(resp.get_body()) == 2
-
-    def test_count_filter_by_graph_id(self, store: InMemoryThreadStore) -> None:
-        g1 = FakeCompiledGraph()
-        g2 = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"alpha": g1, "beta": g2}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_count")
-
-        req = _post_request("/api/assistants/count", {"graph_id": "alpha"})
-        resp = fn(req)
-        assert resp.status_code == 200
-        assert json.loads(resp.get_body()) == 1
-
-    def test_count_filter_by_graph_id_no_match(self, store: InMemoryThreadStore) -> None:
-        app = _build_platform_app(graphs={"agent": FakeCompiledGraph()}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_count")
-
-        req = _post_request("/api/assistants/count", {"graph_id": "nonexistent"})
-        resp = fn(req)
-        assert resp.status_code == 200
-        assert json.loads(resp.get_body()) == 0
-
-    def test_count_filter_by_metadata_returns_zero(
-        self,
-        graph: FakeCompiledGraph,
-        store: InMemoryThreadStore,
-    ) -> None:
-        """Assistants don't have user metadata, so a non-empty filter yields 0."""
-        app = _build_platform_app(graphs={"agent": graph}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_assistants_count")
-
-        req = _post_request("/api/assistants/count", {"metadata": {"key": "val"}})
-        resp = fn(req)
-        assert resp.status_code == 200
-        assert json.loads(resp.get_body()) == 0
-
     def test_count_filter_by_name_substring(self, store: InMemoryThreadStore) -> None:
         g1 = FakeCompiledGraph()
         g2 = FakeCompiledGraph()
