@@ -168,9 +168,11 @@ def test_pinned_validation_schema_rejects_malformed_native_payload(
 def test_recorded_fixture_matches_native_v1_producer(producer_app: LangGraphApp) -> None:
     # Given: a compact recording sharing identical payloads between graph routes.
     recorded = json.loads(_FIXTURE.read_text(encoding="utf-8"))
-    recorded["payloads"]["stream"]["request_body"]["properties"]["stream_mode"]["anyOf"][1][
-        "items"
-    ]["enum"] = list(get_args(StreamMode))
+    floor_modes = ["values", "updates", "checkpoints", "tasks", "debug", "messages", "custom"]
+    recorded_modes = recorded["payloads"]["stream"]["request_body"]["properties"]["stream_mode"][
+        "anyOf"
+    ][1]["items"]["enum"]
+    assert recorded_modes == floor_modes
     functions = _get_registered_functions(producer_app.function_app)
 
     # When: actual registered handlers expose their endpoint metadata.
@@ -179,6 +181,12 @@ def test_recorded_fixture_matches_native_v1_producer(producer_app: LangGraphApp)
         for name, handler in functions.items()
         if not name.startswith("aflg_health")
     }
+    for name, kind in recorded["routes"].items():
+        if kind == "stream":
+            items = actual[name]["request_body"]["properties"]["stream_mode"]["anyOf"][1]["items"]
+            assert items["enum"] == list(get_args(StreamMode))
+            assert set(floor_modes) <= set(items["enum"])
+            items["enum"] = floor_modes
 
     # Then: adapter semantics match, allowing only equivalent generated schema forms.
     expected = {name: recorded["payloads"][kind] for name, kind in recorded["routes"].items()}
