@@ -55,7 +55,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 - `GraphInfo(name: str, description: str | None = None, has_checkpointer: bool = False)`
 - `HealthResponse(status: str = 'ok', graphs: list[GraphInfo] = Field(default_factory=list))`
 - `InvocableGraph()`
-- `InvokeRequest(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description="LangGraph config, e.g. {'c...`
+- `InvokeRequest(input: dict[str, Any] | None = Field(default=None, description='Input to the graph'), command: ResumeCommand | None = None, config: dict[str, Any] | None = ...`
 - `InvokeResponse(output: dict[str, Any] = Field(description='Graph output state'))`
 - `LangGraphApp(auth_level: func.AuthLevel = func.AuthLevel.FUNCTION, health_auth_level: func.AuthLevel = func.AuthLevel.ANONYMOUS, health_details_auth_level: func.AuthLeve...`
 - `LangGraphLike()`
@@ -90,7 +90,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | `checkpointers.cosmos` | Beta | README | 2 | 3 |
 | `checkpointers.postgres` | Beta | README | 1 | 2 |
 | `checkpointers.sqlite` | Beta | README | 1 | 2 |
-| `contracts` | Stable-intent Core | README | 0 | 16 |
+| `contracts` | Stable-intent Core | README | 0 | 17 |
 | `durable` | Experimental | README | 17 | 17 |
 | `locks` | Beta | README | 6 | 6 |
 | `locks.azure_blob` | Beta | README | 0 | 2 |
@@ -112,7 +112,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | `triggers` | Experimental | README | 8 | 8 |
 | `triggers.service_bus` | Experimental | README | 0 | 9 |
 
-33 private modules (any path component starting with `_`) are **Internal** and carry no compatibility promise.
+35 private modules (any path component starting with `_`) are **Internal** and carry no compatibility promise.
 
 ### Symbols by module
 
@@ -226,6 +226,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | `LangGraphVersion` | alias | no | `---` |
 | `ReadinessResponse` | class | no | `---` |
 | `RegisteredGraphMetadata` | dataclass | no | `-TD` |
+| `ResumeCommand` | class | no | `-T-` |
 | `RouteMetadata` | dataclass | no | `-TD` |
 | `StateResponse` | class | no | `-TD` |
 | `StreamRequest` | class | no | `-TD` |

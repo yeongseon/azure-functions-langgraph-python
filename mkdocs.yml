@@ -54,6 +54,7 @@ nav:
       - API Reference: api.md
       - Configuration: configuration.md
       - Usage: usage.md
+      - Upstream Compatibility: upstream-compatibility.md
       - Adapter Reference & Migration: adapter-reference.md
       - Cosmos Credential Migration: cosmos-migration.md
       - API Boundary & Migration Policy: api-boundary.md
@@ -71,6 +72,7 @@ nav:
       - Contributing Guidelines: contributing.md
       - Packaging Boundaries (Decision): packaging-decision.md
       - Blob Fencing Evaluation (Proposal): blob-fencing-evaluation.md
+      - Unified Blob Fencing (Proposed Decision): blob-fencing-design.md
       - Development: development.md
       - Testing: testing.md
       - Functional API parity: testing-functional-task.md
@@ -78,6 +80,7 @@ nav:
       - Python 3.15 Candidate Probe: python-315-probe.md
       - API Contract Gate: api-contract-gate.md
       - Release Process: release_process.md
+      - Release Notes (v0.13.0 Reference): release-notes-v0.13.0.md
       - Review Evidence Policy: review-evidence-policy.md
       - Hardening Status: hardening-status.md
       - Deferred Edge Triage: deferred-edge-triage.md

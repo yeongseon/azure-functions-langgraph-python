@@ -162,7 +162,7 @@ class TestRegisterWithOpenapi:
         assert "properties" in schema
         assert "input" in schema["properties"]
         assert_schema_reference(
-            schema["properties"]["input"], "#/$defs/ChatRequest", "Input to the graph"
+            schema["oneOf"][0]["properties"]["input"], "#/$defs/ChatRequest", "Input to the graph"
         )
         assert "query" in schema["$defs"]["ChatRequest"]["properties"]
 

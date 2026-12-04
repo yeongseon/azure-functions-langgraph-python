@@ -253,7 +253,7 @@
           "kind": "class",
           "methods": [],
           "name": "InvokeRequest",
-          "signature": "(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.invoke(..., version=...) only when set; requires langgraph>=1.1. 'v2' returns a GraphOutput {'value', 'interrupts'} shape.\"))"
+          "signature": "(input: dict[str, Any] | None = Field(default=None, description='Input to the graph'), command: ResumeCommand | None = None, config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.invoke(..., version=...) only when set; requires langgraph>=1.1. 'v2' returns a GraphOutput {'value', 'interrupts'} shape.\"))"
         },
         {
           "bases": [
@@ -295,7 +295,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False) -> None"
             },
             {
               "kind": "method",
@@ -654,7 +654,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False) -> None"
             }
           ],
           "name": "StreamingLangGraphApp",
@@ -739,6 +739,12 @@
       "tier_basis": "private module"
     },
     {
+      "module": "azure_functions_langgraph._native_json",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
       "module": "azure_functions_langgraph._readiness",
       "public": false,
       "tier": "Internal",
@@ -811,7 +817,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False) -> None"
             },
             {
               "kind": "method",
@@ -1536,7 +1542,7 @@
           "kind": "class",
           "methods": [],
           "name": "InvokeRequest",
-          "signature": "(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.invoke(..., version=...) only when set; requires langgraph>=1.1. 'v2' returns a GraphOutput {'value', 'interrupts'} shape.\"))"
+          "signature": "(input: dict[str, Any] | None = Field(default=None, description='Input to the graph'), command: ResumeCommand | None = None, config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.invoke(..., version=...) only when set; requires langgraph>=1.1. 'v2' returns a GraphOutput {'value', 'interrupts'} shape.\"))"
         },
         {
           "bases": [
@@ -1599,6 +1605,22 @@
           "signature": "(name: str, description: str | None = None, routes: tuple[RouteMetadata, ...] = ())"
         },
         {
+          "bases": [
+            "BaseModel"
+          ],
+          "consumers": {
+            "docs": false,
+            "examples": false,
+            "tests": true
+          },
+          "defined_in": "azure_functions_langgraph.contracts",
+          "in_all": false,
+          "kind": "class",
+          "methods": [],
+          "name": "ResumeCommand",
+          "signature": "(resume: JsonValue = Field(json_schema_extra={'not': {'type': 'null'}}))"
+        },
+        {
           "bases": [],
           "consumers": {
             "docs": true,
@@ -1656,7 +1678,7 @@
           "kind": "function",
           "methods": [],
           "name": "build_invoke_request_model",
-          "signature": "(input_model: type[Any] | None) -> type[BaseModel]"
+          "signature": "(input_model: type[Any] | None, *, native_json: bool=False) -> type[BaseModel]"
         },
         {
           "bases": [],
@@ -1670,7 +1692,7 @@
           "kind": "function",
           "methods": [],
           "name": "build_invoke_response_model",
-          "signature": "(output_model: type[Any] | None) -> type[BaseModel]"
+          "signature": "(output_model: type[Any] | None, *, native_json: bool=False) -> type[BaseModel]"
         },
         {
           "bases": [],
@@ -2933,6 +2955,12 @@
     },
     {
       "module": "azure_functions_langgraph.platform._common",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
+      "module": "azure_functions_langgraph.platform._request_validation",
       "public": false,
       "tier": "Internal",
       "tier_basis": "private module"
@@ -4204,7 +4232,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset()) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False) -> None"
             }
           ],
           "name": "StreamingLangGraphApp",
@@ -4897,7 +4925,7 @@
         "name": "InvokeRequest",
         "requires_extra": null,
         "requires_runtime_deps": false,
-        "signature": "(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.invoke(..., version=...) only when set; requires langgraph>=1.1. 'v2' returns a GraphOutput {'value', 'interrupts'} shape.\"))",
+        "signature": "(input: dict[str, Any] | None = Field(default=None, description='Input to the graph'), command: ResumeCommand | None = None, config: dict[str, Any] | None = Field(default=None, description=\"LangGraph config, e.g. {'configurable': {'thread_id': '...'}}\"), version: LangGraphVersion | None = Field(default=None, description=\"Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.invoke(..., version=...) only when set; requires langgraph>=1.1. 'v2' returns a GraphOutput {'value', 'interrupts'} shape.\"))",
         "tier": "Stable-intent Core",
         "tier_basis": "README"
       },

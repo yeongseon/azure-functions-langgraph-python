@@ -170,9 +170,12 @@ class TestGetAppMetadata:
         # metadata matches the runtime wire contract; see issue #349.
         assert invoke_route.request_model is not None
         req_schema = invoke_route.request_model.model_json_schema()
-        assert req_schema["required"] == ["input"]
+        assert [branch["required"] for branch in req_schema["oneOf"]] == [
+            ["input"],
+            ["command", "config"],
+        ]
         assert_schema_reference(
-            req_schema["properties"]["input"], "#/$defs/MyRequest", "Input to the graph"
+            req_schema["oneOf"][0]["properties"]["input"], "#/$defs/MyRequest", "Input to the graph"
         )
         assert "MyRequest" in req_schema["$defs"]
         assert invoke_route.response_model is not None

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pydantic import BaseModel, ValidationError
+import pytest
+
 from azure_functions_langgraph.contracts import (
     ErrorResponse,
     GraphInfo,
@@ -10,12 +13,14 @@ from azure_functions_langgraph.contracts import (
     InvokeResponse,
     StateResponse,
     StreamRequest,
+    build_invoke_request_model,
 )
 
 
 class TestInvokeRequest:
     def test_minimal(self) -> None:
         req = InvokeRequest(input={"messages": [{"role": "human", "content": "hi"}]})
+        assert req.input is not None
         assert req.input["messages"][0]["content"] == "hi"
         assert req.config is None
 
@@ -26,6 +31,56 @@ class TestInvokeRequest:
         )
         assert req.config is not None
         assert req.config["configurable"]["thread_id"] == "t1"
+
+    def test_command_roundtrips_with_null_input_default(self) -> None:
+        request = InvokeRequest.model_validate(
+            {"command": {"resume": False}, "config": {"configurable": {"thread_id": "t"}}}
+        )
+
+        decoded = InvokeRequest.model_validate_json(request.model_dump_json())
+
+        assert decoded.command is not None
+        assert decoded.command.resume is False
+
+    @pytest.mark.parametrize("custom", [False, True])
+    def test_schema_requires_one_input_form(self, custom: bool) -> None:
+        class Input(BaseModel):
+            message: str
+
+        model = build_invoke_request_model(Input if custom else None)
+        schema = model.model_json_schema()
+        assert [branch["required"] for branch in schema["oneOf"]] == [
+            ["input"],
+            ["command", "config"],
+        ]
+        command_schema = schema["$defs"]["ResumeCommand"]
+        assert command_schema["additionalProperties"] is False
+        assert command_schema["required"] == ["resume"]
+        assert command_schema["properties"]["resume"]["not"] == {"type": "null"}
+        assert model.model_validate(
+            {"command": {"resume": False}, "config": {"configurable": {"thread_id": "t"}}}
+        ).model_dump()["command"] == {"resume": False}
+        for invalid in ({}, {"input": None}, {"input": {}, "command": {"resume": True}}):
+            with pytest.raises(ValidationError):
+                model.model_validate(invalid)
+
+    @pytest.mark.parametrize("custom", [False, True])
+    def test_command_schema_rejects_missing_thread_configuration(self, custom: bool) -> None:
+        class Input(BaseModel):
+            message: str
+
+        schema = build_invoke_request_model(Input if custom else None).model_json_schema()
+        branch = schema["oneOf"][1]
+        assert branch["required"] == ["command", "config"]
+        config = branch["properties"]["config"]
+        assert config["type"] == "object"
+        assert config["required"] == ["configurable"]
+        configurable = config["properties"]["configurable"]
+        assert configurable["type"] == "object"
+        assert configurable["required"] == ["thread_id"]
+        assert configurable["properties"]["thread_id"] == {"type": "string", "minLength": 1}
+        assert branch["properties"]["input"] == {"type": "null"}
+        assert schema["oneOf"][0]["properties"]["command"] == {"type": "null"}
 
 
 class TestStreamRequest:
