@@ -151,10 +151,43 @@ async def test_accepted_custom_mode_remains_observed(
         body == b'event: data\ndata: {"mode": "custom-protocol-mode"}\n\nevent: end\ndata: {}\n\n'
     )
     observed = [
-        record.langgraph_run for record in caplog.records if hasattr(record, "langgraph_run")
+        record.__dict__["langgraph_run"]
+        for record in caplog.records
+        if "langgraph_run" in record.__dict__
     ]
     assert [fields["status"] for fields in observed] == ["started", "completed"]
     assert all(fields["stream_mode"] == "custom-protocol-mode" for fields in observed)
+
+
+@pytest.mark.parametrize(
+    "surface,async_mode", [("classic", False), ("classic", True), ("asgi", False), ("asgi", True)]
+)
+async def test_stream_without_context_parameter_preserves_context_rejection(
+    surface: str,
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scenario = Scenario(surface, "stream", async_mode)
+
+    def selected(input: object, config: object, stream_mode: str) -> None:
+        pytest.fail("unsupported context must reject before execution")
+
+    monkeypatch.setattr(scenario.graph, "astream" if async_mode else "stream", selected)
+    caplog.set_level(logging.INFO)
+    calls: list[object] = []
+    status, body = await scenario.run(calls.append)
+    assert status == 422
+    assert json.loads(body)["detail"] == "Selected graph method does not support runtime context"
+    observed = [
+        record.__dict__["langgraph_run"]
+        for record in caplog.records
+        if "langgraph_run" in record.__dict__
+    ]
+    assert len(observed) == 1
+    assert observed[0]["reason"] == "runtime_context_failed"
+    assert calls == []
+    assert scenario.lock.attempts == 0
 
 
 @pytest.fixture(

@@ -1,9 +1,10 @@
 from collections.abc import Iterator
 from functools import wraps
 import inspect
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.runnables import Runnable
+from langgraph.types import StreamMode
 import pytest
 
 from azure_functions_langgraph._execution_plan import (
@@ -103,6 +104,31 @@ def test_stream_list_requires_explicit_mode_but_string_keeps_catchall_support() 
         prepare_stream_kwargs(
             stream, StreamRequest(input={}, stream_mode="custom-mode"), "agent"
         ).error
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        StreamMode,
+        str | None,
+        Literal["values", "updates"],
+        "StreamMode",
+        "str | None",
+        "Optional[str]",
+        "Literal['values', 'updates']",
+    ],
+)
+def test_stream_list_rejects_scalar_annotations(annotation: object) -> None:
+    def stream(input: object, config: object, *, stream_mode: object) -> None: ...
+
+    stream.__annotations__["stream_mode"] = annotation
+    plan = prepare_stream_kwargs(stream, StreamRequest(input={}, stream_mode=["updates"]), "agent")
+    assert plan.error is not None
+    assert plan.error.reason == "invalid_request"
+    assert (
+        prepare_stream_kwargs(stream, StreamRequest(input={}, stream_mode="updates"), "agent").error
         is None
     )
 
