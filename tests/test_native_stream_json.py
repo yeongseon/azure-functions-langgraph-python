@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import inspect
 import json
-from typing import Generic, TypeVar
+from types import SimpleNamespace
+from typing import Generic, TypeVar, get_args
 
 import azure.functions as func
 from langchain_core.messages import AIMessage, message_to_dict
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.types import Interrupt, StreamMode
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
@@ -21,6 +25,19 @@ JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "Jso
 class _CustomValue:
     def __str__(self) -> str:
         return "custom\nvalue"
+
+    def __deepcopy__(self, memo: dict[int, object]) -> None:
+        raise TypeError("must not copy event values")
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralValue:
+    secret: str = field(repr=False)
+
+
+@dataclass(init=False)
+class _DataclassMessage(AIMessage):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +97,35 @@ def _request() -> func.HttpRequest:
         (None, None),
         (_CustomValue(), "custom\nvalue"),
         ([_CustomValue()], ["custom\nvalue"]),
+        ({"nested": _StructuralValue("secret")}, {"nested": "_StructuralValue()"}),
+        (
+            {"type": "values", "ns": [], "data": _StructuralValue("secret")},
+            {"type": "values", "ns": [], "data": "_StructuralValue()"},
+        ),
+        (
+            {"message": _DataclassMessage(content="hello", id="reply")},
+            {"message": message_to_dict(AIMessage(content="hello", id="reply"))},
+        ),
+        (
+            {
+                "__interrupt__": [
+                    Interrupt(value={"answer": [False, 0], "leaf": _CustomValue()}, id="prompt")
+                ]
+            },
+            {
+                "__interrupt__": [
+                    {
+                        "value": {"answer": [False, 0], "leaf": "custom\nvalue"},
+                        "id": "prompt",
+                        **(
+                            {"response_schema": None}
+                            if "response_schema" in inspect.signature(Interrupt).parameters
+                            else {}
+                        ),
+                    }
+                ]
+            },
+        ),
     ],
 )
 async def test_native_stream_preserves_json_values(
@@ -158,3 +204,112 @@ async def test_native_stream_encoding_failure_keeps_error_and_end_frames(
     }
     assert end_frame == "event: end\ndata: {}"
     assert trailing == ""
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("bound", [False, True])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"stream_mode": "missing"},
+        {"stream_mode": ["tools"]},
+        {"stream_mode": "tools"},
+        {"version": "v2"},
+    ],
+)
+async def test_installed_upstream_options_admitted_before_execution(
+    async_mode: bool, bound: bool, options: dict[str, JsonValue]
+) -> None:
+    # Given a real graph whose node records any execution.
+    calls: list[str] = []
+
+    def chat(state: MessagesState) -> MessagesState:
+        calls.append("started")
+        return {"messages": []}
+
+    builder = StateGraph(MessagesState).add_node("chat", chat).add_edge(START, "chat")
+    graph = builder.compile()
+    supported = (
+        "version" in inspect.signature(graph.stream).parameters
+        if "version" in options
+        else "tools" in get_args(StreamMode) and "missing" not in options.values()
+    )
+    app = LangGraphApp()
+    app.register(graph.bind() if bound else graph, "agent")
+    request = func.HttpRequest(
+        method="POST",
+        url="/stream",
+        body=json.dumps({"input": {"messages": []}, **options}).encode(),
+    )
+    # When the selected method is called, then unsupported options reject before graph execution.
+    response = (
+        await app._handle_stream_async(request, app._registrations["agent"])
+        if async_mode
+        else app._handle_stream(request, app._registrations["agent"])
+    )
+    assert response.status_code == (200 if supported else 422)
+    assert calls == (["started"] if supported else [])
+
+
+@pytest.mark.parametrize("true_streaming", [False, True])
+@pytest.mark.parametrize("mode", ["values", "checkpoints", "debug", ["values", "updates"]])
+async def test_versioned_dataclass_state_preserves_fields(
+    true_streaming: bool, mode: str | list[str]
+) -> None:
+    from azure_functions_langgraph.streaming import StreamingLangGraphApp
+
+    @dataclass
+    class State:
+        count: int
+
+    def increment(state: State) -> dict[str, int]:
+        return {"count": state.count + 1}
+
+    graph = (
+        StateGraph(State)
+        .add_node("increment", increment)
+        .add_edge(START, "increment")
+        .compile(checkpointer=InMemorySaver())
+    )
+    if "version" not in inspect.signature(graph.stream).parameters:
+        pytest.skip("upstream has no v2 typed values")
+    if true_streaming:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    app = StreamingLangGraphApp() if true_streaming else LangGraphApp()
+    app.register(graph, "agent")
+    handler = next(
+        fn.get_user_function()
+        for fn in app.function_app.get_functions()
+        if fn.get_function_name() == "aflg_agent_stream"
+    )
+    payload = json.dumps(
+        {
+            "input": {"count": 4},
+            "stream_mode": mode,
+            "version": "v2",
+            "config": {"configurable": {"thread_id": "dataclass"}},
+        }
+    ).encode()
+
+    async def body() -> bytes:
+        return payload
+
+    if true_streaming:
+        response = await handler(SimpleNamespace(body=body, headers={}))
+        frames = [frame async for frame in response.body_iterator]
+    else:
+        response = handler(func.HttpRequest(method="POST", url="/stream", body=payload))
+        frames = response.get_body().decode().strip().split("\n\n")
+    events = [json.loads(frame.split("data: ")[1]) for frame in frames[:-1]]
+    if mode == "debug":
+        states = [
+            event["data"]["payload"]["values"]
+            for event in events
+            if event["data"]["type"] == "checkpoint"
+        ]
+    elif mode == "checkpoints":
+        states = [event["data"]["values"] for event in events]
+    else:
+        states = [event["data"] for event in events if event["type"] == "values"]
+    assert all(isinstance(state, dict) for state in states)
+    assert [state for state in states if "count" in state] == [{"count": 4}, {"count": 5}]

@@ -22,6 +22,7 @@ from starlette.requests import Request
 from starlette.types import Message
 
 from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.locks import InProcessThreadLock
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
 
 Endpoint = Literal["invoke", "stream"]
@@ -249,6 +250,26 @@ async def test_no_version_runs_on_unversioned_graph(
     status, _ = await _RUNNERS[transport](graph, {"input": {"v": 1}}, endpoint, async_mode)
     assert status == 200
     assert len(graph.calls) == 1
+
+
+@_TRANSPORTS
+@_MODES
+@pytest.mark.parametrize("options", [{"stream_mode": ["updates"]}, {"subgraphs": False}])
+async def test_stream_capability_rejection_precedes_execution(
+    transport: str, async_mode: bool, options: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a valid thread on a structural graph that supports only legacy string modes.
+    graph = _graph(checkpointed=True, versioned=False)
+
+    def unexpected_lock(*args: Any) -> None:
+        pytest.fail("unsupported request must not acquire a lock")
+
+    monkeypatch.setattr(InProcessThreadLock, "acquire", unexpected_lock)
+    payload = {"input": {}, "config": {"configurable": {"thread_id": "thread"}}, **options}
+    # When requesting unsupported options, then neither iterator starts.
+    status, _ = await _RUNNERS[transport](graph, payload, "stream", async_mode)
+    assert status == 422
+    assert graph.calls == []
 
 
 @_TRANSPORTS

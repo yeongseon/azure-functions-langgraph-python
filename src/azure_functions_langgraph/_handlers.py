@@ -26,8 +26,14 @@ from azure_functions_langgraph._execution_plan import (
     has_checkpointer,
     negotiate_version,
     plan_run_config,
+    prepare_stream_kwargs,
 )
-from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
+from azure_functions_langgraph._json import (
+    dumps,
+    dumps_native_invoke,
+    dumps_native_stream,
+    encode_interrupts,
+)
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
 from azure_functions_langgraph._run_authorization import (
     native_authorization_status,
@@ -478,15 +484,27 @@ def handle_stream(
     config, thread_id, cfg_err = plan_run_config(request.config, reg.graph)
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
-    ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
+    ctx = dataclasses.replace(
+        ctx,
+        thread_id=thread_id,
+        stream_mode=tuple(dict.fromkeys(request.stream_mode))
+        if isinstance(request.stream_mode, list)
+        else request.stream_mode,
+    )
     status = native_authorization_status(
         authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
     )
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.stream, request.version, reg.name)
-    if isinstance(version_kwargs, func.HttpResponse):
-        return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    stream_plan = prepare_stream_kwargs(reg.graph.stream, request, reg.name)
+    version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
+    if stream_error_detail:
+        return _reject(
+            observer,
+            ctx,
+            stream_error_detail.reason,
+            _error_response(422, stream_error_detail.detail),
+        )
     lock_token: str | None = None
     if has_cp and thread_id:
         try:
@@ -533,10 +551,9 @@ def handle_stream(
         for event in reg.graph.stream(
             request.input,
             config=run_config,
-            stream_mode=request.stream_mode,
             **version_kwargs,
         ):
-            serialized = dumps(event, allow_nan=False)
+            serialized = dumps_native_stream(event, structural=stream_plan.structural)
             if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                 stream_error = RuntimeError("stream response exceeded max buffered size")
                 break
@@ -758,15 +775,27 @@ async def handle_stream_async(
     config, thread_id, cfg_err = plan_run_config(request.config, reg.graph)
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
-    ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
+    ctx = dataclasses.replace(
+        ctx,
+        thread_id=thread_id,
+        stream_mode=tuple(dict.fromkeys(request.stream_mode))
+        if isinstance(request.stream_mode, list)
+        else request.stream_mode,
+    )
     status = await native_authorization_status_async(
         authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
     )
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.astream, request.version, reg.name)
-    if isinstance(version_kwargs, func.HttpResponse):
-        return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    stream_plan = prepare_stream_kwargs(reg.graph.astream, request, reg.name)
+    version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
+    if stream_error_detail:
+        return _reject(
+            observer,
+            ctx,
+            stream_error_detail.reason,
+            _error_response(422, stream_error_detail.detail),
+        )
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
     async with AsyncExitStack() as lock_stack:
@@ -824,11 +853,13 @@ async def handle_stream_async(
                 agen = reg.graph.astream(
                     request.input,
                     config=run_config,
-                    stream_mode=request.stream_mode,
                     **version_kwargs,
                 )
                 async for event in agen:
-                    serialized = dumps(event, allow_nan=False)
+                    serialized = dumps_native_stream(
+                        event,
+                        structural=stream_plan.structural,
+                    )
                     if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                         stream_error = RuntimeError("stream response exceeded max buffered size")
                         break

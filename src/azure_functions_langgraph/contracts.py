@@ -6,8 +6,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 import json
 from types import MappingProxyType
-from typing import Any, Literal, Optional, Self, TypeGuard
+from typing import Annotated, Any, Literal, Optional, Self, TypeGuard, get_args
 
+from langgraph.types import StreamMode as _StreamMode
 from pydantic import (
     AliasChoices,
     AliasPath,
@@ -15,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    StrictBool,
     ValidationError,
     ValidationInfo,
     create_model,
@@ -198,9 +200,16 @@ class StreamRequest(BaseModel):
         default=None,
         description="LangGraph config, e.g. {'configurable': {'thread_id': '...'}}",
     )
-    stream_mode: str = Field(
+    stream_mode: str | Annotated[list[_StreamMode], Field(min_length=1)] = Field(
         default="values",
-        description="Stream mode: 'values', 'updates', 'messages', or 'custom'",
+        description=(
+            "One mode or a nonempty list of modes supported by the installed LangGraph. "
+            "Custom protocol graphs retain their legacy string modes."
+        ),
+    )
+    subgraphs: StrictBool | None = Field(
+        default=None,
+        description="Include subgraph events; forwarded only when set and supported.",
     )
     version: LangGraphVersion | None = Field(
         default=None,
@@ -210,6 +219,17 @@ class StreamRequest(BaseModel):
             "'v2' emits unified StreamPart {'type','ns','data','interrupts'} events."
         ),
     )
+
+    @field_validator("stream_mode", mode="before")
+    @classmethod
+    def _admit_mode_list(cls, value: Any) -> Any:
+        if isinstance(value, list) and (
+            not value
+            or any(not isinstance(mode, str) or mode not in get_args(_StreamMode) for mode in value)
+        ):
+            message = "stream_mode must be a nonempty list of supported strings"
+            raise ValueError(message)
+        return value
 
 
 class InvokeResponse(BaseModel):
@@ -314,31 +334,8 @@ def build_stream_request_model(input_model: type[Any] | None) -> type[BaseModel]
     if _is_model_type(input_model):
         return create_model(
             f"StreamRequest_{input_model.__name__}",
+            __base__=StreamRequest,
             input=(input_model, Field(description="Input to the graph")),
-            config=(
-                Optional[dict[str, Any]],  # noqa: UP045
-                Field(
-                    default=None,
-                    description="LangGraph config, e.g. {'configurable': {'thread_id': '...'}}",
-                ),
-            ),
-            stream_mode=(
-                str,
-                Field(
-                    default="values",
-                    description="Stream mode: 'values', 'updates', 'messages', or 'custom'",
-                ),
-            ),
-            version=(
-                Optional[LangGraphVersion],  # noqa: UP045
-                Field(
-                    default=None,
-                    description=(
-                        "Optional LangGraph output version ('v1' or 'v2'); "
-                        "forwarded to graph.stream only when set (requires langgraph>=1.1)."
-                    ),
-                ),
-            ),
         )
     return StreamRequest
 

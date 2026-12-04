@@ -13,6 +13,21 @@ def dumps(value: Any, *, allow_nan: bool = True) -> str:
     return json.dumps(value, default=_default, allow_nan=allow_nan)
 
 
+def dumps_native_stream(value: Any, *, structural: bool = False) -> str:
+    """Encode interrupts and opted-in structured state, retaining legacy custom fallbacks."""
+
+    def encode(item: Any) -> Any:
+        if isinstance(item, (BaseMessage, BaseModel)):
+            return _default(item)
+        if isinstance(item, Interrupt) or (
+            structural and dataclasses.is_dataclass(item) and not isinstance(item, type)
+        ):
+            return {field.name: getattr(item, field.name) for field in dataclasses.fields(item)}
+        return _default(item)
+
+    return json.dumps(value, default=encode, allow_nan=False)
+
+
 def dumps_native_invoke(
     value: Any,
     *,

@@ -38,7 +38,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
 import dataclasses
 from dataclasses import dataclass, field
 import json
@@ -48,6 +48,7 @@ from typing import Any
 import warnings
 
 import azure.functions as func
+from langchain_core.messages import BaseMessage
 from pydantic import ValidationError
 
 from azure_functions_langgraph._execution_plan import (
@@ -58,10 +59,15 @@ from azure_functions_langgraph._execution_plan import (
     has_checkpointer,
     negotiate_version,
     plan_run_config,
+    prepare_stream_kwargs,
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
-from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
+from azure_functions_langgraph._json import (
+    dumps_native_invoke,
+    dumps_native_stream,
+    encode_interrupts,
+)
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph._topology import (
     build_topology_plan,
@@ -286,8 +292,8 @@ async def _aiter_graph_events(
     graph: Any,
     input_: dict[str, Any],
     config: dict[str, Any],
-    stream_mode: str,
-    version_kwargs: dict[str, str],
+    stream_mode: str | Sequence[str],
+    version_kwargs: dict[str, Any],
     *,
     async_mode: bool,
 ) -> AsyncGenerator[Any, None]:
@@ -298,8 +304,9 @@ async def _aiter_graph_events(
     :func:`asyncio.to_thread`, so a blocking sync generator never stalls the
     event loop between chunks (preserving incremental delivery).
     """
+    stream_kwargs: dict[str, Any] = {"stream_mode": stream_mode, **version_kwargs}
     if async_mode and isinstance(graph, AsyncStreamableGraph):
-        iterator = graph.astream(input_, config=config, stream_mode=stream_mode, **version_kwargs)
+        iterator = graph.astream(input_, config=config, **stream_kwargs)
         try:
             async for event in iterator:
                 yield event
@@ -309,7 +316,7 @@ async def _aiter_graph_events(
                 await close()
         return
 
-    iterator = graph.stream(input_, config=config, stream_mode=stream_mode, **version_kwargs)
+    iterator = graph.stream(input_, config=config, **stream_kwargs)
     sentinel = object()
     try:
         while True:
@@ -325,11 +332,13 @@ async def _aiter_graph_events(
             await _await_sync_worker(worker)
 
 
-def _format_data_event(event: Any) -> str:
+def _format_data_event(
+    event: Any, *, structural: bool = False, structural_data: bool = False
+) -> str:
     """Serialize one graph event as an SSE ``data`` frame (native wire format)."""
-    serialized = dumps(
-        event if isinstance(event, dict) else {"data": str(event)},
-        allow_nan=False,
+    serialized = dumps_native_stream(
+        event if structural or isinstance(event, dict) else {"data": str(event)},
+        structural=structural or structural_data,
     )
     return f"event: data\ndata: {serialized}\n\n"
 
@@ -340,8 +349,8 @@ async def _sse_event_stream(
     graph_name: str,
     input_: dict[str, Any],
     config: dict[str, Any],
-    stream_mode: str,
-    version_kwargs: dict[str, str],
+    stream_mode: str | Sequence[str],
+    version_kwargs: dict[str, Any],
     thread_id: str | None,
     lock_token: str | None,
     thread_lock: ThreadLock,
@@ -351,6 +360,8 @@ async def _sse_event_stream(
     async_mode: bool = False,
     prime: bool = False,
     guard: OwnershipGuard | None = None,
+    subgraphs: bool = False,
+    structural_data: bool = False,
 ) -> AsyncIterator[str]:
     """Produce a true-streaming SSE body, one frame at a time.
 
@@ -401,7 +412,20 @@ async def _sse_event_stream(
                 )
                 yield f"event: error\ndata: {payload}\n\n"
                 break
-            yield _format_data_event(event)
+            yield _format_data_event(
+                event,
+                structural_data=structural_data or version_kwargs.get("version") == "v2",
+                structural=isinstance(stream_mode, list)
+                or (
+                    stream_mode == "messages"
+                    and isinstance(event, (tuple, list))
+                    and len(event) == 2
+                    and isinstance(event[0], BaseMessage)
+                    and isinstance(event[1], dict)
+                )
+                or subgraphs
+                or version_kwargs.get("subgraphs") is True,
+            )
             count += 1
         else:
             check_ownership_guard(guard)
@@ -968,11 +992,24 @@ class StreamingLangGraphApp:
                 "authorization_denied",
                 _JsonError(status, "Access denied"),
             )
-        ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
+        ctx = dataclasses.replace(
+            ctx,
+            thread_id=thread_id,
+            stream_mode=tuple(dict.fromkeys(request.stream_mode))
+            if isinstance(request.stream_mode, list)
+            else request.stream_mode,
+        )
         method = reg.graph.astream if is_async else reg.graph.stream
-        version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
-        if isinstance(version_kwargs, _JsonError):
-            return self._reject(JSONResponse, observer, ctx, "unsupported_version", version_kwargs)
+        stream_plan = prepare_stream_kwargs(method, request, reg.name)
+        version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
+        if stream_error_detail:
+            return self._reject(
+                JSONResponse,
+                observer,
+                ctx,
+                stream_error_detail.reason,
+                _JsonError(422, stream_error_detail.detail),
+            )
 
         from azure_functions_langgraph._stream_response import DeferredStreamingResponse
 
@@ -990,6 +1027,8 @@ class StreamingLangGraphApp:
                 observer,
                 thread_lock,
                 ctx,
+                subgraphs=stream_plan.subgraphs,
+                structural_data=stream_plan.structural,
             )
 
         return DeferredStreamingResponse(prepare, ctx.run_id)
@@ -1002,12 +1041,15 @@ class StreamingLangGraphApp:
         thread_id: str | None,
         has_cp: bool,
         is_async: bool,
-        version_kwargs: dict[str, str],
+        version_kwargs: dict[str, Any],
         JSONResponse: Any,
         StreamingResponse: Any,
         observer: RunObserver,
         thread_lock: ThreadLock,
         ctx: RunContext,
+        *,
+        subgraphs: bool = False,
+        structural_data: bool = False,
     ) -> Any:
         lock_thread_id = thread_id if has_cp else None
         lock_token: str | None = None
@@ -1043,6 +1085,8 @@ class StreamingLangGraphApp:
                 async_mode=is_async,
                 prime=True,
                 guard=guard,
+                subgraphs=subgraphs,
+                structural_data=structural_data,
             )
             response = StreamingResponse(
                 generator,

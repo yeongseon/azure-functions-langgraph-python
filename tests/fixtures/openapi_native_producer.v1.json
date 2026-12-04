@@ -228,9 +228,18 @@
           },
           "stream_mode": {
             "default": "values",
-            "description": "Stream mode: 'values', 'updates', 'messages', or 'custom'",
+            "description": "One mode or a nonempty list of modes supported by the installed LangGraph. Custom protocol graphs retain their legacy string modes.",
             "title": "Stream Mode",
-            "type": "string"
+            "anyOf": [
+              {"type": "string"},
+              {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["values", "updates", "checkpoints", "tasks", "debug", "messages", "custom"]}}
+            ]
+          },
+          "subgraphs": {
+            "anyOf": [{"type": "boolean"}, {"type": "null"}],
+            "default": null,
+            "description": "Include subgraph events; forwarded only when set and supported.",
+            "title": "Subgraphs"
           },
           "version": {
             "anyOf": [
@@ -246,7 +255,7 @@
               }
             ],
             "default": null,
-            "description": "Optional LangGraph output version ('v1' or 'v2'); forwarded to graph.stream only when set (requires langgraph>=1.1).",
+            "description": "Optional LangGraph output version ('v1' or 'v2'). Forwarded to graph.stream(..., version=...) only when set; requires langgraph>=1.1. 'v2' emits unified StreamPart {'type','ns','data','interrupts'} events.",
             "title": "Version"
           }
         },

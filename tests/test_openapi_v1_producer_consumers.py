@@ -9,8 +9,9 @@ from importlib.resources import files
 import json
 import logging
 from pathlib import Path
-from typing import Final, assert_never
+from typing import Final, assert_never, get_args
 
+from langgraph.types import StreamMode
 from pydantic import BaseModel, JsonValue
 import pytest
 
@@ -167,6 +168,9 @@ def test_pinned_validation_schema_rejects_malformed_native_payload(
 def test_recorded_fixture_matches_native_v1_producer(producer_app: LangGraphApp) -> None:
     # Given: a compact recording sharing identical payloads between graph routes.
     recorded = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+    recorded["payloads"]["stream"]["request_body"]["properties"]["stream_mode"]["anyOf"][1][
+        "items"
+    ]["enum"] = list(get_args(StreamMode))
     functions = _get_registered_functions(producer_app.function_app)
 
     # When: actual registered handlers expose their endpoint metadata.
