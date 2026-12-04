@@ -71,7 +71,7 @@ set -- dist/azure_functions_langgraph-*-py3-none-any.whl
 WHEEL="$1"
 OUTPUT_ROOT=$(mktemp -d /tmp/parity-1114-rerun.XXXXXX) || exit 1
 make certify-examples-candidate WHEEL="$WHEEL" \
-  CERTIFY_ARGS="--parity --dependencies current --examples official_langgraph_interrupt official_langgraph_functional --local-host --host-port 17714 --storage-port 18140 --output-dir $OUTPUT_ROOT/current"
+  CERTIFY_ARGS="--parity --dependencies current --examples official_langgraph_interrupt official_langgraph_functional --local-host --host-port 17714 --storage-port 18140 --output-dir $OUTPUT_ROOT/current" && \
 make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS="--parity --dependencies minimum --examples official_langgraph_functional official_langgraph_interrupt --local-host --host-port 17724 --storage-port 18150 --output-dir $OUTPUT_ROOT/minimum"
 ```

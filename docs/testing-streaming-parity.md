@@ -14,11 +14,17 @@ is not fake-model or original-provider parity.
 Use the wheel emitted by `make build`:
 
 ```bash
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir /tmp/opencode/streaming-parity'
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/streaming-parity-rerun.XXXXXX) || exit 1
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir $OUTPUT_ROOT"
 ```
 
+Use the sole wheel from `make build` as above; move older wheels out of `dist/`
+first. The fresh output directory preserves existing reports.
 Omit `--local-host` for independent native graphs versus both registered handlers.
 The existing published lane also accepts this selection. The streaming extension
 is installed in addition to the basic example's dependencies; inventories retain

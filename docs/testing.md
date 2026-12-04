@@ -96,14 +96,19 @@ in the manifest, and evidence must occupy its exact expected relative path;
 nested duplicates cannot fill or supplement a case's result.
 
 ```bash
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --local-host --output-dir /tmp/opencode/parity-candidate'
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/shared-parity-rerun.XXXXXX) || exit 1
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --local-host --output-dir $OUTPUT_ROOT/candidate"
 make certify-examples-published \
-  CERTIFY_ARGS='--parity --local-host --output-dir /tmp/opencode/parity-published'
+  CERTIFY_ARGS="--parity --local-host --output-dir $OUTPUT_ROOT/published"
 ```
 
-Use the wheel produced by `make build`, not necessarily the version shown above.
+Use the sole wheel from `make build` as above; move older wheels out of `dist/`
+first. These fresh output directories preserve existing reports.
 Omit `--local-host` for native versus registered-handler checks only. Core Tools
 and Azurite are required only with that opt-in; missing tools or conflicting
 ports fail, never silently skip into a verified result. Existing owned-process
@@ -240,10 +245,12 @@ Python was `3.11.15`, langchain-core `1.9.0`, Pydantic `2.14.4`, azure-functions
 `1.26.0`, Core Tools `4.8.0`, Azurite `3.35.0`. Full worker/native inventories
 matched; installed adapter imports and keyless/wrong-key `/stream` refusal were
 checked (not invoke/state refusal).
-Structured prompt and checkpoint-stable ID, pending state, both resume decisions,
-saved final state, preservation of the original pending values after a wrong-thread
-attempt, missing/null input rejection and one
-approval-node re-entry matched. The ordinary resume-shaped input probe checks
+Structured prompt values, pending state, both resume decisions, saved final state,
+preservation of the original pending values after a wrong-thread attempt,
+missing/null input rejection and one approval-node re-entry matched. Each execution
+verified that its own non-empty interrupt ID matched its own saved checkpoint,
+so native and hosted interrupt IDs were not compared directly and differing IDs
+can pass. The ordinary resume-shaped input probe checks
 only HTTP 200, not that this final request executes the graph. State comparisons
 check values/next, not state HTTP status or returned thread metadata. The
 wrong-thread response is discarded; wrong-thread rejection is not proven. Both reports
@@ -295,7 +302,8 @@ make certify-examples-candidate WHEEL="$WHEEL" \
 
 Use the actual built wheel and free ports. With the resume fix and a capable
 LangGraph version, the interrupt parity comparison passes: it checks structured
-interrupt values/IDs, HTTP success, both resume decisions and saved final state.
+interrupt values, per-execution checkpoint-stable IDs, HTTP success, both resume
+decisions and saved final state.
 The command exits zero when both registered-handler and installed-wheel local-host
 comparisons pass; it still fails closed for corrupt responses or unsupported
 capabilities. It preserves the default basic/calculator/Functional API selection.

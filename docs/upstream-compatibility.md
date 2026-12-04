@@ -104,12 +104,15 @@ app = langgraph_app.function_app
 make test
 
 # Candidate example certification (requires built wheel)
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS='--examples official_langgraph_basic'
 
 # Candidate local Core Tools host check (requires Azure Functions Core Tools and Azurite)
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS='--examples official_langgraph_basic --local-host'
 ```
 
@@ -162,8 +165,11 @@ fake_model = CalculatorModel()
 make test
 
 # Run local parity check for calculator (fake model only)
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS='--parity --examples official_langgraph_calculator'
 ```
 
@@ -205,8 +211,11 @@ from azure_functions_langgraph.checkpointers.azure_blob import AzureBlobCheckpoi
 make test
 
 # Candidate check for the Blob checkpointer adaptation on local Azurite (requires Core Tools and Azurite)
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS='--examples official_langgraph_conversation --local-host'
 ```
 
@@ -247,9 +256,9 @@ make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS="--parity --examples official_langgraph_interrupt --output-dir $OUTPUT_ROOT"
 ```
 
-- **Recorded evidence**: Registered-handler structured interrupt and resume tests in `tests/test_parity_interrupt_resume.py` and `scripts/parity_cases/interrupt_resume.py`; documented in [`docs/testing.md`](testing.md#official-interrupt-and-resume-local-findings) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. The test suite exercises initial interrupt pausing with structured value and checkpoint-stable id, state inspection on paused threads, resume to approved and rejected branches on isolated threads, and re-entry verification.
+- **Recorded evidence**: Registered-handler structured interrupt and resume tests in `tests/test_parity_interrupt_resume.py` and `scripts/parity_cases/interrupt_resume.py`; documented in [`docs/testing.md`](testing.md#official-interrupt-and-resume-local-findings) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. The test suite exercises initial interrupt pausing with structured value and per-execution checkpoint-stable id, state inspection on paused threads, resume to approved and rejected branches on isolated threads, and re-entry verification.
 - **Candidate local-host evidence**: On 2026-12-04, `make build` on main `ec1f614` produced candidate `0.16.0`; native/installed-handler/Core Tools comparisons passed on current LangGraph `1.2.25`. The minimum `1.0.0` run emitted blocked reports with incomplete comparisons and the aggregate exited nonzero, because the native v3 driver is unavailable. Exact wheel digest, environments, fingerprints, commands and corruption checks are recorded in [the testing guide](testing.md#official-interrupt-and-resume-local-findings). No policy exception or roster promotion was made; [#1160](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160) tracks the minimum-driver boundary.
-- **Limitations**: Local-host status applies only to the recorded current dependency lane, not minimum or a newly tested published wheel. The hosted probe copies the requested thread ID into its observation; it does not compare the returned thread identity or exercise historical replay. State comparisons cover values/next, not state HTTP status. No native HTTP routes exist for v3 `stream_events` or checkpoint history. Process-local `InMemorySaver` lifetime only; no Durable host-restart or exactly-once certification. Azure deployment is not covered.
+- **Limitations**: Local-host status applies only to the recorded current dependency lane, not minimum or a newly tested published wheel. The hosted probe copies the requested thread ID into its observation; it does not compare the returned thread identity or exercise historical replay. Interrupt IDs are verified against each execution's own checkpoint rather than compared across native and hosted runs. State comparisons cover values/next, not state HTTP status. No native HTTP routes exist for v3 `stream_events` or checkpoint history. Process-local `InMemorySaver` lifetime only; no Durable host-restart or exactly-once certification. Azure deployment is not covered.
 
 ---
 
@@ -313,9 +322,13 @@ make certify-examples-candidate WHEEL="$WHEEL" \
 make test
 
 # Run local host verification for streaming updates (Core Tools 4.8.0, candidate wheel)
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir /tmp/opencode/streaming-parity'
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/streaming-parity-rerun.XXXXXX) || exit 1
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --examples official_langgraph_streaming --local-host --host-port 17571 --storage-port 18500 --output-dir $OUTPUT_ROOT"
 ```
 
 - **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-03; documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
