@@ -86,11 +86,12 @@ not upstream availability, license interpretation or behavioral parity.
 
 The same manifest separately records optional LangChain `create_agent` and
 Deep Agents `create_deep_agent` no-context adoption probes under `adoption_cases`.
+The [LangChain record](../docs/testing.md#langchain-create-agent-no-context-adoption-probe)
+documents its deterministic substituted model, installed-wheel handler/local-host
+evidence, isolated current/minimum LangGraph versions and limits.
 The [Deep Agents record](../docs/testing.md#deep-agents-research-adoption-probe)
-documents its current-only execution and minimum-version boundary. Their deterministic substituted
-model, installed-wheel handler/local-host evidence, isolated current/minimum
-LangGraph versions and limits are in the
-[testing guide](../docs/testing.md#langchain-create-agent-no-context-adoption-probe).
+documents its deterministic model/search substitutions, installed-wheel handler/local-host
+evidence, current-only execution and minimum-version boundary.
 It does not expand the seven-case aggregate or CI parity gate roster, replace the
 tool-calling example's OpenAPI coverage, or make LangChain mandatory for end users.
 

@@ -28,6 +28,9 @@ The host retrieves the worker's installed RECORD digest through an authenticated
 probe and requires equality with the controller; same versions alone cannot pass.
 Both processes also require the imported adapter path to match that distribution.
 Only the verified host controller promotes evidence from registered-handler level.
+These recorded report hashes predate the timestamp-validation and CLI usage-error
+fixes reviewed in this PR. Regression tests exercise those fixes; the recorded
+Core Tools run is historical evidence, not a rerun of the revised harness.
 The host compared installed worker/native inventories and cleaned its owned
 process groups, temporary keys, logs and emulator storage. Missing/wrong keys were
 rejected on both invoke and stream. This is local HTTP
