@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 import importlib
 import importlib.util
 import json
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -55,15 +57,20 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
 # --------------------------------------------------------------------------- #
 
 
-def test_committed_inventory_is_current() -> None:
-    for rel, text in inv.render_all(ROOT).items():
+@pytest.fixture(scope="module")
+def rendered_inventory() -> Mapping[Path, str]:
+    return MappingProxyType(inv.render_all(ROOT))
+
+
+def test_committed_inventory_is_current(rendered_inventory: Mapping[Path, str]) -> None:
+    for rel, text in rendered_inventory.items():
         assert (ROOT / rel).read_bytes() == text.encode("utf-8"), (
             f"{rel} is stale: run `python tools/public_api_inventory.py --write`"
         )
 
 
-def test_generation_is_deterministic() -> None:
-    assert inv.render_all(ROOT) == inv.render_all(ROOT)
+def test_generation_is_deterministic(rendered_inventory: Mapping[Path, str]) -> None:
+    assert rendered_inventory == inv.render_all(ROOT)
     assert json.loads(inv.render_json(DATA)) == DATA
 
 

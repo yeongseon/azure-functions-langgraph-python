@@ -15,6 +15,8 @@ from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph.locks import InProcessThreadLock
 from azure_functions_langgraph.observability import NoOpRunObserver, RunContext
 
+GENERATED_MESSAGE = AIMessage(content="generated")
+
 
 class Stringable(Protocol):
     def __str__(self) -> str: ...
@@ -91,16 +93,20 @@ async def invoke(app: LangGraphApp, async_mode: bool) -> func.HttpResponse:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        (AIMessage(content="hello"), message_to_dict(AIMessage(content="hello"))),
+        (
+            AIMessage(content="hello", id="reply"),
+            message_to_dict(AIMessage(content="hello", id="reply")),
+        ),
         (datetime(2026, 1, 2, tzinfo=UTC), "2026-01-02 00:00:00+00:00"),
         ({1, 2}, "{1, 2}"),
         (b"\xff\xfe", "b'\\xff\\xfe'"),
         (
-            {"message": AIMessage(content="nested")},
-            {"message": message_to_dict(AIMessage(content="nested"))},
+            {"message": AIMessage(content="nested", id="nested-reply")},
+            {"message": message_to_dict(AIMessage(content="nested", id="nested-reply"))},
         ),
+        (GENERATED_MESSAGE, message_to_dict(GENERATED_MESSAGE)),
     ],
-    ids=["message", "datetime", "set", "invalid-utf8", "nested-message"],
+    ids=["message", "datetime", "set", "invalid-utf8", "nested-message", "generated-message"],
 )
 async def test_invoke_encodes_nested_values_when_shared_codec_supports_them(
     async_mode: bool, value: Stringable, expected: Stringable

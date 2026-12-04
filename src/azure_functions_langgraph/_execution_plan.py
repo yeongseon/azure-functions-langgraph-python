@@ -16,15 +16,30 @@ import inspect
 from typing import Any, NamedTuple
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.types import Command
+from pydantic import JsonValue
 
 from azure_functions_langgraph._endpoint import _is_model_type
+from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph._validation import (
     validate_input_structure,
     validate_native_config,
     validate_thread_id,
 )
+from azure_functions_langgraph.contracts import InvokeRequest
 
 VERSION_UNSUPPORTED_STATUS = 422
+
+
+def decode_invoke_input(
+    request: InvokeRequest | NativeJsonInvokeRequest,
+) -> JsonValue | dict[str, Any] | Command[Any]:
+    if request.command is not None:
+        return Command(resume=request.command.resume)
+    if isinstance(request, InvokeRequest) and request.input is None:
+        message = "Validated invoke request is missing input"
+        raise RuntimeError(message)
+    return request.input
 
 
 class RunPlan(NamedTuple):
@@ -179,7 +194,12 @@ def admit_request_structure(
     ``Rejection`` (always 400) or ``None`` when the request is admissible.
     """
     structure_err = validate_input_structure(
-        request.input, max_depth=max_depth, max_nodes=max_nodes
+        request.command.resume
+        if isinstance(request, (InvokeRequest, NativeJsonInvokeRequest))
+        and request.command is not None
+        else request.input,
+        max_depth=max_depth,
+        max_nodes=max_nodes,
     )
     if structure_err:
         return Rejection(400, structure_err)

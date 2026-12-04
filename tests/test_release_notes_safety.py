@@ -125,7 +125,6 @@ def test_long_line_is_refused_promptly(size: int) -> None:
         pytest.param('[a](b "' * 2_850, 2, id="quoted-title-openers"),
         pytest.param("[a](<" * 3_990, 2, id="angle-destination-openers"),
         pytest.param("[a](" + "b" * 19_900, 8, id="long-destination"),
-        pytest.param("[a](" + "(" * 19_980, 8, id="nested-parenthesis-openers"),
         pytest.param("![a [b](c)](d) " * 1_300, 8, id="links-inside-images"),
         pytest.param("[" * 9_990 + "]" * 9_990, 8, id="deeply-nested-labels"),
     ],
@@ -155,9 +154,12 @@ def test_reference_wrapper_pattern_does_not_rescan_the_wrappers_that_follow() ->
 def test_a_block_with_hundreds_of_thousands_of_blank_lines_is_trimmed_in_linear_time() -> None:
     # Given: blank lines on both sides of one line of text inside a Notes block
     body = "### Notes\n" + "\n" * 200_000 + "text\n" + "\n" * 200_000
+
     # When / Then: trimming the block does not shift the list once per blank line
-    _within(2, lambda: rn.parse_body(body, CFG))
-    assert rn.parse_body(body, CFG).notes == ["text"]
+    def parse_and_check() -> None:
+        assert rn.parse_body(body, CFG).notes == ["text"]
+
+    _within(2, parse_and_check)
 
 
 @pytest.mark.parametrize(

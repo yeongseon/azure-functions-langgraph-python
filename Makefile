@@ -6,6 +6,7 @@ HOST_PYTHON ?= $(HATCH) run python
 LANES_PYTHON ?= $(HATCH) run table:python
 AUDIT_PYTHON ?= $(HATCH) run python
 AUDIT_ARGS ?=
+CERTIFY_PYTHON ?= $(HATCH) run python
 
 .PHONY: bootstrap
 bootstrap:
@@ -111,7 +112,7 @@ test-metadata:
 
 .PHONY: certify-examples-published
 certify-examples-published: ensure-hatch
-	@$(HATCH) run python scripts/certify_primary_examples.py published $(CERTIFY_ARGS)
+	@$(CERTIFY_PYTHON) scripts/certify_primary_examples.py published $(CERTIFY_ARGS)
 
 .PHONY: validate-official-examples
 validate-official-examples: ensure-hatch
@@ -120,7 +121,7 @@ validate-official-examples: ensure-hatch
 .PHONY: certify-examples-candidate
 certify-examples-candidate: ensure-hatch
 	@test -n "$(WHEEL)" || (echo "WHEEL=/path/to/candidate.whl is required" && exit 2)
-	@$(HATCH) run python scripts/certify_primary_examples.py candidate --wheel "$(WHEEL)" $(CERTIFY_ARGS)
+	@$(CERTIFY_PYTHON) scripts/certify_primary_examples.py candidate --wheel "$(WHEEL)" $(CERTIFY_ARGS)
 
 # Emulator lanes: each run starts its own Compose project (lg-<lane>-<shell pid>) with the emulator
 # published on 127.0.0.1 only, and removes that project on success, failure or interrupt. A run
