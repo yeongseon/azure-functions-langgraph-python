@@ -69,7 +69,10 @@ Request body does not match the expected schema.
 
 - Missing `input` field (or an explicit `command` for `/invoke`)
 - `input` is not a dictionary
-- `stream_mode` is not a string
+- `stream_mode` is neither a string nor a nonempty list of installed LangGraph
+  modes, or the selected graph method does not support the requested modes
+- `subgraphs` is not a boolean/null, or the selected method does not explicitly
+  accept that keyword
 - Both `input` and `command`, malformed/null commands, missing/null `resume`,
   extra command keys, or a command without a checkpointer/thread ID
 
