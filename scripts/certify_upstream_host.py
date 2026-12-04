@@ -16,27 +16,13 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
-import sys
 import tempfile
 import time
 from typing import Any
 
 if __name__ == "__main__":
-    early = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    early.add_argument("example", nargs="?")
-    early.add_argument("--evidence", action="append", nargs="?")
-    early.add_argument("--host-port")
-    early.add_argument("--storage-port")
-    early.add_argument("--parity", action="store_true")
-    early.add_argument("--true-streaming", action="store_true")
-    early_args, _ = early.parse_known_args()
-    if early_args.example == "official_langchain_agent" and not {"-h", "--help"}.intersection(
-        sys.argv
-    ):
-        for evidence_path in early_args.evidence or []:
-            if evidence_path is not None:
-                Path(evidence_path).unlink(missing_ok=True)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "example",
@@ -50,17 +36,40 @@ if __name__ == "__main__":
             "official_langgraph_streaming",
         ),
     )
-    parser.add_argument("--host-port", default="7571")
-    parser.add_argument("--storage-port", default="15000")
-    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--host-port", type=int, default=7571)
+    parser.add_argument("--storage-port", type=int, default=15000)
+    parser.add_argument("--evidence", required=True)
     parser.add_argument("--parity", action="store_true")
     parser.add_argument("--true-streaming", action="store_true")
     cli_args = parser.parse_args()
+    if (
+        not cli_args.evidence
+        or cli_args.evidence.startswith("-")
+        or cli_args.evidence.endswith(("/", "/.", "/.."))
+    ):
+        parser.error("--evidence must name a file, not a flag or directory")
+    cli_args.evidence = Path(cli_args.evidence)
     try:
-        cli_args.host_port = int(cli_args.host_port)
-        cli_args.storage_port = int(cli_args.storage_port)
-    except ValueError:
-        parser.error("host and storage ports must be integers")
+        try:
+            mode = cli_args.evidence.lstat().st_mode
+        except FileNotFoundError:
+            mode = stat.S_IFREG
+        if not stat.S_ISREG(mode):
+            parser.error("--evidence must name a regular file")
+        cli_args.evidence = cli_args.evidence.resolve()
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.error(f"invalid --evidence path: {error}")
+    if not 1 <= cli_args.host_port <= 65535 or not 1 <= cli_args.storage_port <= 65533:
+        parser.error("host port must be 1..65535 and storage base port must be 1..65533")
+    if cli_args.example == "official_langchain_agent" and (
+        cli_args.true_streaming or not cli_args.parity
+    ):
+        parser.error("LangChain adoption requires --parity and buffered streaming only")
+    if cli_args.example == "official_langchain_agent":
+        try:
+            cli_args.evidence.unlink(missing_ok=True)
+        except (OSError, ValueError) as error:
+            parser.error(f"cannot invalidate --evidence: {error}")
 
 from certify_primary_examples import _run
 from certify_upstream_examples import message_contents
@@ -237,8 +246,10 @@ def validate_adoption_options(args: argparse.Namespace) -> None:
         raise ValueError("LangChain adoption requires --parity and buffered streaming only")
 
 
-def invalidate_adoption_evidence(args: argparse.Namespace) -> None:
-    if args.example == "official_langchain_agent":
+def invalidate_adoption_evidence(
+    args: argparse.Namespace, *, evidence_invalidated: bool = False
+) -> None:
+    if args.example == "official_langchain_agent" and not evidence_invalidated:
         args.evidence.unlink(missing_ok=True)
 
 
@@ -249,8 +260,8 @@ def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> Non
     require_adoption_success(args.example, result)
 
 
-def run(args: argparse.Namespace) -> None:
-    invalidate_adoption_evidence(args)
+def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None:
+    invalidate_adoption_evidence(args, evidence_invalidated=evidence_invalidated)
     validate_adoption_options(args)
     func = executable("func")
     azurite_executable = executable("azurite")
@@ -444,10 +455,10 @@ def run(args: argparse.Namespace) -> None:
             result["environment"]["cleanup"] = (
                 "owned process groups stopped; temporary keys/logs/storage removed on context exit"
             )
-        write_host_evidence(args, result)
-        print(json.dumps(result, indent=2))
+    write_host_evidence(args, result)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
     install_termination_handlers()
-    run(cli_args)
+    run(cli_args, evidence_invalidated=True)

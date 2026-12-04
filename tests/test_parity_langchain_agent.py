@@ -282,9 +282,12 @@ def test_handler_import_failure_invalidates_previous_pass(
     assert not path.exists()
 
 
-@pytest.mark.parametrize("options", [["--host-port", "bad"], ["--unknown-option"], ["--evidence"]])
+@pytest.mark.parametrize(
+    "options",
+    [["--host-port", "bad"], ["--host-port"], ["--unknown-option"], ["--evidence"]],
+)
 @pytest.mark.parametrize("option_first", [False, True])
-def test_host_cli_argument_error_invalidates_previous_pass(
+def test_host_cli_argument_error_preserves_previous_evidence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: list[str], option_first: bool
 ) -> None:
     # Given an old pass and invalid host CLI arguments with an explicit evidence path.
@@ -305,9 +308,9 @@ def test_host_cli_argument_error_invalidates_previous_pass(
     # When argument parsing rejects the new attempt.
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
-    # Then the CLI fails without leaving the previous successful evidence.
+    # Then usage errors leave existing evidence untouched, before an invocation starts.
     assert failure.value.code == 2
-    assert not path.exists()
+    assert path.read_text() == '{"outcome":"pass"}'
 
 
 @pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
