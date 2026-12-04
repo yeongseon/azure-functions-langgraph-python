@@ -11,6 +11,7 @@ from langchain_core.runnables.base import RunnableBindingBase
 from langgraph.pregel import Pregel
 from langgraph.types import StreamMode
 
+from azure_functions_langgraph._native_json import NativeJsonStreamRequest
 from azure_functions_langgraph.contracts import StreamRequest
 
 
@@ -73,7 +74,11 @@ def _scalar_mode_annotation(annotation: object) -> bool:
 
 
 def prepare_stream_kwargs(
-    method: Any, request: StreamRequest, graph_name: str, *, has_context: bool = False
+    method: Any,
+    request: StreamRequest | NativeJsonStreamRequest,
+    graph_name: str,
+    *,
+    has_context: bool = False,
 ) -> StreamPlan:
     """Admit options before execution; inspect bindings without changing their calls.
 

@@ -39,7 +39,11 @@ from azure_functions_langgraph._json import (
     dumps_native_stream,
     encode_interrupts,
 )
-from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
+from azure_functions_langgraph._native_json import (
+    NativeJsonInvokeRequest,
+    NativeJsonStateResponse,
+    NativeJsonStreamRequest,
+)
 from azure_functions_langgraph._run_authorization import (
     native_authorization_status,
     native_authorization_status_async,
@@ -234,6 +238,17 @@ async def _aclose_async_iterator(agen: Any) -> None:
         await aclose()
 
 
+def _close_sync_iterator(iterator: Any, primary_error: BaseException | None) -> None:
+    try:
+        close = getattr(iterator, "close", None)
+        if close is not None:
+            close()
+    except Exception:
+        if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+            raise
+        logger.error("Graph iterator cleanup failed during cancellation")
+
+
 class _ParsableRequest(Protocol):
     """Structural type for the native invoke/stream request bodies."""
 
@@ -278,7 +293,7 @@ def _parse_native_request(
     except (ValueError, RecursionError):
         return _error_response(400, "Invalid JSON body")
 
-    if model in (InvokeRequest, NativeJsonInvokeRequest):
+    if issubclass(model, (InvokeRequest, NativeJsonInvokeRequest)):
         from azure_functions_langgraph._validation import validate_resume_structure
 
         if error := validate_resume_structure(
@@ -289,7 +304,7 @@ def _parse_native_request(
         request = model.model_validate(body, context={"has_checkpointer": has_checkpointer})
     except ValidationError as exc:
         details = sanitized_validation_errors(
-            exc, redact_command=model in (InvokeRequest, NativeJsonInvokeRequest)
+            exc, redact_command=issubclass(model, (InvokeRequest, NativeJsonInvokeRequest))
         )
         logger.debug("Native request validation failed: %s", details)
         return _error_response(422, details)
@@ -516,9 +531,13 @@ def handle_stream(
             _error_response(501, f"Graph {reg.name!r} does not support streaming"),
         )
 
+    request_model: type[StreamRequest | NativeJsonStreamRequest] = (
+        NativeJsonStreamRequest if getattr(reg, "native_json", False) else StreamRequest
+    )
     parsed = _parse_native_request(
         req,
-        StreamRequest,
+        request_model,
+        has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -536,7 +555,7 @@ def handle_stream(
     status = native_authorization_status(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    method = reg.graph.stream
+    method = getattr(reg.graph, "stream")
     stream_plan = prepare_stream_kwargs(
         method, request, reg.name, has_context=getattr(reg, "context_factory", None) is not None
     )
@@ -602,8 +621,10 @@ def handle_stream(
     safe_observer_call(observer, "on_run_started", ctx)
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
+        if request.command is not None:
+            check_ownership_guard(guard)
         iterator = method(
-            request.input,
+            decode_invoke_input(request),
             config=run_config,
             **version_kwargs,
             **context_kwargs,
@@ -611,7 +632,11 @@ def handle_stream(
         primary_error: BaseException | None = None
         try:
             for event in iterator:
-                serialized = dumps_native_stream(event, structural=stream_plan.structural)
+                serialized = dumps_native_stream(
+                    event,
+                    structural=stream_plan.structural,
+                    native_json=getattr(reg, "native_json", False),
+                )
                 if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                     stream_error = RuntimeError("stream response exceeded max buffered size")
                     break
@@ -619,18 +644,15 @@ def handle_stream(
             primary_error = exc
             raise
         finally:
-            try:
-                close = getattr(iterator, "close", None)
-                if close is not None:
-                    close()
-            except Exception:
-                if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
-                    raise
-                logger.error("Graph iterator cleanup failed during cancellation")
+            _close_sync_iterator(iterator, primary_error)
         if stream_error is None:
             check_ownership_guard(guard)
+    except (asyncio.CancelledError, GeneratorExit) as exc:
+        raise safe_execution_error(
+            exc, context_kwargs, resume=request.command is not None
+        ) from None
     except Exception as exc:
-        error = safe_execution_error(exc, context_kwargs)
+        error = safe_execution_error(exc, context_kwargs, resume=request.command is not None)
         logger.error(
             "Graph %s stream failed",
             reg.name,
@@ -861,9 +883,13 @@ async def handle_stream_async(
             _error_response(501, f"Graph {reg.name!r} does not support streaming"),
         )
 
+    request_model: type[StreamRequest | NativeJsonStreamRequest] = (
+        NativeJsonStreamRequest if getattr(reg, "native_json", False) else StreamRequest
+    )
     parsed = _parse_native_request(
         req,
-        StreamRequest,
+        request_model,
+        has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
@@ -881,7 +907,7 @@ async def handle_stream_async(
     status = await native_authorization_status_async(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    method = reg.graph.astream
+    method = getattr(reg.graph, "astream")
     stream_plan = prepare_stream_kwargs(
         method, request, reg.name, has_context=getattr(reg, "context_factory", None) is not None
     )
@@ -963,8 +989,10 @@ async def handle_stream_async(
                 run_config, guard = guard_run_config(
                     thread_lock, reg.name, lock_thread_id, lock_token, config
                 )
+                if request.command is not None:
+                    check_ownership_guard(guard)
                 agen = method(
-                    request.input,
+                    decode_invoke_input(request),
                     config=run_config,
                     **version_kwargs,
                     **context_kwargs,
@@ -973,6 +1001,7 @@ async def handle_stream_async(
                     serialized = dumps_native_stream(
                         event,
                         structural=stream_plan.structural,
+                        native_json=getattr(reg, "native_json", False),
                     )
                     if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                         stream_error = RuntimeError("stream response exceeded max buffered size")
@@ -990,8 +1019,12 @@ async def handle_stream_async(
                         logger.error("Graph iterator cleanup failed during cancellation")
             if stream_error is None:
                 check_ownership_guard(guard)
+        except (asyncio.CancelledError, GeneratorExit) as exc:
+            raise safe_execution_error(
+                exc, context_kwargs, resume=request.command is not None
+            ) from None
         except Exception as exc:
-            error = safe_execution_error(exc, context_kwargs)
+            error = safe_execution_error(exc, context_kwargs, resume=request.command is not None)
             logger.error(
                 "Graph %s astream failed",
                 reg.name,
