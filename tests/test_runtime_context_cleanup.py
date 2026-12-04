@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import logging
 import sys
 import threading
+import traceback
 from typing import Any
 
 from pydantic import BaseModel
@@ -152,21 +153,28 @@ async def test_stream_worker_failure_preserves_caller_cancellation() -> None:
         await waiter
 
 
-async def test_disconnect_after_error_cannot_leak_context_through_cleanup(
+async def test_disconnect_during_data_cannot_leak_context_through_cleanup(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     from azure_functions_langgraph.locks import InProcessThreadLock
     from azure_functions_langgraph.observability import new_run_context
     from azure_functions_langgraph.streaming import _sse_event_stream
 
+    cleanup: list[str] = []
+
     class Lock(InProcessThreadLock):
         def release(self, graph_name: str, thread_id: str, token: str) -> None:
+            cleanup.append("release")
             super().release(graph_name, thread_id, token)
-            raise RuntimeError("release failed")
+            raise RuntimeError("disconnect-release-canary")
 
     class Graph:
         def stream(self, input: Any, *, context: Any, **kwargs: Any) -> Any:
-            raise RuntimeError("disconnect-context-canary")
+            try:
+                yield {"value": 21}
+            finally:
+                cleanup.append("close")
+                raise RuntimeError("disconnect-context-canary")
 
     lock = Lock()
     token = lock.acquire("agent", "owned")
@@ -186,10 +194,16 @@ async def test_disconnect_after_error_cannot_leak_context_through_cleanup(
         max_stream_events=10,
     )
     caplog.set_level(logging.DEBUG)
-    assert (await anext(stream)).startswith("event: error")
+    assert (await anext(stream)).startswith("event: data")
+    assert cleanup == []
+    assert lock.acquire("agent", "owned") is None
     assert isinstance(stream, AsyncGenerator)
     await stream.aclose()
+    assert cleanup == ["close", "release"]
     assert "disconnect-context-canary" not in caplog.text
+    assert "disconnect-release-canary" not in caplog.text
+    assert len(observer.failures) == 1
+    assert isinstance(observer.failures[0], GeneratorExit)
 
 
 async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
@@ -227,9 +241,48 @@ async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
         async_mode=True,
     )
     caplog.set_level(logging.DEBUG)
-    with pytest.raises(asyncio.CancelledError):
+    with pytest.raises(asyncio.CancelledError) as raised:
         await anext(stream)
-    assert "cancel-observer-canary" not in caplog.text
+    assert "cancel-observer-canary" not in caplog.text + "".join(
+        traceback.format_exception(raised.value)
+    )
+
+
+@pytest.mark.parametrize("source", ["factory", "graph"])
+async def test_asgi_invoke_cancellation_hides_application_exception_chain(source: str) -> None:
+    scenario = Scenario("asgi", "invoke", True)
+
+    async def cancelled(*args: Any, context: Any = None, **kwargs: Any) -> Any:
+        try:
+            raise RuntimeError("invoke-cancel-context-canary")
+        except RuntimeError as exc:
+            raise asyncio.CancelledError("cancellation-context-canary") from exc
+
+    if source == "graph":
+        scenario.graph.ainvoke = cancelled
+    factory = cancelled if source == "factory" else lambda ctx: Dependencies(lambda value: value)
+    with pytest.raises(asyncio.CancelledError) as raised:
+        await scenario.run(factory)
+    assert "context-canary" not in "".join(traceback.format_exception(raised.value))
+
+
+async def test_asgi_stream_release_failure_after_exhaustion_is_sanitized(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    scenario = Scenario("asgi", "stream", True)
+    release = scenario.lock.release
+
+    def fail_release(graph_name: str, thread_id: str, token: str) -> None:
+        release(graph_name, thread_id, token)
+        raise RuntimeError("exhausted-release-context-canary")
+
+    monkeypatch.setattr(scenario.lock, "release", fail_release)
+    with pytest.raises(RuntimeError) as raised:
+        await scenario.run(lambda ctx: Dependencies(lambda value: value))
+    assert "exhausted-release-context-canary" not in caplog.text + "".join(
+        traceback.format_exception(raised.value)
+    )
+    assert scenario.observer.failures
 
 
 @pytest.mark.parametrize("endpoint", ["invoke", "stream"])

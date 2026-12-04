@@ -431,7 +431,7 @@ async def _sse_event_stream(
     except asyncio.CancelledError as exc:
         logger.info("Graph %s stream cancelled (client disconnect)", graph_name)
         stream_error = exc
-        raise
+        raise safe_execution_error(exc, version_kwargs) from None
     except GeneratorExit as exc:
         stream_error = exc
         raise
@@ -484,8 +484,8 @@ async def _sse_event_stream(
                             stream_error = exc if stream_error is None else stream_error
                             raise
                         if primary_error is None and stream_error is None:
-                            stream_error = exc
-                            raise
+                            stream_error = safe_execution_error(exc, version_kwargs)
+                            raise stream_error from None
                         release_error = safe_execution_error(exc, version_kwargs)
                         logger.error(
                             "Graph %s stream lock release failed",
@@ -964,7 +964,7 @@ class StreamingLangGraphApp:
                 execution_error if isinstance(exc, Exception) and execution_error else exc
             )
             if not isinstance(invoke_error, Exception):
-                raise invoke_error  # noqa: B904 - re-raises the captured exception as is
+                raise safe_execution_error(invoke_error, context_kwargs) from None
             invoke_error = safe_execution_error(invoke_error, context_kwargs)
             logger.error(
                 "Graph %s invoke failed",

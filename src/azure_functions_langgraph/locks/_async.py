@@ -94,7 +94,6 @@ async def release_thread_lock(
             logger.warning(
                 "Thread lock release failed after caller cancellation; propagating cancellation",
                 extra={"graph_name": graph_name, "thread_id": thread_id},
-                exc_info=True,
             )
             raise cancellation from None
         raise
