@@ -38,8 +38,11 @@ def test_runtime_context_is_forbidden_only_at_envelope_root(kind: str, typed: bo
     assert "unknown" not in parsed.model_dump()
     client_values: list[Any] = [None, {}, "client-secret"]
     for context in client_values:
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as raised:
             model.model_validate({**payload, "context": context})
+        assert [(e["loc"], e["type"]) for e in raised.value.errors()] == [
+            (("context",), "extra_forbidden")
+        ]
     schema = model.model_json_schema()
     assert schema["not"] == {"required": ["context"]}
     assert "context" not in schema["properties"]

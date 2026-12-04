@@ -115,8 +115,10 @@ class ResumeCommand(BaseModel):
 
 def _reject_client_context(data: Any) -> Any:
     if isinstance(data, dict) and "context" in data:
-        message = "Runtime context is server-owned; remove top-level context"
-        raise ValueError(message)
+        raise ValidationError.from_exception_data(
+            "ServerOwnedContext",
+            [{"type": "extra_forbidden", "loc": ("context",), "input": None}],
+        )
     return data
 
 
