@@ -72,6 +72,7 @@ nav:
       - Contributing Guidelines: contributing.md
       - Packaging Boundaries (Decision): packaging-decision.md
       - Blob Fencing Evaluation (Proposal): blob-fencing-evaluation.md
+      - Unified Blob Fencing (Proposed Decision): blob-fencing-design.md
       - Development: development.md
       - Testing: testing.md
       - Functional API parity: testing-functional-task.md
