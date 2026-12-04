@@ -32,6 +32,26 @@ unchanged; Functional API independently passed both lanes and can be considered
 in the separate roster follow-up #1120. See [the recorded commands and wheel identity](testing-functional-task.md#candidate-local-host-evidence-2026-12-04)
 and [minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 
+## Native HTTP API boundary
+
+This is a source-level inventory at `a38defa`, not new execution evidence.
+Graph-internal LangGraph behavior is distinct from features exposed by HTTP.
+Planned work is described in the [design](../DESIGN.md#upstream-api-compatibility-design).
+
+| Contract | Current Native HTTP scope |
+| --- | --- |
+| Invoke and async invoke | Dictionary input by default; opt-in JSON scalar/list/null via `native_json=True`; explicit resume command; v1/v2 on capable upstream versions. |
+| Classic / true stream | Dictionary input, one string stream mode, v1/v2; classic buffers SSE, ASGI can deliver incrementally. No stream resume or native JSON stream input yet. |
+| Multiple stream modes / subgraph event option | Not exposed by native request models. |
+| Runtime context | Native routes do not forward invocation context; the optional Platform surface has a separate context contract. |
+| State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
+| Event streaming v3 | No native HTTP event-stream v3 contract; not equivalent to v2 stream. |
+| LangChain create_agent / Deep Agents | Structurally plausible via graph registration; direct ecosystem-specific hosted parity not yet verified. |
+
+See the linked design and roadmap for implementation owners. Do not interpret
+the selected LangGraph example results below as complete LangChain or Deep
+Agents certification.
+
 ## Representative Scenario Matrix
 
 | Scenario / API | Pinned upstream source | Original model / backend | Original scenario status | Execution evidence | Hosted differences / substitutions | Blocker / limit |

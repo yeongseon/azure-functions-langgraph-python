@@ -70,10 +70,98 @@ flowchart TB
     end
 ```
 
+## Upstream API compatibility design
+
+**Implementation target, not a shipped support claim.** Current baseline:
+`a38defa` (2026-12-04). The [compatibility matrix](docs/upstream-compatibility.md)
+records execution evidence separately from this design. The product owns the
+HTTP hosting boundary, not graph construction, agent loops, tools or memory.
+
+| User operation | Adapter decision | Owner |
+| --- | --- | --- |
+| Register Graph API, Functional API, LangChain agent or Deep Agents graph | Reuse protocol-based `register(graph, name)`; no framework-specific wrapper or mandatory new dependency. | [Agent parity](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1165), [Deep Agents parity](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1166) |
+| Invoke/stream with runtime context | Opt-in server-owned factory per registration; forward the original typed object as `context`. | [Runtime context](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1162) |
+| Stream multiple modes and subgraphs | Extend the existing stream contract; preserve upstream event type, namespace, message chunks and ordering. | [Stream options](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1163) |
+| Stream Functional API or resume an interrupt | Same input/command admission as invoke; keep legacy dictionary mode and explicit `native_json=True`. | [Stream inputs](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1164) |
+| Typed interrupts and multiple pending approvals | Verify ID-to-answer mapping and response-schema preservation on capable upstream versions; classify any wire change before implementation. | [Interrupt parity](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1114) |
+| `stream_events(version="v3")` | Separate capability and wire-contract decision after the existing stream path is correct; do not alias to v2 or expose an unstable Python iterator object as JSON. | [Streaming parity](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1116), [Minimum-version evidence](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160) |
+| Checkpointers, Store and graph-internal control flow | Use the supplied compiled graph unchanged. Verify original storage/provider and parallel/subgraph behavior. No new Store abstraction. | [Memory parity](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1113), [Parallel parity](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1117) |
+
+### Request-to-execution contract
+
+Keep the existing routes, authorization, request limits, execution ownership and
+response envelopes. Extend `contracts.py` and `_native_json.py` for request
+admission and OpenAPI metadata, and reuse `_execution_plan.py` for capability
+checks and input/keyword preparation. Classic handlers and the ASGI streaming
+adapter consume the same normalized request semantics, while each retains its
+own transport, lock and cancellation lifecycle.
+
+1. Parse and validate body, graph name, thread identity, finite JSON, size/depth
+   limits and allowed config fields. Preserve distinction between absent input,
+   explicit null, false and zero. A resume uses exactly the existing external
+   `command.resume` envelope, an enabled checkpointer and the same authorized
+   thread. Node-internal Command, Send, reducers and retry logic stay upstream.
+2. Authorize using the existing transport policy. The proposed optional
+   `context_factory` receives the existing `AuthorizationContext` in classic
+   routes or `StreamingAuthorizationContext` in ASGI routes; these describe
+   the request and target, not an authenticated principal. Resolve once after
+   authorization and before execution/lock acquisition. Synchronous routes
+   require a synchronous factory; async routes may await a factory. The factory
+   is responsible for trusted identity, tenant validation and typed dependencies;
+   do not serialize its result or permit arbitrary client context or kwargs.
+   Omit the context keyword if no factory is registered. Fail safely before graph
+   execution on unsupported capability or factory failure.
+3. Pass validated input or upstream `Command(resume=...)`, allowed config, and
+   only explicitly supported optional kwargs to the selected graph method.
+   For stream, the default remains a single mode; an explicit nonempty list and
+   optional `subgraphs` are forwarded only when supported. Keep v1/v2 negotiation
+   and distinguish unsupported versions from runtime errors; do not raise the
+   dependency floor simply to satisfy a newly selected upstream example.
+4. Delegate execution to the graph exactly once. Preserve the existing ownership
+   guard, authorization, cleanup, output limits, error sanitization and streaming
+   cancellation contracts. Preserve legacy wire shapes; normalize Python
+   tuples/messages/structured interrupts to JSON without discarding meaning.
+   Buffered SSE is still buffered; true HTTP streaming must deliver before
+   completion. Do not silently convert streaming to invoke.
+5. Treat unsupported HTTP features explicitly. Native historical state/replay,
+   external state update, arbitrary config/callbacks, checkpoint selection and
+   full v3 projections are not current promises. Assess secure bounded exposure
+   only against a demonstrated user requirement. Graph-internal use of these
+   LangGraph facilities is a separate concern.
+
+### Acceptance and scope control
+
+Before implementing, compare the proposed change with the upstream API and the
+actual current source, including negative cases and the supported dependency
+floor. A second review must challenge missing upstream behavior, security and
+unnecessary abstractions before accepting a public contract. A green test suite
+alone is not sufficient. Reuse the seven existing official scenarios and the
+shared runner; add one focused LangChain and one Deep Agents adoption probe
+only for those uncovered entrypoints. Do not add nine standalone sample apps.
+Compare direct and hosted outputs, tool/state behavior, interrupt identity and
+stream events on identical dependencies, inputs and equivalent isolated state.
+Report handler, installed-wheel Core Tools and authorized real-Azure evidence
+separately; label substitutions, skips, unavailable credentials and unsupported
+versions. Preserve the 95% coverage floor and all existing release/security gates.
+
+Prefer modifications to existing contracts, helpers, fixtures and documentation.
+Remove redundant custom examples after equivalent verified replacements;
+retain safety regressions and internal CI fixtures. Existing Platform, Durable
+and Service Bus contracts remain independently supported at their declared tiers;
+no new execution engine, generic kwargs bridge, CLI or separate agent package.
+
+Upstream references: [LangGraph streaming](https://docs.langchain.com/oss/python/langgraph/streaming),
+[event streaming](https://docs.langchain.com/oss/python/langgraph/event-streaming),
+[interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts),
+[Functional API](https://docs.langchain.com/oss/python/langgraph/functional-api),
+[LangChain runtime](https://docs.langchain.com/oss/python/langchain/runtime),
+[agents](https://docs.langchain.com/oss/python/langchain/agents), and
+[Deep Agents quickstart](https://docs.langchain.com/oss/python/deepagents/quickstart).
+
 ## Key Decisions
 
 ### 1. Compiled graphs as intended input
-Registration enforces only the `InvocableGraph` protocol (requiring `invoke()`), so any object satisfying the protocol works. In practice, users call `.compile()` before registering because compiled graphs carry configured checkpointers and validated graph structure. The library does not import or check for `CompiledStateGraph` directly.
+Registration checks the `InvocableGraph` or `AsyncInvocableGraph` protocol. Structural registration alone does not establish full execution compatibility. In practice, users call `.compile()` before registering because compiled graphs carry configured checkpointers and validated graph structure. The library does not import or check for `CompiledStateGraph` directly.
 
 ### 2. Classic SSE is buffered; true streaming is a separate experimental app
 `LangGraphApp` registers classic `HttpRequest`/`HttpResponse` routes, so its
