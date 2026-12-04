@@ -198,7 +198,12 @@ if __name__ == "__main__":
         logging.disable(logging.CRITICAL)
         evidence = run_parity(cli_args.example)
         report = evidence.model_dump_json(indent=2)
-        cli_args.evidence.write_text(report + "\n")
+        try:
+            if cli_args.evidence.is_symlink():
+                raise OSError("evidence file is a symlink; refusing to overwrite")
+            cli_args.evidence.write_text(report + "\n")
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"cannot write evidence: {error}") from error
         if cli_args.example == "official_langchain_agent" and evidence.outcome != "pass":
             raise SystemExit("LangChain adoption comparison failed")
     else:

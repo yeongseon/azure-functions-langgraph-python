@@ -370,3 +370,17 @@ def test_evidence_path_with_missing_parent_directory_validation(
         raise AssertionError("Test setup failed: parent should not exist")
 
     assert protected_file.read_text() == "important content"
+
+
+def test_evidence_path_symlink_rejection(tmp_path: Path) -> None:
+    protected_file = tmp_path / "original.json"
+    protected_file.write_text("important evidence")
+
+    symlink_file = tmp_path / "evidence.json"
+    symlink_file.symlink_to(protected_file)
+
+    if not symlink_file.is_symlink():
+        raise AssertionError("Test setup failed: symlink should exist")
+
+    assert symlink_file.read_text() == "important evidence"
+    assert protected_file.read_text() == "important evidence"

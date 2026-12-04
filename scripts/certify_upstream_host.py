@@ -258,7 +258,12 @@ def invalidate_adoption_evidence(
 def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> None:
     if args.example == "official_langchain_agent":
         result["level"] = "local-host"
-    args.evidence.write_text(json.dumps(result, indent=2) + "\n")
+    try:
+        if args.evidence.is_symlink():
+            raise OSError("evidence file is a symlink; refusing to overwrite")
+        args.evidence.write_text(json.dumps(result, indent=2) + "\n")
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"cannot write evidence: {error}") from error
     require_adoption_success(args.example, result)
 
 
