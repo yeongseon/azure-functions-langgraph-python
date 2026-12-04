@@ -21,6 +21,22 @@
   ],
   "changes": [
     {
+      "id": "native-http:invoke-stream:reject-client-context",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1162"],
+      "migration": "Remove top-level context from native invoke/stream bodies, including null; use a server-owned per-registration context_factory. Nested input.context and other unknown fields are unchanged. See docs/usage.md#runtime-context-migration.",
+      "rationale": "These envelopes previously ignored arbitrary extra keys. Explicit top-level context now returns a field-identifying 422 instead of success without applying it, after existing body/JSON/resume safety checks. This semantic change is not covered by the baseline HTTP probes. The registration option itself is additive. Platform, Durable and Service Bus contracts are unchanged."
+    },
+    {
+      "id": "changed:azure_functions_langgraph:RunRejectedReason.value",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1162"],
+      "migration": "Handle runtime_context_failed in exhaustive observer rejection handling; it carries no callback result or exception. See docs/usage.md#runtime-context-migration.",
+      "rationale": "The exported rejection literal gains a reason for pre-execution context capability and factory failures on opted-in registrations. Exhaustive consumers must handle the added variant."
+    },
+    {
       "id": "added:azure_functions_langgraph:LangGraphApp.register(native_json)",
       "baseline": "0.13.0",
       "classification": "compatible",

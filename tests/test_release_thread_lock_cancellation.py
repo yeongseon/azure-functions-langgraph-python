@@ -94,9 +94,11 @@ async def test_a_cancellation_is_kept_when_the_release_then_raises(
     # Then the cancellation is what propagates, after the worker finished, and the failure is logged
     assert task.cancelled()
     assert lock.finished.is_set() and lock.releases == ["owner-token"]
-    logged = [r for r in caplog.records if r.exc_info is not None and r.exc_info[1] is not None]
-    assert [type(r.exc_info[1]) for r in logged if r.exc_info] == [RuntimeError]
+    logged = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(logged) == 1
     assert "release failed after caller cancellation" in logged[0].getMessage()
+    assert logged[0].exc_info is None
+    assert _SECRET not in caplog.text
 
 
 async def test_repeated_cancellation_still_waits_for_the_failing_release() -> None:

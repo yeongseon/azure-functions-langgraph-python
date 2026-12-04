@@ -8,6 +8,7 @@ receives only the explicit dependencies it needs — no reference to
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 import dataclasses
@@ -20,12 +21,16 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
+    Rejection,
     admit_request_structure,
     decode_invoke_input,
     extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
+    prepare_context,
+    prepare_context_async,
+    safe_execution_error,
 )
 from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
@@ -111,12 +116,24 @@ _LOCK_ACQUIRE_FAILED_DETAIL = "Thread lock could not be acquired"
 
 
 def _lock_acquire_failed(
-    observer: RunObserver, ctx: RunContext, graph_name: str, exc: Exception
+    observer: RunObserver,
+    ctx: RunContext,
+    graph_name: str,
+    exc: Exception,
+    *,
+    redact_errors: bool = False,
 ) -> func.HttpResponse:
     """Report a raising lock backend as a started-then-failed run with the standard 500."""
-    logger.exception("Graph %s thread lock acquisition failed", graph_name)
-    safe_observer_call(observer, "on_run_started", ctx)
-    safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
+    error = RuntimeError(_LOCK_ACQUIRE_FAILED_DETAIL) if redact_errors else exc
+    logger.error(
+        "Graph %s thread lock acquisition failed",
+        graph_name,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    safe_observer_call(observer, "on_run_started", ctx, redact_errors=redact_errors)
+    safe_observer_call(
+        observer, "on_run_failed", finish_context(ctx), error, redact_errors=redact_errors
+    )
     return _error_response(500, _LOCK_ACQUIRE_FAILED_DETAIL, ctx.run_id)
 
 
@@ -124,7 +141,12 @@ _LOCK_RELEASE_FAILED_DETAIL = "Thread lock could not be released"
 
 
 def _release_lock(
-    thread_lock: ThreadLock, graph_name: str, thread_id: str, token: str
+    thread_lock: ThreadLock,
+    graph_name: str,
+    thread_id: str,
+    token: str,
+    *,
+    redact_errors: bool = False,
 ) -> Exception | None:
     """Release *token* once; log and return an ``Exception`` the backend raised.
 
@@ -135,13 +157,18 @@ def _release_lock(
     try:
         thread_lock.release(graph_name, thread_id, token)
     except Exception as exc:
-        logger.exception("Graph %s thread lock release failed", graph_name)
-        return exc
+        error = RuntimeError(_LOCK_RELEASE_FAILED_DETAIL) if redact_errors else exc
+        logger.error(
+            "Graph %s thread lock release failed",
+            graph_name,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        return error
     return None
 
 
 def _release_failure_recorder(
-    graph_name: str, errors: list[Exception]
+    graph_name: str, errors: list[Exception], *, redact_errors: bool = False
 ) -> Callable[[Exception], None]:
     """Return an ``async_thread_lock`` callback that logs a raising release and records it.
 
@@ -150,8 +177,9 @@ def _release_failure_recorder(
     """
 
     def record(exc: Exception) -> None:
-        logger.error("Graph %s thread lock release failed", graph_name, exc_info=exc)
-        errors.append(exc)
+        error = RuntimeError(_LOCK_RELEASE_FAILED_DETAIL) if redact_errors else exc
+        logger.error("Graph %s thread lock release failed", graph_name, exc_info=error)
+        errors.append(error)
 
     return record
 
@@ -271,7 +299,7 @@ def _parse_native_request(
     return request
 
 
-def _serialize_graph_output(result: Any) -> dict[str, Any]:
+def _serialize_graph_output(result: Any, *, redact_errors: bool = False) -> dict[str, Any]:
     """Convert a graph invoke result to a JSON-serializable dict.
 
     Handles:
@@ -289,14 +317,14 @@ def _serialize_graph_output(result: Any) -> dict[str, Any]:
         try:
             return model_dump(mode="json")  # type: ignore[no-any-return]
         except Exception as exc:  # pragma: no cover - defensive fallback
-            logger.debug("model_dump failed: %s", exc)
+            logger.debug("model_dump failed: %s", "redacted" if redact_errors else exc)
 
     # dataclass
     if dataclasses.is_dataclass(result) and not isinstance(result, type):
         try:
             return dict(encode_interrupts(result, dataclasses.asdict(result)))
         except Exception as exc:  # pragma: no cover - defensive fallback
-            logger.debug("dataclasses.asdict failed: %s", exc)
+            logger.debug("dataclasses.asdict failed: %s", "redacted" if redact_errors else exc)
 
     # Fallback
     logger.warning(
@@ -351,20 +379,25 @@ def handle_invoke(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id)
-    status = native_authorization_status(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = native_authorization_status(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.invoke, request.version, reg.name)
+    method = reg.graph.invoke
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = prepare_context(method, getattr(reg, "context_factory", None), authorization)
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_token: str | None = None
     if has_cp and thread_id:
         try:
             lock_token = thread_lock.acquire(reg.name, thread_id)
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if not lock_token:
             return _reject(
                 observer,
@@ -376,14 +409,17 @@ def handle_invoke(
             )
     safe_observer_call(observer, "on_run_started", ctx)
     release_error: Exception | None = None
+    execution_error: BaseException | None = None
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
-        result = reg.graph.invoke(decode_invoke_input(request), config=run_config, **version_kwargs)
+        result = method(
+            decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
+        )
         check_ownership_guard(guard)
         output = (
             result
             if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
-            else _serialize_graph_output(result)
+            else _serialize_graph_output(result, redact_errors="context" in context_kwargs)
         )
         body = dumps_native_invoke(
             {"output": output},
@@ -391,13 +427,24 @@ def handle_invoke(
             dataclass_prompts=getattr(reg, "native_json", False),
         )
     except Exception as exc:
-        logger.exception("Graph %s invoke failed", reg.name)
-        safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
-        return _error_response(500, "Graph execution failed", ctx.run_id)
+        error = safe_execution_error(exc, context_kwargs)
+        logger.error(
+            "Graph %s invoke failed", reg.name, exc_info=(type(error), error, error.__traceback__)
+        )
+        execution_error = error
     finally:
         if lock_token is not None and thread_id is not None:
-            release_error = _release_lock(thread_lock, reg.name, thread_id, lock_token)
+            release_error = _release_lock(
+                thread_lock,
+                reg.name,
+                thread_id,
+                lock_token,
+                redact_errors="context" in context_kwargs,
+            )
 
+    if execution_error is not None:
+        safe_observer_call(observer, "on_run_failed", finish_context(ctx), execution_error)
+        return _error_response(500, "Graph execution failed", ctx.run_id)
     if release_error is not None:
         # The graph finished, but its result is not handed out as a success: the lock state is
         # unknown and the run's effects may already have happened.
@@ -479,20 +526,25 @@ def handle_stream(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
-    status = native_authorization_status(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = native_authorization_status(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.stream, request.version, reg.name)
+    method = reg.graph.stream
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = prepare_context(method, getattr(reg, "context_factory", None), authorization)
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_token: str | None = None
     if has_cp and thread_id:
         try:
             lock_token = thread_lock.acquire(reg.name, thread_id)
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if not lock_token:
             return _reject(
                 observer,
@@ -530,26 +582,56 @@ def handle_stream(
     safe_observer_call(observer, "on_run_started", ctx)
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
-        for event in reg.graph.stream(
+        iterator = method(
             request.input,
             config=run_config,
             stream_mode=request.stream_mode,
             **version_kwargs,
-        ):
-            serialized = dumps(event, allow_nan=False)
-            if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
-                stream_error = RuntimeError("stream response exceeded max buffered size")
-                break
+            **context_kwargs,
+        )
+        primary_error: BaseException | None = None
+        try:
+            for event in iterator:
+                serialized = dumps(event, allow_nan=False)
+                if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
+                    stream_error = RuntimeError("stream response exceeded max buffered size")
+                    break
+        except BaseException as exc:
+            primary_error = exc
+            raise
+        finally:
+            try:
+                close = getattr(iterator, "close", None)
+                if close is not None:
+                    close()
+            except Exception:
+                if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                    raise
+                logger.error("Graph iterator cleanup failed during cancellation")
         if stream_error is None:
             check_ownership_guard(guard)
     except Exception as exc:
-        logger.exception("Graph %s stream failed", reg.name)
-        stream_error = exc
-        error_payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
-        _append_chunk(f"event: error\ndata: {error_payload}\n\n")
+        error = safe_execution_error(exc, context_kwargs)
+        logger.error(
+            "Graph %s stream failed",
+            reg.name,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        if stream_error is None:
+            stream_error = error
+            error_payload = json.dumps(
+                {"error": "stream processing failed", "request_id": ctx.run_id}
+            )
+            _append_chunk(f"event: error\ndata: {error_payload}\n\n")
     finally:
         if lock_token is not None and thread_id is not None:
-            release_error = _release_lock(thread_lock, reg.name, thread_id, lock_token)
+            release_error = _release_lock(
+                thread_lock,
+                reg.name,
+                thread_id,
+                lock_token,
+                redact_errors="context" in context_kwargs,
+            )
 
     if release_error is not None and stream_error is None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), release_error)
@@ -625,16 +707,22 @@ async def handle_invoke_async(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id)
-    status = await native_authorization_status_async(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = await native_authorization_status_async(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.ainvoke, request.version, reg.name)
+    method = reg.graph.ainvoke
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = await prepare_context_async(
+        method, getattr(reg, "context_factory", None), authorization
+    )
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
+    execution_error: BaseException | None = None
     async with AsyncExitStack() as lock_stack:
         try:
             lock_token = await lock_stack.enter_async_context(
@@ -642,11 +730,15 @@ async def handle_invoke_async(
                     thread_lock,
                     reg.name,
                     lock_thread_id,
-                    on_release_error=_release_failure_recorder(reg.name, release_errors),
+                    on_release_error=_release_failure_recorder(
+                        reg.name, release_errors, redact_errors="context" in context_kwargs
+                    ),
                 )
             )
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if lock_thread_id is not None and lock_token is None:
             return _reject(
                 observer,
@@ -661,14 +753,14 @@ async def handle_invoke_async(
             run_config, guard = guard_run_config(
                 thread_lock, reg.name, lock_thread_id, lock_token, config
             )
-            result = await reg.graph.ainvoke(
-                decode_invoke_input(request), config=run_config, **version_kwargs
+            result = await method(
+                decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
             )
             check_ownership_guard(guard)
             output = (
                 result
                 if getattr(reg, "native_json", False) and not dataclasses.is_dataclass(result)
-                else _serialize_graph_output(result)
+                else _serialize_graph_output(result, redact_errors="context" in context_kwargs)
             )
             body = dumps_native_invoke(
                 {"output": output},
@@ -676,10 +768,17 @@ async def handle_invoke_async(
                 dataclass_prompts=getattr(reg, "native_json", False),
             )
         except Exception as exc:
-            logger.exception("Graph %s ainvoke failed", reg.name)
-            safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
-            return _error_response(500, "Graph execution failed", ctx.run_id)
+            error = safe_execution_error(exc, context_kwargs)
+            logger.error(
+                "Graph %s ainvoke failed",
+                reg.name,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+            execution_error = error
 
+    if execution_error is not None:
+        safe_observer_call(observer, "on_run_failed", finish_context(ctx), execution_error)
+        return _error_response(500, "Graph execution failed", ctx.run_id)
     if release_errors:
         # The graph finished, but its result is not handed out as a success: the lock state is
         # unknown and the run's effects may already have happened.
@@ -759,14 +858,19 @@ async def handle_stream_async(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
-    status = await native_authorization_status_async(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = await native_authorization_status_async(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.astream, request.version, reg.name)
+    method = reg.graph.astream
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = await prepare_context_async(
+        method, getattr(reg, "context_factory", None), authorization
+    )
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
     async with AsyncExitStack() as lock_stack:
@@ -776,11 +880,15 @@ async def handle_stream_async(
                     thread_lock,
                     reg.name,
                     lock_thread_id,
-                    on_release_error=_release_failure_recorder(reg.name, release_errors),
+                    on_release_error=_release_failure_recorder(
+                        reg.name, release_errors, redact_errors="context" in context_kwargs
+                    ),
                 )
             )
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if lock_thread_id is not None and lock_token is None:
             return _reject(
                 observer,
@@ -816,39 +924,50 @@ async def handle_stream_async(
         stream_error: BaseException | None = None
         safe_observer_call(observer, "on_run_started", ctx)
         agen = None
+        primary_error: BaseException | None = None
         try:
             try:
                 run_config, guard = guard_run_config(
                     thread_lock, reg.name, lock_thread_id, lock_token, config
                 )
-                agen = reg.graph.astream(
+                agen = method(
                     request.input,
                     config=run_config,
                     stream_mode=request.stream_mode,
                     **version_kwargs,
+                    **context_kwargs,
                 )
                 async for event in agen:
                     serialized = dumps(event, allow_nan=False)
                     if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                         stream_error = RuntimeError("stream response exceeded max buffered size")
                         break
-                if stream_error is None:
-                    check_ownership_guard(guard)
-            except Exception as exc:
-                logger.exception("Graph %s astream failed", reg.name)
-                stream_error = exc
+            except BaseException as exc:
+                primary_error = exc
+                raise
+            finally:
+                if agen is not None:
+                    try:
+                        await _aclose_async_iterator(agen)
+                    except Exception:
+                        if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                            raise
+                        logger.error("Graph iterator cleanup failed during cancellation")
+            if stream_error is None:
+                check_ownership_guard(guard)
+        except Exception as exc:
+            error = safe_execution_error(exc, context_kwargs)
+            logger.error(
+                "Graph %s astream failed",
+                reg.name,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+            if stream_error is None:
+                stream_error = error
                 error_payload = json.dumps(
                     {"error": "stream processing failed", "request_id": ctx.run_id}
                 )
                 _append_chunk(f"event: error\ndata: {error_payload}\n\n")
-        finally:
-            # Explicitly finish the async generator's cleanup (its own
-            # ``finally``) while the thread lock is still held, on every
-            # exit path: normal completion, the byte-cap break above, and
-            # the astream() exception above. Breaking out of ``async for``
-            # does not itself await that cleanup (#650).
-            if agen is not None:
-                await _aclose_async_iterator(agen)
 
     if release_errors and stream_error is None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), release_errors[0])

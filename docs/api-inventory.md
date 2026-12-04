@@ -66,7 +66,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 - `RouteMetadata(path: str, method: str, summary: str = '', description: str = '', parameters: tuple[Mapping[str, Any], ...] = (), request_model: type[Any] | None = None, re...`
 - `RunContext(graph_name: str, endpoint: EndpointName, run_id: str, thread_id: str | None, started_at_ns: int, ended_at_ns: int | None = None, execution_id: str = datacla...`
 - `RunObserver()`
-- `RunRejectedReasonLiteral['invalid_request', 'invalid_config', 'unsupported_version', 'streaming_unsupported', 'lock_contention', 'auth...`
+- `RunRejectedReasonLiteral['invalid_request', 'invalid_config', 'unsupported_version', 'runtime_context_failed', 'streaming_unsupported'...`
 - `RunTransportLiteral['buffered', 'streaming']`
 - `ServiceBusMessageLike()`
 - `StateResponse(values: dict[str, Any] = Field(description='Current state values'), next: list[str] = Field(default_factory=list, description='Next node(s) to execute'), me...`
