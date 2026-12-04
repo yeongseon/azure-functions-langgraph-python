@@ -30,13 +30,19 @@
 
 ### Test Coverage
 - Maintain test coverage at **95% or above** for committed changes and PRs.
-- For optional local verification, run `hatch run pytest --cov --cov-report=term-missing -q`; required GitHub CI remains authoritative.
+- For optional local verification, run `make cov` (or `"${HATCH:-hatch}" run pytest --cov --cov-report=term-missing -q`); required GitHub CI remains authoritative.
 - Any PR that drops coverage below 95% must include additional tests to compensate.
 - Runtime code must remain compatible with Python 3.11+.
 - Public APIs must be fully typed.
 - Graph registration must remain protocol-based — accept any object satisfying `LangGraphLike`, not just `CompiledStateGraph`.
 - Keep documentation examples, app behaviour, and tests synchronized.
 - Bumping version is automatic — Release Please updates `__version__` in the Release PR, and the public-API test reads it back via `importlib.metadata.version(...)` so no test edits are needed.
+
+### Test suite maintainability
+- Before adding a test, identify the distinct public behavior, user-visible regression, failure mode or required local verification it protects. Prefer extending an existing case or fixture over creating a parallel test module; retain independently meaningful transport, version, state, concurrency and checkpoint differences.
+- Use representative parameter sets rather than redundant Cartesian products. Avoid testing incidental implementation details or adding a second assertion of the same contract solely to increase coverage. Simplify repeated setup and maintainer-tool checks only when equivalent protection remains.
+- In ordinary PR review, explain material increases in test count or runtime using collected cases, existing pytest duration reports and the behavior protected. For test-only consolidation, show before/after evidence and identify retained coverage. No arbitrary test-count ceiling, separate audit framework or mandatory new CI job.
+- Preserve the existing coverage floor, compatibility, security, applicable integration and release gates. Do not remove tests solely because another repository has similar tests. Keep this repository independently buildable, testable and releasable; do not add a shared test repository, central CI or cross-repository testing dependency.
 
 ### Documentation & Translations
 - English (`README.md`) is the **canonical** source of truth for all documentation. Translated READMEs (`README.ko.md`, `README.ja.md`, `README.zh-CN.md`) are **best-effort**, community-maintained, and may lag the English source.
