@@ -310,6 +310,14 @@ shortcut, never reference/phrase verification. `apply --dry-run` prints the cand
 unstandardized body; for an already standardized body it reports that it would be skipped and exits
 zero. Use `render` for an unconditional read-only preview (including standardized releases).
 
+When `--force --source-file FILE` replaces a live body, an additional write guard checks the
+candidate against that live body, not just the source file. It rejects lost change items,
+PR/commit references, breaking-change demotions and missing or changed Upgrade instructions.
+Upgrade text must remain intact (whitespace differences are allowed). Notes annotations may be
+replaced intentionally; configured protected phrases still cannot be removed. Preview with
+`--dry-run` before applying. This guard does not change Release Please ownership or the existing
+non-atomic concurrent-edit check.
+
 `--backup DIRECTORY` exclusively creates a per-tag JSON snapshot before editing; an existing file
 causes an error and no release write. It contains `tagName`, the original `body`, `publishedAt` and
 the release `id`; `preview --backup DIRECTORY --out DIRECTORY` keeps that publication date in the

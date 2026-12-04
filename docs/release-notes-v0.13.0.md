@@ -52,7 +52,8 @@
 - **platform:** bound run-lock renewal worker shutdown (#773, `f717e21`)
 - **platform:** honor supported RunCreate context and metadata fields , closes [#649](https://github.com/yeongseon/azure-functions-langgraph-python/issues/649) (#672, `2335299`)
 - **platform:** propagate state-update run-lock release failures (#769, `f32c822`)
-- **platform:** release both locks when pre-execution setup fails (#723, `18048e6`, `3f70c48`)
+- **platform:** release both locks when pre-execution setup fails (#723, `18048e6`)
+  Historical reference correction: the original notes also linked `3f70c48` here, but that commit belongs to security testing and auditing (#707), not the lock-release fix.
 - **platform:** serialize state updates with active graph runs , closes [#657](https://github.com/yeongseon/azure-functions-langgraph-python/issues/657) (#680, `9b7b0fe`)
 - **platform:** surface Azure Table run-lock renewal worker failures (#729, `32597ed`)
 - **platform:** validate configurable before acquiring run locks , closes [#648](https://github.com/yeongseon/azure-functions-langgraph-python/issues/648) (#671, `c046c3f`)
