@@ -209,6 +209,17 @@ def _cancel_future(future: asyncio.Future[Any]) -> None:
     future.add_done_callback(_consume_future)
 
 
+def _dispose_future(future: asyncio.Future[Any]) -> None:
+    if future.done():
+        _consume_future(future)
+    else:
+        loop = future.get_loop()
+        if loop.is_running():
+            loop.call_soon_threadsafe(_cancel_future, future)
+        else:
+            _cancel_future(future)
+
+
 def safe_execution_error(error: BaseException, kwargs: dict[str, Any]) -> BaseException:
     """Do not hand context-bearing upstream exceptions or tracebacks to telemetry."""
     if "context" in kwargs:
@@ -240,14 +251,7 @@ def prepare_context(
             if inspect.iscoroutine(context):
                 context.close()
             elif isinstance(context, asyncio.Future):
-                if context.done():
-                    _consume_future(context)
-                else:
-                    loop = context.get_loop()
-                    if loop.is_running():
-                        loop.call_soon_threadsafe(_cancel_future, context)
-                    else:
-                        _cancel_future(context)
+                _dispose_future(context)
             return Rejection(500, "Runtime context factory must be synchronous on this route")
     except Exception:
         # This callback boundary must never log/retain application exception secrets.
@@ -267,6 +271,13 @@ async def prepare_context_async(
         return Rejection(422, "Selected graph method does not support runtime context")
     try:
         result = factory(authorization)
+        if (
+            isinstance(result, asyncio.Future)
+            and not result.done()
+            and result.get_loop() is not asyncio.get_running_loop()
+        ):
+            _dispose_future(result)
+            return Rejection(500, "Runtime context factory failed")
         context = await result if inspect.isawaitable(result) else result
     except Exception:
         return Rejection(500, "Runtime context factory failed")

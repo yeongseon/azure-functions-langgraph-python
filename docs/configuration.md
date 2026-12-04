@@ -56,6 +56,9 @@ stopped or closed owning loop cannot be finalized without driving that loop;
 the adapter does not do so. The application must resume/drain its owning loop
 before closing it, or Python can still report a destroyed pending Task. Do not
 return Tasks from synchronous factories, particularly from stopped loops.
+A pending Future/Task bound to a different loop is also rejected on async
+routes with the static factory-failure response; cancellation/consumption is
+scheduled on its owning loop, with the same lifecycle limitation.
 
 ### Runtime context and checkpoints
 

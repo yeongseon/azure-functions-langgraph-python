@@ -144,3 +144,29 @@ async def test_resume_limit_precedes_context(surface: str) -> None:
     )
     assert status == 400
     assert b"maximum node count" in body
+
+
+async def test_async_factory_foreign_loop_task_is_cancelled_and_consumed() -> None:
+    loop = asyncio.new_event_loop()
+
+    async def pending() -> None:
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            raise RuntimeError("foreign-loop-context-canary")
+
+    task = loop.create_task(pending())
+    await asyncio.to_thread(loop.run_until_complete, asyncio.sleep(0))
+    try:
+        status, body = await Scenario("classic", "invoke", True).run(lambda ctx: task)
+        assert status == 500
+        assert "foreign-loop-context-canary" not in body.decode()
+        assert task.cancelling() == 1
+    finally:
+        task.cancel()
+
+        async def drain() -> None:
+            await asyncio.gather(task, return_exceptions=True)
+
+        await asyncio.to_thread(loop.run_until_complete, drain())
+        loop.close()
