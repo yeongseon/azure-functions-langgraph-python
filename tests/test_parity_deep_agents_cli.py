@@ -10,6 +10,26 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("probe", ["official_langchain_agent", "official_deep_agents"])
+@pytest.mark.parametrize("options", [["--parity", "--true-streaming"], []])
+def test_adoption_invalid_host_flags_preserve_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: str, options: list[str]
+) -> None:
+    # Given a prior report and unsupported adoption flags for either probe.
+    path = tmp_path / "report.json"
+    path.write_text("previous report")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["certify_upstream_host.py", probe, "--evidence", str(path), *options],
+    )
+    # When argument validation rejects the invocation, then its evidence is unchanged.
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
+    assert result.value.code == 2
+    assert path.read_text() == "previous report"
+
+
 @pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
 @pytest.mark.parametrize("option", ["--help", "--unknown-option", "--evidence"])
 def test_deep_usage_errors_preserve_evidence(

@@ -69,23 +69,15 @@ if __name__ == "__main__":
         parser.error(
             f"host port {cli_args.host_port} conflicts with Azurite ports {sorted(azurite_ports)}"
         )
-    if cli_args.example == "official_deep_agents" and (
+    if cli_args.example in {"official_langchain_agent", "official_deep_agents"} and (
         cli_args.true_streaming or not cli_args.parity
     ):
-        parser.error("Deep Agents adoption requires --parity and buffered streaming only")
+        parser.error("adoption requires --parity and buffered streaming only")
     if cli_args.example in {"official_langchain_agent", "official_deep_agents"}:
         try:
             cli_args.evidence.unlink(missing_ok=True)
         except (OSError, ValueError) as error:
             parser.error(f"cannot invalidate --evidence: {error}")
-    if cli_args.example == "official_langchain_agent" and (
-        cli_args.true_streaming or not cli_args.parity
-    ):
-        parser.error("LangChain adoption requires --parity and buffered streaming only")
-    if cli_args.example == "official_langchain_agent" and (
-        cli_args.true_streaming or not cli_args.parity
-    ):
-        parser.error("LangChain adoption requires --parity and buffered streaming only")
 from certify_primary_examples import _run
 from certify_upstream_examples import message_contents
 
@@ -289,14 +281,13 @@ def validate_adoption_options(args: argparse.Namespace) -> None:
     if args.example in {"official_langchain_agent", "official_deep_agents"} and (
         args.true_streaming or not args.parity
     ):
-        raise ValueError("LangChain adoption requires --parity and buffered streaming only")
+        raise ValueError("adoption requires --parity and buffered streaming only")
 
 
 def invalidate_adoption_evidence(
     args: argparse.Namespace, *, evidence_invalidated: bool = False
 ) -> None:
-    if args.example == "official_deep_agents":
-        validate_adoption_options(args)
+    validate_adoption_options(args)
     if (
         args.example in {"official_langchain_agent", "official_deep_agents"}
         and not evidence_invalidated
@@ -324,7 +315,6 @@ def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> Non
 
 def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None:
     invalidate_adoption_evidence(args, evidence_invalidated=evidence_invalidated)
-    validate_adoption_options(args)
     func = executable("func")
     azurite_executable = executable("azurite")
     for port in (args.host_port, *range(args.storage_port, args.storage_port + 3)):
