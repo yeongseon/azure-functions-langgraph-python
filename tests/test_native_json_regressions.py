@@ -22,9 +22,15 @@ from tests.test_native_json import JsonGraph
 from tests.test_native_resume import approval_graph, invoke
 
 
+@pytest.mark.parametrize(
+    "app_class", [LangGraphApp, StreamingLangGraphApp], ids=["classic", "streaming"]
+)
 @pytest.mark.parametrize("async_mode", [False, True])
-async def test_native_streaming_preserves_dataclass_interrupt_prompt(async_mode: bool) -> None:
-    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+async def test_native_preserves_dataclass_interrupt_prompt(
+    app_class: type[LangGraphApp] | type[StreamingLangGraphApp], async_mode: bool
+) -> None:
+    if app_class is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
 
     @dataclass(frozen=True)
     class Prompt:
@@ -41,7 +47,7 @@ async def test_native_streaming_preserves_dataclass_interrupt_prompt(async_mode:
         ) -> dict[str, tuple[Interrupt, ...]]:
             return self.invoke(input, config)
 
-    app = StreamingLangGraphApp()
+    app = app_class()
     app.register(Graph(), "approval", native_json=True, async_mode=async_mode)
 
     response = await invoke(app, {"input": {}}, async_mode)
