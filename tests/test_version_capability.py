@@ -1,6 +1,10 @@
+from collections.abc import Iterator
 from functools import wraps
 import inspect
+from typing import Annotated, Any, Literal
 
+from langchain_core.runnables import Runnable
+from langgraph.types import StreamMode
 import pytest
 
 from azure_functions_langgraph._execution_plan import (
@@ -8,7 +12,9 @@ from azure_functions_langgraph._execution_plan import (
     method_accepts_version,
     prepare_context,
     prepare_context_async,
+    prepare_stream_kwargs,
 )
+from azure_functions_langgraph.contracts import StreamRequest
 
 
 def test_method_accepts_explicit_version_param() -> None:
@@ -44,6 +50,144 @@ def test_method_without_version_rejected() -> None:
     assert accepts_version is False
 
 
+@pytest.mark.parametrize("subgraphs", [None, False, True])
+def test_stream_preparation_preserves_options(subgraphs: bool | None) -> None:
+    # Given explicit supported parameters with a distinct upstream default.
+    def stream(
+        input: str, *, stream_mode: str | list[str], subgraphs: bool = True, **kwargs: object
+    ) -> None: ...
+
+    request = StreamRequest.model_validate(
+        {
+            "input": {},
+            "stream_mode": ["custom", "updates", "custom"],
+            "subgraphs": subgraphs,
+            "arbitrary": "never-forwarded",
+            "version": "v1",
+        }
+    )
+    # When preparing, then ordering/duplicates survive and optional absence stays absent.
+    plan = prepare_stream_kwargs(stream, request, "agent")
+    assert plan.error is None
+    assert plan.kwargs == {
+        "stream_mode": ["custom", "updates", "custom"],
+        "version": "v1",
+        **({"subgraphs": subgraphs} if subgraphs is not None else {}),
+    }
+
+
+@pytest.mark.parametrize("option", [{"subgraphs": True}, {"stream_mode": ["updates"]}])
+def test_stream_preflight_checks_outer_callable(option: dict[str, Any]) -> None:
+    # Given a decorator advertising options that its actual callable does not accept.
+    def inner(
+        input: object, config: object, *, stream_mode: str | list[str], subgraphs: bool = False
+    ) -> None: ...
+
+    @wraps(inner)
+    def outer(input: object, config: object, **kwargs: object) -> None: ...
+
+    # When admitting against the actual callable, then no misleading wrapped signature is used.
+    plan = prepare_stream_kwargs(outer, StreamRequest(input={}, **option), "agent")
+    assert plan.error is not None
+    assert plan.error.reason == "invalid_request"
+
+
+def test_stream_list_requires_explicit_mode_but_string_keeps_catchall_support() -> None:
+    # Given a legacy custom method that may ignore arbitrary keywords.
+    def stream(input: object, config: object, **kwargs: object) -> None: ...
+
+    # When requesting a list, then catch-all kwargs alone cannot advertise list support.
+    plan = prepare_stream_kwargs(stream, StreamRequest(input={}, stream_mode=["updates"]), "agent")
+    assert plan.error is not None
+    assert plan.error.reason == "invalid_request"
+    assert (
+        prepare_stream_kwargs(
+            stream, StreamRequest(input={}, stream_mode="custom-mode"), "agent"
+        ).error
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        StreamMode,
+        str | None,
+        Literal["values", "updates"],
+        "StreamMode",
+        "str | None",
+        "Optional[str]",
+        "Literal['values', 'updates']",
+        Annotated[str, "mode"],
+        "Annotated[str, 'mode']",
+    ],
+)
+def test_stream_list_rejects_scalar_annotations(annotation: object) -> None:
+    def stream(input: object, config: object, *, stream_mode: object) -> None: ...
+
+    stream.__annotations__["stream_mode"] = annotation
+    plan = prepare_stream_kwargs(stream, StreamRequest(input={}, stream_mode=["updates"]), "agent")
+    assert plan.error is not None
+    assert plan.error.reason == "invalid_request"
+    assert (
+        prepare_stream_kwargs(stream, StreamRequest(input={}, stream_mode="updates"), "agent").error
+        is None
+    )
+
+
+def test_stream_preparation_rejects_positional_or_missing_keywords() -> None:
+    # Given signatures which cannot receive requested keyword options.
+    def positional(input: str, stream_mode: str, /) -> None: ...
+    def absent(input: str) -> None: ...
+    def positional_version(version: str, /) -> None: ...
+    def variadic(input: str, *stream_mode: str) -> None: ...
+    def required(input: str, stream_mode: str, /, **kwargs: object) -> None: ...
+
+    # When preparing, then reject before calling any method.
+    for method, payload in (
+        (positional, {}),
+        (absent, {}),
+        (positional_version, {"version": "v2"}),
+        (variadic, {}),
+        (required, {}),
+    ):
+        plan = prepare_stream_kwargs(
+            method, StreamRequest.model_validate({"input": {}, **payload}), "agent"
+        )
+        assert plan.error is not None
+
+
+def test_version_catchall_preserves_legacy_negotiation() -> None:
+    def stream(input: str, **version: object) -> None: ...
+
+    plan = prepare_stream_kwargs(stream, StreamRequest(input={}, version="v2"), "agent")
+    assert plan.error is None
+    assert plan.kwargs == {"version": "v2", "stream_mode": "values"}
+
+
+def test_bound_graph_presets_and_positional_config_remain_callable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Custom(Runnable[dict[str, int], dict[str, int]]):
+        def invoke(
+            self, input: dict[str, int], config: Any = None, **kwargs: Any
+        ) -> dict[str, int]:
+            return input
+
+    def stream(
+        self: Custom, input: dict[str, int], config: Any = None, /, *, custom: str, **kwargs: Any
+    ) -> Iterator[dict[str, int]]:
+        assert custom == "preset"
+        yield input
+
+    monkeypatch.setattr(Custom, "stream", stream)
+    graph = Custom().bind(custom="preset")
+    plan = prepare_stream_kwargs(graph.stream, StreamRequest(input={"count": 4}), "agent")
+    assert plan.error is None
+    assert plan.kwargs == {"stream_mode": "values"}
+    assert list(graph.stream({"count": 4}, config={}, **plan.kwargs)) == [{"count": 4}]
+
+
 def test_builtin_without_version_rejected() -> None:
     # Given a builtin without a version parameter or keyword catch-all.
     method = print
@@ -72,6 +216,16 @@ def test_uninspectable_method_rejected(error_type: type[Exception]) -> None:
 
     # Then failed introspection must not advertise version support.
     assert accepts_version is False
+    assert prepare_stream_kwargs(method, StreamRequest(input={}), "agent") == (
+        {"stream_mode": "values"},
+        None,
+        False,
+        False,
+    )
+    plan = prepare_stream_kwargs(
+        method, StreamRequest.model_validate({"input": {}, "subgraphs": True}), "agent"
+    )
+    assert plan.error is not None
     assert method_accepts_context(method) is False
 
 

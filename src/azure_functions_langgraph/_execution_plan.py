@@ -24,6 +24,7 @@ from pydantic import JsonValue
 
 from azure_functions_langgraph._endpoint import _is_model_type
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
+from azure_functions_langgraph._stream_options import prepare_stream_kwargs as prepare_stream_kwargs
 from azure_functions_langgraph._validation import (
     validate_input_structure,
     validate_native_config,

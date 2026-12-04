@@ -48,8 +48,8 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 | Contract | Current Native HTTP scope |
 | --- | --- |
 | Invoke and async invoke | Dictionary input by default; opt-in JSON scalar/list/null via `native_json=True`; explicit resume command; output version 1 or 2 on capable upstream versions. |
-| Classic / true stream | Dictionary input, one string stream mode, output version 1 or 2; classic buffers SSE, ASGI can deliver incrementally. No stream resume or native JSON stream input yet. |
-| Multiple stream modes / subgraph event option | Not exposed by native request models. |
+| Classic / true stream | Dictionary input, string or nonempty list of stream modes, optional `subgraphs`, output version 1 or 2 on capable upstream; classic buffers SSE, ASGI delivers incrementally. No stream resume or native JSON stream input yet. |
+| Multiple stream modes / subgraph event option | Handler parity on LangGraph 1.0.0 (implicit v1) and 1.2.25 (implicit/explicit v1 and v2): updates+custom and nested deterministic fake-model messages preserve namespaces and ordering. Local installed-wheel Core Tools also verified on 1.2.25; not Azure/provider certification. |
 | Runtime context | Optional per-registration server-owned `context_factory` forwards the typed object on native invoke/stream; explicit selected-method capability required. HTTP top-level `context` is rejected. See [wiring and migration](usage.md#server-owned-runtime-context). Platform retains its separate contract. |
 | State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
 | Event streaming v3 | No native HTTP event-stream v3 contract; not equivalent to v2 stream. |
@@ -399,6 +399,34 @@ make certify-examples-candidate WHEEL="$WHEEL" \
 
 - **Recorded evidence**: Candidate wheel `0.15.0`, Python `3.11.15`, Core Tools `4.8.0`, Azurite `3.35.0` on 2026-12-03; documented in [`docs/testing-streaming-parity.md`](testing-streaming-parity.md). A separate callback gate held the second node during test execution to verify causal arrival of the first chunk before the second executed.
 - **Limitations**: Azure cloud hosting is not covered. Version v3 event streaming is rejected. Token-by-token LLM streaming was not exercised by this deterministic scenario; the adapter accepts `stream_mode="messages"` separately.
+
+#### Native multi-mode extension (2026-12-04)
+
+The pinned official graph remains unchanged. The existing runner now also stages
+a supplemental nested graph with a deterministic `FakeListChatModel`: it compares
+updates+custom, updates+custom+messages with subgraphs, a one-element list with
+explicit `subgraphs: false`, and single-mode messages with subgraphs. This is
+fake-model adapter evidence, not a real provider or LangChain agent certification.
+Direct sync/async and corresponding registered classic/ASGI handlers compare full
+event traces; only generated UUIDs are normalized, retaining namespace depth,
+node names, message content/metadata and event order. Corrupting namespace,
+message content, custom data or ordering fails comparison.
+
+Verified dependencies: minimum LangGraph **1.0.0**, langchain-core **0.3.67**,
+Pydantic **2.7.4** (classic handlers, implicit v1, no optional extras); current
+LangGraph **1.2.25**, langchain-core **1.9.0**, Pydantic **2.14.4** (classic and
+true-streaming sync/async handlers, implicit/explicit v1 and v2). Installed-wheel
+candidate **0.16.0** passed buffered and true-streaming Core Tools **4.8.0** /
+Azurite **3.35.0**, Python **3.11.15**, on current dependencies. The callback
+delivery gate verified arrival before completion only for true streaming.
+The harness stopped its owned process groups and removed temporary keys/logs/storage.
+
+The original v2 baseline remains blocked on 1.0.0; supplemental implicit-v1
+success does not replace that blocker or change the parity gate roster/policy.
+`tools` is admitted on 1.2.25 and rejected on 1.0.0; no exhaustive semantic trace
+claim is made for tools/debug/checkpoints/tasks. No cloud, stream resume,
+arbitrary stream JSON input, or event-stream v3 support is added. See
+[wire migration](usage.md#stream-migration).
 
 ---
 

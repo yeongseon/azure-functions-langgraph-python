@@ -38,7 +38,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Sequence
 import dataclasses
 from dataclasses import dataclass, field
 import json
@@ -48,6 +48,7 @@ from typing import Any
 import warnings
 
 import azure.functions as func
+from langchain_core.messages import BaseMessage
 from pydantic import ValidationError
 
 from azure_functions_langgraph._execution_plan import (
@@ -60,11 +61,16 @@ from azure_functions_langgraph._execution_plan import (
     negotiate_version,
     plan_run_config,
     prepare_context_async,
+    prepare_stream_kwargs,
     safe_execution_error,
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
-from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
+from azure_functions_langgraph._json import (
+    dumps_native_invoke,
+    dumps_native_stream,
+    encode_interrupts,
+)
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph._topology import (
     build_topology_plan,
@@ -294,7 +300,7 @@ async def _aiter_graph_events(
     graph: Any,
     input_: dict[str, Any],
     config: dict[str, Any],
-    stream_mode: str,
+    stream_mode: str | Sequence[str],
     version_kwargs: dict[str, Any],
     *,
     async_mode: bool,
@@ -313,7 +319,8 @@ async def _aiter_graph_events(
         if execution_method is not None
         else (graph.astream if use_async else graph.stream)
     )
-    iterator = method(input_, config=config, stream_mode=stream_mode, **version_kwargs)
+    stream_kwargs: dict[str, Any] = {"stream_mode": stream_mode, **version_kwargs}
+    iterator = method(input_, config=config, **stream_kwargs)
     primary_error: BaseException | None = None
     try:
         if use_async:
@@ -345,11 +352,13 @@ async def _aiter_graph_events(
             logger.error("Graph iterator cleanup failed during cancellation")
 
 
-def _format_data_event(event: Any) -> str:
+def _format_data_event(
+    event: Any, *, structural: bool = False, structural_data: bool = False
+) -> str:
     """Serialize one graph event as an SSE ``data`` frame (native wire format)."""
-    serialized = dumps(
-        event if isinstance(event, dict) else {"data": str(event)},
-        allow_nan=False,
+    serialized = dumps_native_stream(
+        event if structural or isinstance(event, dict) else {"data": str(event)},
+        structural=structural_data,
     )
     return f"event: data\ndata: {serialized}\n\n"
 
@@ -360,7 +369,7 @@ async def _sse_event_stream(
     graph_name: str,
     input_: dict[str, Any],
     config: dict[str, Any],
-    stream_mode: str,
+    stream_mode: str | Sequence[str],
     version_kwargs: dict[str, Any],
     thread_id: str | None,
     lock_token: str | None,
@@ -371,6 +380,8 @@ async def _sse_event_stream(
     async_mode: bool = False,
     prime: bool = False,
     guard: OwnershipGuard | None = None,
+    subgraphs: bool = False,
+    structural_data: bool = False,
     execution_method: Any = None,
 ) -> AsyncIterator[str]:
     """Produce a true-streaming SSE body, one frame at a time.
@@ -424,7 +435,20 @@ async def _sse_event_stream(
                 )
                 yield f"event: error\ndata: {payload}\n\n"
                 break
-            yield _format_data_event(event)
+            yield _format_data_event(
+                event,
+                structural_data=structural_data or version_kwargs.get("version") == "v2",
+                structural=isinstance(stream_mode, list)
+                or (
+                    stream_mode == "messages"
+                    and isinstance(event, (tuple, list))
+                    and len(event) == 2
+                    and isinstance(event[0], BaseMessage)
+                    and isinstance(event[1], dict)
+                )
+                or subgraphs
+                or version_kwargs.get("subgraphs") is True,
+            )
             count += 1
         else:
             check_ownership_guard(guard)
@@ -1050,11 +1074,26 @@ class StreamingLangGraphApp:
                 "authorization_denied",
                 _JsonError(status, "Access denied"),
             )
-        ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
+        ctx = dataclasses.replace(ctx, thread_id=thread_id)
         method = reg.graph.astream if is_async else reg.graph.stream
-        version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
-        if isinstance(version_kwargs, _JsonError):
-            return self._reject(JSONResponse, observer, ctx, "unsupported_version", version_kwargs)
+        stream_plan = prepare_stream_kwargs(
+            method, request, reg.name, has_context=reg.context_factory is not None
+        )
+        version_kwargs, stream_error_detail = stream_plan.kwargs, stream_plan.error
+        if stream_error_detail:
+            return self._reject(
+                JSONResponse,
+                observer,
+                ctx,
+                stream_error_detail.reason,
+                _JsonError(422, stream_error_detail.detail),
+            )
+        ctx = dataclasses.replace(
+            ctx,
+            stream_mode=tuple(dict.fromkeys(request.stream_mode))
+            if isinstance(request.stream_mode, list)
+            else request.stream_mode,
+        )
         context_kwargs = await prepare_context_async(method, reg.context_factory, authorization)
         if isinstance(context_kwargs, Rejection):
             return self._reject(
@@ -1077,6 +1116,8 @@ class StreamingLangGraphApp:
                 observer,
                 thread_lock,
                 ctx,
+                subgraphs=stream_plan.subgraphs,
+                structural_data=stream_plan.structural,
                 execution_method=method,
             )
 
@@ -1097,6 +1138,8 @@ class StreamingLangGraphApp:
         thread_lock: ThreadLock,
         ctx: RunContext,
         *,
+        subgraphs: bool = False,
+        structural_data: bool = False,
         execution_method: Any = None,
     ) -> Any:
         lock_thread_id = thread_id if has_cp else None
@@ -1133,6 +1176,8 @@ class StreamingLangGraphApp:
                 async_mode=is_async,
                 prime=True,
                 guard=guard,
+                subgraphs=subgraphs,
+                structural_data=structural_data,
                 execution_method=execution_method,
             )
             response = StreamingResponse(
