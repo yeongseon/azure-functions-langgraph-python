@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from _thread import LockType
+from dataclasses import dataclass, field
 import json
 import subprocess
 import sys
+from threading import Lock
 from types import SimpleNamespace
 
 import azure.functions as func
@@ -14,6 +16,7 @@ import pytest
 
 from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph._handlers import _state_response
+from azure_functions_langgraph._json import dumps_native_invoke
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
 from azure_functions_langgraph.contracts import build_invoke_request_model
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
@@ -22,9 +25,79 @@ from tests.test_native_json import JsonGraph
 from tests.test_native_resume import approval_graph, invoke
 
 
+def test_dataclass_prompt_conversion_preserves_container_cycles() -> None:
+    prompt: list[JsonValue] = []
+    prompt.append(prompt)
+
+    with pytest.raises(ValueError, match="Circular reference"):
+        dumps_native_invoke(Interrupt(value=prompt, id="cycle"), dataclass_prompts=True)
+
+
+def test_dataclass_prompt_conversion_keeps_distinct_nested_values() -> None:
+    @dataclass(frozen=True, slots=True)
+    class Prompt:
+        labels: list[int]
+
+    prompt = [Prompt([index]) for index in range(6)]
+
+    encoded = dumps_native_invoke(Interrupt(value=prompt, id="labels"), dataclass_prompts=True)
+
+    assert json.loads(encoded) == {
+        "value": [{"labels": [index]} for index in range(6)],
+        "id": "labels",
+    }
+
+
 @pytest.mark.parametrize("async_mode", [False, True])
-async def test_native_streaming_preserves_dataclass_interrupt_prompt(async_mode: bool) -> None:
-    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+@pytest.mark.parametrize("private", ["private-secret", Lock()], ids=["hidden", "uncopyable"])
+@pytest.mark.parametrize("interrupted", [False, True], ids=["ordinary", "paused"])
+async def test_native_nested_dataclass_keeps_ordinary_wire_bytes(
+    async_mode: bool, private: str | LockType, interrupted: bool
+) -> None:
+    # Given ordinary output with a hidden field, optionally beside an interrupt.
+    @dataclass(frozen=True, slots=True)
+    class Item:
+        value: int
+        private: str | LockType = field(repr=False)
+
+    item = Item(7, private)
+    output: dict[str, list[Item] | tuple[Interrupt, ...]] = {"items": [item]}
+    expected: dict[str, JsonValue] = {"items": [str(item)]}
+    if interrupted:
+        output["__interrupt__"] = (Interrupt(value={"answer": False}, id="approval"),)
+        expected["__interrupt__"] = [{"value": {"answer": False}, "id": "approval"}]
+
+    class Graph:
+        def invoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> dict[str, list[Item] | tuple[Interrupt, ...]]:
+            return output
+
+        async def ainvoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> dict[str, list[Item] | tuple[Interrupt, ...]]:
+            return output
+
+    app = LangGraphApp()
+    app.register(Graph(), "approval", native_json=True, async_mode=async_mode)
+
+    # When the registered HTTP handler serializes the graph result.
+    response = await invoke(app, {"input": {}}, async_mode)
+
+    # Then neither private-field expansion nor deep-copying changes the prior response.
+    assert response.status_code == 200
+    assert response.get_body() == json.dumps({"output": expected}).encode()
+
+
+@pytest.mark.parametrize(
+    "app_class", [LangGraphApp, StreamingLangGraphApp], ids=["classic", "streaming"]
+)
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_native_preserves_dataclass_interrupt_prompt(
+    app_class: type[LangGraphApp] | type[StreamingLangGraphApp], async_mode: bool
+) -> None:
+    if app_class is StreamingLangGraphApp:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
 
     @dataclass(frozen=True)
     class Prompt:
@@ -41,7 +114,7 @@ async def test_native_streaming_preserves_dataclass_interrupt_prompt(async_mode:
         ) -> dict[str, tuple[Interrupt, ...]]:
             return self.invoke(input, config)
 
-    app = StreamingLangGraphApp()
+    app = app_class()
     app.register(Graph(), "approval", native_json=True, async_mode=async_mode)
 
     response = await invoke(app, {"input": {}}, async_mode)
