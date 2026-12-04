@@ -40,8 +40,8 @@
       "baseline": "0.13.0",
       "classification": "breaking",
       "refs": ["#1163"],
-      "migration": "Read native stream interrupts as objects rather than Python strings. True-streaming message/metadata pairs become JSON arrays. See docs/usage.md#stream-migration.",
-      "rationale": "Native SSE preserves upstream structured payloads and interrupt fields. Existing dictionary single-mode framing, scalar ASGI wrappers, error/end frames, Platform and invoke encoding are unchanged."
+      "migration": "Read native stream Interrupt fields as objects rather than Python strings. Plain dataclass prompt values still stringify in single-mode v1 without subgraphs; v2/list/subgraph output preserves their fields. True-streaming message/metadata pairs become JSON arrays. See docs/usage.md#stream-migration.",
+      "rationale": "Native SSE preserves upstream tuple structure and Interrupt fields, not arbitrary Python prompt objects. Both transports use the same payload codec. Existing dictionary single-mode framing, scalar ASGI wrappers, error/end frames, Platform and invoke encoding are unchanged."
     },
     {
       "id": "native-http:invoke-stream:reject-client-context",

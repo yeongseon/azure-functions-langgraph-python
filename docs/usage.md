@@ -444,16 +444,19 @@ The mode list is passed unchanged, without sorting, deduplication or fallback.
 On LangGraph **1.0.0**, supported modes are `values`, `updates`, `checkpoints`,
 `tasks`, `debug`, `messages` and `custom`. On **1.2.25**, `tools` is additionally
 supported. Validation and generated list schemas use the installed upstream
-`StreamMode`, not a union of modes from different versions. On 1.0.0 omit
-`version`: explicit version negotiation is unavailable even though its deprecated
-`**kwargs` would silently swallow the option. Unknown modes on upstream graphs,
+`StreamMode`, not a union of modes from different versions. On 1.0.0, omitted
+`version` and explicit `"v1"` both use the upstream default without forwarding a
+version keyword; explicit `"v2"` is rejected rather than silently swallowed by
+deprecated `**kwargs`. Unknown modes on upstream graphs,
 empty/malformed lists, nonboolean `subgraphs`, and unsupported method capabilities
 return HTTP 422 before graph execution or lock acquisition.
 
 Protocol-based custom graphs retain legacy string modes and receive no new keyword
 when `subgraphs` is absent/null. Explicit `subgraphs` requires a keyword-capable
-parameter. A clearly scalar-only `stream_mode: str` signature rejects list mode.
-Unannotated or ambiguous custom methods accepting `stream_mode` are responsible
+parameter on the actual selected callable, not merely its `__wrapped__` signature.
+List mode requires an explicit keyword-capable `stream_mode` parameter; a catch-all
+`**kwargs` alone or a scalar-only `stream_mode: str` signature is insufficient.
+Unannotated or ambiguous custom methods explicitly accepting `stream_mode` are responsible
 for implementing its semantics; execution errors use the existing SSE error path.
 No arbitrary request fields are forwarded as execution kwargs.
 
@@ -472,12 +475,25 @@ Python callers reading `StreamRequest.stream_mode` must now narrow string versus
 list before using string methods. Default/single-mode dictionary frames remain
 unchanged. True-streaming `messages` tuples now arrive as JSON arrays rather than
 `{"data":"<Python repr>"}`; consume the message/metadata pair directly.
-Native stream interrupt payloads now retain object fields instead of
-Python strings, including upstream `response_schema` when present. Decode fields
-rather than parsing repr strings. Dataclass state in version 2 events or
-explicit multi-mode/subgraph output retains its fields, with messages still using
-their message codec. Generic custom objects in legacy single-mode output retain
-their existing fallback encoding. Legacy ASGI scalar wrappers and custom
+Native stream `Interrupt` entries now retain object fields instead of Python
+strings, including upstream `response_schema` when present. Decode fields rather
+than parsing repr strings. Prompt **values** have these precise encoding limits:
+
+- Finite JSON scalars, dictionaries and lists retain their values; tuples become
+  arrays. Nested LangChain messages use `message_to_dict`; Pydantic models use
+  their JSON-mode serialization.
+- In single-mode v1 without subgraphs, plain dataclass prompts (including those
+  nested in dictionaries/lists) still use `str`: `Tag(n=4)` is a string, not
+  `{"n":4}`. This is not a promise of arbitrary structured prompt preservation.
+- V2, list-mode and `subgraphs: true` output encode plain dataclasses recursively
+  as field objects, including prompts and state. Other opaque custom objects
+  still use `str`; non-finite floats produce the existing SSE encoding error.
+
+Single-mode v1 message metadata uses the same codec in both transports: tuple
+framing alone does not opt nested dataclasses into field-object encoding. The
+dataclass prompt handling added for **invoke** does not apply to stream. Stream
+resume and further structured interrupt semantics remain tracked by #1164.
+Legacy ASGI scalar wrappers and custom
 single-mode non-message list wrappers remain unchanged. This intentionally
 changes those structured payload formats; Platform and invoke codecs are unchanged.
 
