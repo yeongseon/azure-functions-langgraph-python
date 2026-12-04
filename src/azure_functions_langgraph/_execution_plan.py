@@ -12,10 +12,13 @@ Everything here is private; nothing is exported from the package.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 import inspect
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.pregel import Pregel
 from langgraph.types import Command
 from pydantic import JsonValue
 
@@ -130,7 +133,7 @@ def method_accepts_kwarg(method: Any, name: str) -> bool:
     """
     try:
         sig = inspect.signature(method)
-    except (TypeError, ValueError):
+    except Exception:
         return False
     for param in sig.parameters.values():
         if param.name == name or param.kind is inspect.Parameter.VAR_KEYWORD:
@@ -138,9 +141,25 @@ def method_accepts_kwarg(method: Any, name: str) -> bool:
     return False
 
 
+def _legacy_langgraph_method(method: Any) -> bool:
+    """Identify upstream Pregel methods predating the explicit output-version API."""
+    if not inspect.ismethod(method):
+        return False
+    if method.__name__ not in ("invoke", "ainvoke", "stream", "astream"):
+        return False
+    # Check the actual implementation, not the graph's class or package version.
+    # Custom graph overrides and legitimate **kwargs wrappers keep their contract.
+    if method.__func__ is not getattr(Pregel, method.__name__, None):
+        return False
+    try:
+        return "version" not in inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def method_accepts_version(method: Any) -> bool:
-    """Return ``True`` if *method* accepts a ``version`` keyword argument."""
-    return method_accepts_kwarg(method, "version")
+    """Check version forwarding without mistaking legacy Pregel kwargs for support."""
+    return method_accepts_kwarg(method, "version") and not _legacy_langgraph_method(method)
 
 
 def negotiate_version(
@@ -148,12 +167,14 @@ def negotiate_version(
 ) -> tuple[dict[str, str], str | None]:
     """Resolve a caller's ``version`` into ``(forwardable_kwargs, error_message)``.
 
-    ``({}, None)`` when no version was requested, ``({"version": v}, None)`` when
-    it can be forwarded, or ``({}, message)`` (a 422 for the adapter) when the
-    target graph method does not accept one. Capability is detected
-    structurally so any ``LangGraphLike`` graph works.
+    ``({}, None)`` when no version was requested or v1 is already the default
+    on an identified legacy upstream method, ``({"version": v}, None)`` when
+    it can be forwarded, or ``({}, message)`` (a 422 for the adapter) otherwise.
+    Structural custom graphs keep their existing keyword-forwarding contract.
     """
     if version is None:
+        return {}, None
+    if version == "v1" and _legacy_langgraph_method(method):
         return {}, None
     if not method_accepts_version(method):
         return {}, (
@@ -179,6 +200,112 @@ class Rejection(NamedTuple):
 
     status: int
     detail: str
+
+
+_AuthorizationT = TypeVar("_AuthorizationT")
+
+
+def method_accepts_context(method: Any) -> bool:
+    """Require an explicit context keyword; a catch-all may silently discard it."""
+    try:
+        signature = inspect.signature(method, follow_wrapped=False)
+        parameter = signature.parameters.get("context")
+        signature.bind_partial(None, context=None)
+    except Exception:
+        return False
+    return parameter is not None and parameter.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
+
+
+def _consume_future(future: asyncio.Future[Any]) -> None:
+    if not future.cancelled():
+        future.exception()
+
+
+def _cancel_future(future: asyncio.Future[Any]) -> None:
+    future.cancel()
+    future.add_done_callback(_consume_future)
+
+
+def _dispose_future(future: asyncio.Future[Any]) -> None:
+    if future.done():
+        _consume_future(future)
+    else:
+        loop = future.get_loop()
+        if loop.is_running():
+            loop.call_soon_threadsafe(_cancel_future, future)
+        else:
+            _cancel_future(future)
+
+
+def safe_execution_error(error: BaseException, kwargs: dict[str, Any]) -> BaseException:
+    """Do not hand context-bearing upstream exceptions or tracebacks to telemetry."""
+    if "context" in kwargs:
+        if isinstance(error, asyncio.CancelledError):
+            return asyncio.CancelledError()
+        if isinstance(error, GeneratorExit):
+            return GeneratorExit()
+        return RuntimeError("Graph execution failed with server-owned runtime context")
+    return error
+
+
+def prepare_context(
+    method: Any,
+    factory: Callable[[_AuthorizationT], object] | None,
+    authorization: _AuthorizationT,
+) -> dict[str, Any] | Rejection:
+    """Resolve server-owned context once, without driving an async runtime."""
+    if factory is None:
+        return {}
+    if not method_accepts_context(method):
+        return Rejection(422, "Selected graph method does not support runtime context")
+    try:
+        if inspect.iscoroutinefunction(factory) or inspect.iscoroutinefunction(
+            getattr(factory, "__call__", None)
+        ):
+            return Rejection(500, "Runtime context factory must be synchronous on this route")
+        context = factory(authorization)
+        if inspect.isawaitable(context):
+            if inspect.iscoroutine(context) or inspect.isgenerator(context):
+                context.close()
+            elif isinstance(context, asyncio.Future):
+                _dispose_future(context)
+            return Rejection(500, "Runtime context factory must be synchronous on this route")
+    except asyncio.CancelledError:
+        raise asyncio.CancelledError from None
+    except Exception:
+        # This callback boundary must never log/retain application exception secrets.
+        return Rejection(500, "Runtime context factory failed")
+    return {"context": context}
+
+
+async def prepare_context_async(
+    method: Any,
+    factory: Callable[[_AuthorizationT], object] | None,
+    authorization: _AuthorizationT,
+) -> dict[str, Any] | Rejection:
+    """Resolve/await once before locks; cancellation is not a factory error."""
+    if factory is None:
+        return {}
+    if not method_accepts_context(method):
+        return Rejection(422, "Selected graph method does not support runtime context")
+    try:
+        result = factory(authorization)
+        if (
+            isinstance(result, asyncio.Future)
+            and not result.done()
+            and result.get_loop() is not asyncio.get_running_loop()
+        ):
+            _dispose_future(result)
+            return Rejection(500, "Runtime context factory failed")
+        context = await result if inspect.isawaitable(result) else result
+    except asyncio.CancelledError:
+        raise asyncio.CancelledError from None
+    except Exception:
+        return Rejection(500, "Runtime context factory failed")
+    return {"context": context}
 
 
 def admit_request_structure(

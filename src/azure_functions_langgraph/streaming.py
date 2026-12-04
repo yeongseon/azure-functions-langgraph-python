@@ -38,7 +38,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Sequence
 import dataclasses
 from dataclasses import dataclass, field
 import json
@@ -53,13 +53,16 @@ from pydantic import ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
+    Rejection,
     admit_request_structure,
     decode_invoke_input,
     extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
+    prepare_context_async,
     prepare_stream_kwargs,
+    safe_execution_error,
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
@@ -174,6 +177,9 @@ class _StreamRegistration:
     response_model: type[Any] | None = None
     allowed_configurable_keys: frozenset[str] = frozenset()
     native_json: bool = False
+    context_factory: Callable[[StreamingAuthorizationContext], object] | None = field(
+        default=None, repr=False
+    )
 
 
 def _validate_optional_model(model: type[Any] | None, label: str) -> None:
@@ -277,6 +283,8 @@ async def _await_sync_worker(task: asyncio.Task[Any]) -> Any:
             await asyncio.shield(task)
         except asyncio.CancelledError as exc:
             cancellation = exc
+        except Exception:
+            break
     try:
         result = task.result()
     except Exception:
@@ -296,6 +304,7 @@ async def _aiter_graph_events(
     version_kwargs: dict[str, Any],
     *,
     async_mode: bool,
+    execution_method: Any = None,
 ) -> AsyncGenerator[Any, None]:
     """Yield graph stream events incrementally for sync or async graphs.
 
@@ -304,32 +313,43 @@ async def _aiter_graph_events(
     :func:`asyncio.to_thread`, so a blocking sync generator never stalls the
     event loop between chunks (preserving incremental delivery).
     """
+    use_async = async_mode and isinstance(graph, AsyncStreamableGraph)
+    method = (
+        execution_method
+        if execution_method is not None
+        else (graph.astream if use_async else graph.stream)
+    )
     stream_kwargs: dict[str, Any] = {"stream_mode": stream_mode, **version_kwargs}
-    if async_mode and isinstance(graph, AsyncStreamableGraph):
-        iterator = graph.astream(input_, config=config, **stream_kwargs)
-        try:
+    iterator = method(input_, config=config, **stream_kwargs)
+    primary_error: BaseException | None = None
+    try:
+        if use_async:
             async for event in iterator:
                 yield event
-        finally:
-            close = getattr(iterator, "aclose", None)
-            if close is not None:
-                await close()
-        return
-
-    iterator = graph.stream(input_, config=config, **stream_kwargs)
-    sentinel = object()
-    try:
-        while True:
-            worker = asyncio.create_task(asyncio.to_thread(next, iterator, sentinel))
-            item = await _await_sync_worker(worker)
-            if item is sentinel:
-                break
-            yield item
+        else:
+            sentinel = object()
+            while True:
+                worker = asyncio.create_task(asyncio.to_thread(next, iterator, sentinel))
+                item = await _await_sync_worker(worker)
+                if item is sentinel:
+                    break
+                yield item
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
-        close = getattr(iterator, "close", None)
-        if close is not None:
-            worker = asyncio.create_task(asyncio.to_thread(close))
-            await _await_sync_worker(worker)
+        try:
+            close = getattr(iterator, "aclose" if use_async else "close", None)
+            if close is not None:
+                if use_async:
+                    await close()
+                else:
+                    worker = asyncio.create_task(asyncio.to_thread(close))
+                    await _await_sync_worker(worker)
+        except Exception:
+            if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                raise
+            logger.error("Graph iterator cleanup failed during cancellation")
 
 
 def _format_data_event(
@@ -362,6 +382,7 @@ async def _sse_event_stream(
     guard: OwnershipGuard | None = None,
     subgraphs: bool = False,
     structural_data: bool = False,
+    execution_method: Any = None,
 ) -> AsyncIterator[str]:
     """Produce a true-streaming SSE body, one frame at a time.
 
@@ -389,6 +410,7 @@ async def _sse_event_stream(
     reported through the ordinary ``error`` frame path.
     """
     stream_error: BaseException | None = None
+    error_frame: str | None = None
     count = 0
     events = _aiter_graph_events(
         graph,
@@ -397,6 +419,7 @@ async def _sse_event_stream(
         stream_mode,
         version_kwargs,
         async_mode=async_mode,
+        execution_method=execution_method,
     )
     try:
         if prime:
@@ -432,15 +455,19 @@ async def _sse_event_stream(
     except asyncio.CancelledError as exc:
         logger.info("Graph %s stream cancelled (client disconnect)", graph_name)
         stream_error = exc
-        raise
+        raise safe_execution_error(exc, version_kwargs) from None
     except GeneratorExit as exc:
         stream_error = exc
         raise
     except Exception as exc:
-        logger.exception("Graph %s stream failed", graph_name)
-        stream_error = exc
+        stream_error = safe_execution_error(exc, version_kwargs)
+        logger.error(
+            "Graph %s stream failed",
+            graph_name,
+            exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+        )
         payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
-        yield f"event: error\ndata: {payload}\n\n"
+        error_frame = f"event: error\ndata: {payload}\n\n"
     except BaseException as exc:
         stream_error = exc
         raise
@@ -451,15 +478,20 @@ async def _sse_event_stream(
             try:
                 await events.aclose()
             except BaseException as exc:
-                logger.exception("Graph %s stream cleanup (aclose) failed", graph_name)
+                cleanup_error = safe_execution_error(exc, version_kwargs)
+                logger.error(
+                    "Graph %s stream cleanup (aclose) failed",
+                    graph_name,
+                    exc_info=(type(cleanup_error), cleanup_error, cleanup_error.__traceback__),
+                )
                 if isinstance(exc, (asyncio.CancelledError, GeneratorExit)):
                     cleanup_cancellation = exc
                     if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
                         if primary_error is None:
                             stream_error = exc
-                        raise
+                        raise cleanup_error from None
                 if primary_error is None:
-                    stream_error = exc
+                    stream_error = cleanup_error
                     if not isinstance(exc, Exception):
                         raise
             finally:
@@ -473,19 +505,40 @@ async def _sse_event_stream(
                                 primary_error, (asyncio.CancelledError, GeneratorExit)
                             )
                         ):
-                            stream_error = exc if stream_error is None else stream_error
-                            raise
+                            stream_error = (
+                                safe_execution_error(exc, version_kwargs)
+                                if stream_error is None
+                                else stream_error
+                            )
+                            raise safe_execution_error(exc, version_kwargs) from None
                         if primary_error is None and stream_error is None:
-                            stream_error = exc
-                            raise
-                        logger.exception("Graph %s stream lock release failed", graph_name)
+                            stream_error = safe_execution_error(exc, version_kwargs)
+                            raise stream_error from None
+                        release_error = safe_execution_error(exc, version_kwargs)
+                        logger.error(
+                            "Graph %s stream lock release failed",
+                            graph_name,
+                            exc_info=(
+                                type(release_error),
+                                release_error,
+                                release_error.__traceback__,
+                            ),
+                        )
         finally:
             terminal_error = primary_error or stream_error
             if terminal_error is not None:
-                safe_observer_call(observer, "on_run_failed", finish_context(ctx), terminal_error)
+                safe_observer_call(
+                    observer,
+                    "on_run_failed",
+                    finish_context(ctx),
+                    safe_execution_error(terminal_error, version_kwargs),
+                    redact_errors="context" in version_kwargs,
+                )
             else:
                 safe_observer_call(observer, "on_run_completed", finish_context(ctx))
 
+    if error_frame is not None:
+        yield error_frame
     yield "event: end\ndata: {}\n\n"
 
 
@@ -571,10 +624,14 @@ class StreamingLangGraphApp:
         async_mode: bool = False,
         allowed_configurable_keys: Iterable[str] = frozenset(),
         native_json: bool = False,
+        context_factory: Callable[[StreamingAuthorizationContext], object] | None = None,
     ) -> None:
         """Register a compiled LangGraph graph (mirrors ``LangGraphApp.register``).
 
         Args:
+            context_factory: Server-owned runtime context resolved once after RUN
+                authorization, before locks. All ASGI routes await awaitable results,
+                including when the selected graph method is synchronous.
             graph: Any object satisfying the graph protocol (invoke/stream).
             name: Unique name for this graph (used in URL routes).
             description: Optional human-readable description.
@@ -623,6 +680,7 @@ class StreamingLangGraphApp:
             response_model=response_model,
             allowed_configurable_keys=frozenset(allowed_configurable_keys),
             native_json=native_json,
+            context_factory=context_factory,
         )
         self._function_app = None
 
@@ -840,10 +898,10 @@ class StreamingLangGraphApp:
             return self._reject(
                 JSONResponse, observer, ctx, "invalid_config", _JsonError(400, plan_err)
             )
-        status = await _authorization_status(
-            self.authorize,
-            StreamingAuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req),
+        authorization = StreamingAuthorizationContext(
+            AuthorizationAction.RUN, reg.name, thread_id, req
         )
+        status = await _authorization_status(self.authorize, authorization)
         if status is not None:
             return self._reject(
                 JSONResponse,
@@ -857,6 +915,11 @@ class StreamingLangGraphApp:
         version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
         if isinstance(version_kwargs, _JsonError):
             return self._reject(JSONResponse, observer, ctx, "unsupported_version", version_kwargs)
+        context_kwargs = await prepare_context_async(method, reg.context_factory, authorization)
+        if isinstance(context_kwargs, Rejection):
+            return self._reject(
+                JSONResponse, observer, ctx, "runtime_context_failed", _JsonError(*context_kwargs)
+            )
 
         lock_thread_id = thread_id if has_cp else None
         started = False
@@ -881,13 +944,19 @@ class StreamingLangGraphApp:
                         thread_lock, reg.name, lock_thread_id, lock_token, config
                     )
                     if is_async:
-                        result = await reg.graph.ainvoke(
-                            decode_invoke_input(request), config=run_config, **version_kwargs
+                        result = await method(
+                            decode_invoke_input(request),
+                            config=run_config,
+                            **version_kwargs,
+                            **context_kwargs,
                         )
                     else:
                         result = await run_sync_retaining_ownership(
-                            lambda: reg.graph.invoke(
-                                decode_invoke_input(request), config=run_config, **version_kwargs
+                            lambda: method(
+                                decode_invoke_input(request),
+                                config=run_config,
+                                **version_kwargs,
+                                **context_kwargs,
                             )
                         )
                     check_ownership_guard(guard)
@@ -896,7 +965,9 @@ class StreamingLangGraphApp:
                     raise
             if reg.native_json:
                 result = (
-                    _serialize_graph_output(result) if dataclasses.is_dataclass(result) else result
+                    _serialize_graph_output(result, redact_errors="context" in context_kwargs)
+                    if dataclasses.is_dataclass(result)
+                    else result
                 )
                 return JSONResponse(
                     content=json.loads(
@@ -906,7 +977,7 @@ class StreamingLangGraphApp:
                     ),
                     status_code=200,
                 )
-            output = _serialize_graph_output(result)
+            output = _serialize_graph_output(result, redact_errors="context" in context_kwargs)
             return JSONResponse(
                 content={
                     "output": encode_interrupts(
@@ -921,13 +992,24 @@ class StreamingLangGraphApp:
                 execution_error if isinstance(exc, Exception) and execution_error else exc
             )
             if not isinstance(invoke_error, Exception):
-                raise invoke_error  # noqa: B904 - re-raises the captured exception as is
-            logger.exception("Graph %s invoke failed", reg.name)
+                raise safe_execution_error(invoke_error, context_kwargs) from None
+            invoke_error = safe_execution_error(invoke_error, context_kwargs)
+            logger.error(
+                "Graph %s invoke failed",
+                reg.name,
+                exc_info=(type(invoke_error), invoke_error, invoke_error.__traceback__),
+            )
             return self._json_error(JSONResponse, 500, "Graph execution failed", ctx.run_id)
         finally:
             if started:
                 if invoke_error is not None:
-                    safe_observer_call(observer, "on_run_failed", finish_context(ctx), invoke_error)
+                    safe_observer_call(
+                        observer,
+                        "on_run_failed",
+                        finish_context(ctx),
+                        safe_execution_error(invoke_error, context_kwargs),
+                        redact_errors="context" in context_kwargs,
+                    )
                 else:
                     safe_observer_call(observer, "on_run_completed", finish_context(ctx))
 
@@ -980,10 +1062,10 @@ class StreamingLangGraphApp:
             return self._reject(
                 JSONResponse, observer, ctx, "invalid_config", _JsonError(400, plan_err)
             )
-        status = await _authorization_status(
-            self.authorize,
-            StreamingAuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req),
+        authorization = StreamingAuthorizationContext(
+            AuthorizationAction.RUN, reg.name, thread_id, req
         )
+        status = await _authorization_status(self.authorize, authorization)
         if status is not None:
             return self._reject(
                 JSONResponse,
@@ -1010,6 +1092,11 @@ class StreamingLangGraphApp:
                 stream_error_detail.reason,
                 _JsonError(422, stream_error_detail.detail),
             )
+        context_kwargs = await prepare_context_async(method, reg.context_factory, authorization)
+        if isinstance(context_kwargs, Rejection):
+            return self._reject(
+                JSONResponse, observer, ctx, "runtime_context_failed", _JsonError(*context_kwargs)
+            )
 
         from azure_functions_langgraph._stream_response import DeferredStreamingResponse
 
@@ -1021,7 +1108,7 @@ class StreamingLangGraphApp:
                 thread_id,
                 has_cp,
                 is_async,
-                version_kwargs,
+                {**version_kwargs, **context_kwargs},
                 JSONResponse,
                 StreamingResponse,
                 observer,
@@ -1029,6 +1116,7 @@ class StreamingLangGraphApp:
                 ctx,
                 subgraphs=stream_plan.subgraphs,
                 structural_data=stream_plan.structural,
+                execution_method=method,
             )
 
         return DeferredStreamingResponse(prepare, ctx.run_id)
@@ -1050,6 +1138,7 @@ class StreamingLangGraphApp:
         *,
         subgraphs: bool = False,
         structural_data: bool = False,
+        execution_method: Any = None,
     ) -> Any:
         lock_thread_id = thread_id if has_cp else None
         lock_token: str | None = None
@@ -1087,6 +1176,7 @@ class StreamingLangGraphApp:
                 guard=guard,
                 subgraphs=subgraphs,
                 structural_data=structural_data,
+                execution_method=execution_method,
             )
             response = StreamingResponse(
                 generator,
@@ -1100,14 +1190,26 @@ class StreamingLangGraphApp:
             await anext(generator)
             return response
         except BaseException as exc:
+            error = safe_execution_error(exc, version_kwargs)
             try:
                 if lock_token is not None and thread_id is not None:
                     await release_thread_lock(thread_lock, reg.name, thread_id, lock_token)
-            except BaseException:
-                logger.exception("Graph %s stream response cleanup failed", reg.name)
+            except BaseException as release_exc:
+                release_error = safe_execution_error(release_exc, version_kwargs)
+                logger.error(
+                    "Graph %s stream response cleanup failed",
+                    reg.name,
+                    exc_info=(type(release_error), release_error, release_error.__traceback__),
+                )
             finally:
-                safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
-            raise
+                safe_observer_call(
+                    observer,
+                    "on_run_failed",
+                    finish_context(ctx),
+                    error,
+                    redact_errors="context" in version_kwargs,
+                )
+            raise error from None
 
     # ------------------------------------------------------------------
     # Response helpers

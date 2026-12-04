@@ -6,6 +6,8 @@ import re
 import sys
 from types import ModuleType
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX_DOC = ROOT / "docs/upstream-compatibility.md"
 README = ROOT / "README.md"
@@ -40,16 +42,21 @@ def test_matrix_doc_states_scope_limitation() -> None:
     assert "Non-selected upstream examples are not certified." in content
 
 
-def test_matrix_doc_sync_with_manifest_cases() -> None:
+@pytest.mark.parametrize(
+    ("collection", "heading"),
+    [("cases", "Representative Scenario Matrix"), ("adoption_cases", "Adoption Scenario Matrix")],
+)
+def test_matrix_doc_sync_with_manifest_cases(collection: str, heading: str) -> None:
     manifest_mod = _load_manifest_module()
     manifest = manifest_mod.load_manifest(ROOT / "examples/official_langgraph_cases.json")
     content = MATRIX_DOC.read_text(encoding="utf-8")
 
-    manifest_ids = [c.id for c in manifest.cases]
+    cases = getattr(manifest, collection)
+    manifest_ids = [c.id for c in cases]
     azure_verified_manifest_ids = {c.id for c in manifest.cases if c.status == "Azure verified"}
 
     section_match = re.search(
-        r"## Representative Scenario Matrix\s*\n\n(.*?)(?=\n## |\Z)",
+        rf"## {heading}\s*\n\n(.*?)(?=\n## |\Z)",
         content,
         re.DOTALL,
     )
@@ -72,7 +79,7 @@ def test_matrix_doc_sync_with_manifest_cases() -> None:
         f"Table scenario IDs {table_ids} do not match manifest IDs {manifest_ids}"
     )
 
-    for case, (_, cells) in zip(manifest.cases, parsed_rows, strict=True):
+    for case, (_, cells) in zip(cases, parsed_rows, strict=True):
         status_cell = cells[3]
         assert status_cell == case.status, (
             f"Status mismatch for {case.id}: table={status_cell!r}, manifest={case.status!r}"

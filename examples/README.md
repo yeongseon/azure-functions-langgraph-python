@@ -84,6 +84,14 @@ is enforced by `tools/official_example_manifest.py` and its negative tests in
 Validation checks structure, pinned URL/revision consistency and evidence presence,
 not upstream availability, license interpretation or behavioral parity.
 
+The same manifest separately records one optional LangChain `create_agent`
+no-context adoption probe under `adoption_cases`. Its deterministic substituted
+model, installed-wheel handler/local-host evidence, isolated current/minimum
+LangGraph versions and limits are in the
+[testing guide](../docs/testing.md#langchain-create-agent-no-context-adoption-probe).
+It does not expand the seven-case aggregate or CI parity gate roster, replace the
+tool-calling example's OpenAPI coverage, or make LangChain mandatory for end users.
+
 Each case records immutable source and license links, runnable snippet assembly,
 dependencies, model/backend, input, expected behavior, evidence, limitations and
 the follow-up issues that own native-versus-hosted comparison. Preserve the MIT

@@ -40,7 +40,7 @@ from azure_functions_langgraph._topology import (
 from azure_functions_langgraph._validation import (
     validate_graph_name,
 )
-from azure_functions_langgraph.authorization import ThreadAuthorizer
+from azure_functions_langgraph.authorization import AuthorizationContext, ThreadAuthorizer
 from azure_functions_langgraph.contracts import (
     AppMetadata,
     GraphInfo,
@@ -96,6 +96,9 @@ class _GraphRegistration:
     response_model: type[Any] | None = None
     allowed_configurable_keys: frozenset[str] = frozenset()
     native_json: bool = False
+    context_factory: Callable[[AuthorizationContext], object] | None = field(
+        default=None, repr=False
+    )
 
 
 @dataclass(frozen=True)
@@ -296,10 +299,14 @@ class LangGraphApp:
         async_mode: bool = False,
         allowed_configurable_keys: frozenset[str] = frozenset(),
         native_json: bool = False,
+        context_factory: Callable[[AuthorizationContext], object] | None = None,
     ) -> None:
         """Register a compiled LangGraph graph.
 
         Args:
+            context_factory: Server-owned runtime context, resolved once after RUN
+                authorization and before locks on native invoke/stream only. Async
+                routes await results; synchronous routes reject awaitables.
             graph: Any object satisfying :class:`~protocols.LangGraphLike`
                 (typically a ``CompiledStateGraph`` from ``langgraph``).
             name: Unique name for this graph (used in URL routes).
@@ -380,6 +387,7 @@ class LangGraphApp:
             response_model=response_model,
             allowed_configurable_keys=frozenset(allowed_configurable_keys),
             native_json=native_json,
+            context_factory=context_factory,
         )
         # Reset cached function app so routes are re-generated
         self._function_app = None

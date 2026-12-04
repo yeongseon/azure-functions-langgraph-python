@@ -54,6 +54,7 @@ def _field_input_names(model: type[BaseModel], name: str) -> tuple[str, ...]:
 
 
 def _invoke_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
+    schema["not"] = {"required": ["context"]}
     properties = schema["properties"]
     names = {
         name: next(
@@ -114,10 +115,20 @@ class ResumeCommand(BaseModel):
         return value
 
 
+def _reject_client_context(data: Any) -> Any:
+    if isinstance(data, dict) and "context" in data:
+        raise ValidationError.from_exception_data(
+            "ServerOwnedContext",
+            [{"type": "extra_forbidden", "loc": ("context",), "input": None}],
+        )
+    return data
+
+
 class InvokeRequest(BaseModel):
     """Request body for graph invocation."""
 
     model_config = ConfigDict(json_schema_extra=_invoke_schema)
+    _server_context_only = model_validator(mode="before")(_reject_client_context)
 
     input: dict[str, Any] | None = Field(default=None, description="Input to the graph")
     command: ResumeCommand | None = None
@@ -194,6 +205,9 @@ class InvokeRequest(BaseModel):
 
 class StreamRequest(BaseModel):
     """Request body for graph streaming."""
+
+    model_config = ConfigDict(json_schema_extra={"not": {"required": ["context"]}})
+    _server_context_only = model_validator(mode="before")(_reject_client_context)
 
     input: dict[str, Any] = Field(description="Input to the graph")
     config: dict[str, Any] | None = Field(

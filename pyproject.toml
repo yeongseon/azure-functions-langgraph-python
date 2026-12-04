@@ -72,7 +72,7 @@ cosmos = [
     "langgraph-checkpoint-cosmosdb>=0.2.0,<0.5",
 ]
 otel = [
-    "opentelemetry-api>=1.20,<2",
+    "opentelemetry-api>=1.20,<1.46.0",
 ]
 streaming = [
     "azurefunctions-extensions-http-fastapi>=1.0,<2",
@@ -110,8 +110,8 @@ dev = [
     "langgraph-checkpoint-conformance>=0.0.2,<0.1",
     # OpenTelemetry for the optional OTelRunObserver (otel extra) test suite.
     # SDK + in-memory exporter are test-only; the runtime extra needs only the API.
-    "opentelemetry-api>=1.20,<2",
-    "opentelemetry-sdk>=1.20,<2",
+    "opentelemetry-api>=1.20,<1.46.0",
+    "opentelemetry-sdk>=1.20,<1.46.0",
     # True HTTP streaming transport (StreamingLangGraphApp) — the streaming extra,
     # installed here so CI covers the ASGI/FastAPI extension import path.
     "azurefunctions-extensions-http-fastapi>=1.0,<2",

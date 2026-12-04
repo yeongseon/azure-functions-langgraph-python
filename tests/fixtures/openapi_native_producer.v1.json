@@ -13,6 +13,7 @@
     "invoke": {
       "version": 1,
       "request_body": {
+        "not": {"required": ["context"]},
         "$defs": {
           "JsonValue": {},
           "ProducerBody": {
@@ -192,6 +193,7 @@
     "stream": {
       "version": 1,
       "request_body": {
+        "not": {"required": ["context"]},
         "$defs": {
           "ProducerBody": {
             "properties": {

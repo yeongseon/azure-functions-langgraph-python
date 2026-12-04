@@ -54,6 +54,17 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
+def wait_port(port: int, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                return
+        except OSError:
+            time.sleep(0.2)
+    raise RuntimeError(f"port {port} did not open within {timeout:.0f}s")
+
+
 @contextmanager
 def child(command: list[str], log: Path, cwd: Path) -> Iterator[subprocess.Popen[bytes]]:
     with log.open("wb") as output:
@@ -79,7 +90,7 @@ def child(command: list[str], log: Path, cwd: Path) -> Iterator[subprocess.Popen
                 pass
 
 
-def wait_ready(process: subprocess.Popen[bytes], url: str) -> float:
+def wait_ready(process: subprocess.Popen[bytes], url: str, log: Path | None = None) -> float:
     deadline = time.monotonic() + 100
     while process.poll() is None and time.monotonic() < deadline:
         try:
@@ -89,6 +100,11 @@ def wait_ready(process: subprocess.Popen[bytes], url: str) -> float:
         except requests.RequestException:
             pass
         time.sleep(0.5)
+    if log is not None and log.exists():
+        print(
+            f"--- {log.name} (last lines) ---\n" + log.read_text(errors="replace")[-3000:],
+            file=sys.stderr,
+        )
     raise RuntimeError("owned Functions host failed readiness")
 
 
@@ -170,7 +186,7 @@ def run_tutorial_host(temporary: Path) -> None:
     log = temporary / "tutorial.log"
     started = time.monotonic()
     with child(["func", "start", "--python", "--port", str(port)], log, app) as host:
-        first_health = wait_ready(host, url)
+        first_health = wait_ready(host, url, log)
         deadline = time.monotonic() + 10
         missing = missing_routes(log.read_text(errors="replace"), TUTORIAL_ROUTES)
         while missing and time.monotonic() < deadline:
@@ -205,6 +221,8 @@ def run_hosts(temporary: Path) -> None:
     for service, number in ports.items():
         command.extend([f"--{service}Host", "127.0.0.1", f"--{service}Port", str(number)])
     with child(command, temporary / "azurite.log", temporary):
+        for number in ports.values():
+            wait_port(number)
         for name, source in (
             ("native", ROOT / "tests/host_smoke"),
             ("streaming", ROOT / "examples/true_streaming_agent"),
@@ -231,7 +249,7 @@ def run_hosts(temporary: Path) -> None:
             url = f"http://127.0.0.1:{port}"
             log = temporary / f"{name}.log"
             with child(["func", "start", "--python", "--port", str(port)], log, app) as host:
-                wait_ready(host, url)
+                wait_ready(host, url, log)
                 graph_name = "smoke" if name == "native" else "true_streaming_agent"
                 endpoints = ("invoke",) if name == "native" else ("invoke", "stream")
                 reject_invalid_configuration(

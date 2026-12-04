@@ -21,6 +21,132 @@ unchanged.
 
 ## LangGraphApp options
 
+### `context_factory` (per registration)
+
+`register(..., context_factory=None)` is an optional keyword-only setting on
+`LangGraphApp` and `StreamingLangGraphApp`, not an app constructor option. It
+applies only to native invoke/stream. With no factory the adapter omits the
+`context` keyword entirely, retaining protocol-based graphs and existing defaults.
+An explicitly returned `None` is forwarded as `context=None`.
+
+The factory is called once after request/config validation, RUN authorization and
+version negotiation, but before locks or graph execution. A request subsequently
+rejected for lock contention has already resolved its context. Rejected admission
+or authorization never invokes it. A true-streaming response resolves it before
+the deferred response is created, not per event or retry.
+This qualifies the issue's proposed “never run for rejected requests”: it means
+pre-factory admission rejections, not a later 409, lock-backend failure or response
+cancellation. The pre-lock order follows DESIGN.md and avoids running application
+callbacks while holding a checkpoint lock; factory code must not acquire that
+same lock or assume exclusive thread ownership.
+
+| Condition | Native response before execution |
+| --- | --- |
+| Selected `invoke`, `ainvoke`, `stream` or `astream` lacks an explicit keyword-capable `context` parameter, or its signature is unavailable | 422; factory not called |
+| Factory invocation or awaited result raises an ordinary exception | 500 with static `Runtime context factory failed`; no exception text, traceback, or callback result sent to adapter logs/observers |
+| Awaitable factory on classic sync route | 500; no new event loop or await; returned native or generator-based coroutine is closed; a returned asyncio Future/Task is cancelled and its exception consumed (on its owning loop for pending work) |
+
+`**kwargs` alone is not evidence that context is supported: wrappers must declare
+`context` explicitly and actually forward it. LangGraph **1.0.0** and **1.2.25**
+were inspected and both expose the keyword on all four methods; there is no
+blanket minimum-version rejection or dependency-floor change.
+
+Factories own validation of any request data they use. Return typed dependencies
+as-is; do not treat headers or a thread ID as verified identity. Synchronous
+factories run inline and must be nonblocking on async routes. Dependencies used
+by ASGI synchronous graphs must be worker-thread-safe. Prefer existing
+application-managed dependencies: the adapter does not enter/close returned
+resources or provide rollback for side effects. Do not mutate checkpoints or
+provision per-run resources before lock admission. Async cancellation propagates.
+Cancelling an already-running task is best effort, not rollback; factories must
+not spawn detached work. Custom awaitables have no general cleanup protocol.
+An already-failed Future/Task is consumed immediately. A pending Task on a
+stopped or closed owning loop cannot be finalized without driving that loop;
+the adapter does not do so. The application must resume/drain its owning loop
+before closing it, or Python can still report a destroyed pending Task. Do not
+return Tasks from synchronous factories, particularly from stopped loops.
+A pending Future/Task bound to a different loop is also rejected on async
+routes with the static factory-failure response; cancellation/consumption is
+scheduled on its owning loop, with the same lifecycle limitation.
+
+### Runtime context diagnostic boundary
+
+The adapter guarantees that factory output is not written by the adapter into
+HTTP bodies, adapter logs, observer events, or adapter-owned telemetry, and is
+not persisted into checkpoints by the adapter. Upstream hands it to checkpointer
+config at runtime (`config["configurable"]["__pregel_runtime"].context`).
+
+Factory failures and context-bearing graph failures are replaced with static
+adapter diagnostics. Cancellation remains cancellation, not an HTTP 500:
+factory and ASGI graph cancellation are re-raised without the original message
+and with exception-chain rendering suppressed. Lock-release failure warnings
+during cancellation omit the backend exception; a release failure after normal
+ASGI stream exhaustion is sanitized before propagating to the host.
+
+This is an **adapter-output guarantee**, not an in-process secrecy boundary or a
+full upstream payload filter. Three known cases fall outside what the adapter
+can control:
+
+1. **Client-selected stream modes:** Client-selected `tasks` and `debug` stream
+   modes forward upstream task and debug payloads directly. These payloads
+   include exception text raised by graph nodes. If a node puts a context value
+   in its own exception message, upstream exposes it in those SSE data frames
+   before the adapter's sanitized terminal error frame.
+2. **Checkpointer error persistence:** When a node fails, its exception text is
+   serialized by the checkpointer (for example, `InMemorySaver` serializing a
+   pending `__error__` channel write).
+3. **Observer and application exceptions:** Observers and application code that
+   read the context from shared state (such as a `ContextVar`) and raise or log
+   it are application responsibility. Start observers execute application code
+   directly.
+
+Guidance:
+- Do not put secrets in the factory result or in exception messages of nodes.
+- Put only non-secret typed dependencies in context.
+- Keep credentials in clients the context refers to.
+
+Python's suppressed `__context__` remains inspectable. The adapter cannot redact
+exception text or logs emitted independently by third-party graph nodes, lock
+backends, callbacks, checkpointers, serializers or host instrumentation (including
+tools that inspect exception objects or traceback locals). It does not redact
+successful graph outputs or application state. Configure application and host
+diagnostics accordingly. Upstream saver visibility is a separate limitation below.
+
+### Runtime context and checkpoints
+
+The original acceptance proposal that context “never reaches checkpoint config”
+is **not** the implemented guarantee: LangGraph itself puts it into the internal
+runtime config handed to saver methods. Removing it would change upstream
+behavior and violate the checkpointer-agnostic adapter contract. Treat the saver
+as trusted application code, not a security isolation boundary.
+
+The persistence guarantee is specific to what the adapter controls: runtime
+context is not persisted into checkpoints by the adapter. Upstream passes the
+runtime config to saver methods during execution, and checkpointers serialize
+node error text if a node fails. For example, standard checkpointers like
+`InMemorySaver` serialize a failed node's exception text into a pending
+`__error__` channel write. Real compiled-graph tests cover successful checkpoint
+state, filtered metadata, channel values, and pending writes:
+
+- InMemory and Blob persist checkpoint state, filtered metadata, channel values
+  and pending writes, not the full runtime config. If a node raises an
+  exception containing context data, that exception text is serialized in
+  pending writes by upstream.
+- Postgres persists checkpoint JSONB, filtered metadata and typed channel/write
+  blobs; reserved `__` config keys are excluded from metadata promotion.
+- Cosmos persists the supplied checkpoint and metadata plus pending writes,
+  not the whole config. It does not itself filter supplied metadata.
+- Azure Table is a Platform thread-metadata store, **not a checkpoint saver**;
+  native context factories do not use it.
+
+This excludes automatic persistence by the adapter only. A graph node that
+raises context text, a custom saver, serializer, callback or reducer that copies
+context into persisted data is outside that guarantee. Follow the guidance
+above: keep factory output credential-free, keep credentials in clients the
+context refers to, and avoid placing context values into node exception messages.
+
+See [existing-graph wiring and client migration](usage.md#server-owned-runtime-context).
+
 The `LangGraphApp` constructor accepts the following parameters:
 
 ### `auth_level`
