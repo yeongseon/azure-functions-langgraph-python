@@ -307,33 +307,42 @@ async def _aiter_graph_events(
     :func:`asyncio.to_thread`, so a blocking sync generator never stalls the
     event loop between chunks (preserving incremental delivery).
     """
-    if async_mode and isinstance(graph, AsyncStreamableGraph):
-        method = execution_method if execution_method is not None else graph.astream
-        iterator = method(input_, config=config, stream_mode=stream_mode, **version_kwargs)
-        try:
+    use_async = async_mode and isinstance(graph, AsyncStreamableGraph)
+    method = (
+        execution_method
+        if execution_method is not None
+        else (graph.astream if use_async else graph.stream)
+    )
+    iterator = method(input_, config=config, stream_mode=stream_mode, **version_kwargs)
+    primary_error: BaseException | None = None
+    try:
+        if use_async:
             async for event in iterator:
                 yield event
-        finally:
-            close = getattr(iterator, "aclose", None)
-            if close is not None:
-                await close()
-        return
-
-    method = execution_method if execution_method is not None else graph.stream
-    iterator = method(input_, config=config, stream_mode=stream_mode, **version_kwargs)
-    sentinel = object()
-    try:
-        while True:
-            worker = asyncio.create_task(asyncio.to_thread(next, iterator, sentinel))
-            item = await _await_sync_worker(worker)
-            if item is sentinel:
-                break
-            yield item
+        else:
+            sentinel = object()
+            while True:
+                worker = asyncio.create_task(asyncio.to_thread(next, iterator, sentinel))
+                item = await _await_sync_worker(worker)
+                if item is sentinel:
+                    break
+                yield item
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
-        close = getattr(iterator, "close", None)
+        close = getattr(iterator, "aclose" if use_async else "close", None)
         if close is not None:
-            worker = asyncio.create_task(asyncio.to_thread(close))
-            await _await_sync_worker(worker)
+            try:
+                if use_async:
+                    await close()
+                else:
+                    worker = asyncio.create_task(asyncio.to_thread(close))
+                    await _await_sync_worker(worker)
+            except Exception:
+                if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                    raise
+                logger.error("Graph iterator cleanup failed during cancellation")
 
 
 def _format_data_event(event: Any) -> str:

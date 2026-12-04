@@ -8,6 +8,7 @@ receives only the explicit dependencies it needs — no reference to
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 import dataclasses
@@ -128,7 +129,12 @@ _LOCK_RELEASE_FAILED_DETAIL = "Thread lock could not be released"
 
 
 def _release_lock(
-    thread_lock: ThreadLock, graph_name: str, thread_id: str, token: str
+    thread_lock: ThreadLock,
+    graph_name: str,
+    thread_id: str,
+    token: str,
+    *,
+    redact_errors: bool = False,
 ) -> Exception | None:
     """Release *token* once; log and return an ``Exception`` the backend raised.
 
@@ -139,13 +145,18 @@ def _release_lock(
     try:
         thread_lock.release(graph_name, thread_id, token)
     except Exception as exc:
-        logger.exception("Graph %s thread lock release failed", graph_name)
-        return exc
+        error = RuntimeError(_LOCK_RELEASE_FAILED_DETAIL) if redact_errors else exc
+        logger.error(
+            "Graph %s thread lock release failed",
+            graph_name,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        return error
     return None
 
 
 def _release_failure_recorder(
-    graph_name: str, errors: list[Exception]
+    graph_name: str, errors: list[Exception], *, redact_errors: bool = False
 ) -> Callable[[Exception], None]:
     """Return an ``async_thread_lock`` callback that logs a raising release and records it.
 
@@ -154,8 +165,9 @@ def _release_failure_recorder(
     """
 
     def record(exc: Exception) -> None:
-        logger.error("Graph %s thread lock release failed", graph_name, exc_info=exc)
-        errors.append(exc)
+        error = RuntimeError(_LOCK_RELEASE_FAILED_DETAIL) if redact_errors else exc
+        logger.error("Graph %s thread lock release failed", graph_name, exc_info=error)
+        errors.append(error)
 
     return record
 
@@ -408,7 +420,13 @@ def handle_invoke(
         execution_error = error
     finally:
         if lock_token is not None and thread_id is not None:
-            release_error = _release_lock(thread_lock, reg.name, thread_id, lock_token)
+            release_error = _release_lock(
+                thread_lock,
+                reg.name,
+                thread_id,
+                lock_token,
+                redact_errors="context" in context_kwargs,
+            )
 
     if execution_error is not None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), execution_error)
@@ -555,16 +573,25 @@ def handle_stream(
             **version_kwargs,
             **context_kwargs,
         )
+        primary_error: BaseException | None = None
         try:
             for event in iterator:
                 serialized = dumps(event, allow_nan=False)
                 if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                     stream_error = RuntimeError("stream response exceeded max buffered size")
                     break
+        except BaseException as exc:
+            primary_error = exc
+            raise
         finally:
             close = getattr(iterator, "close", None)
             if close is not None:
-                close()
+                try:
+                    close()
+                except Exception:
+                    if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                        raise
+                    logger.error("Graph iterator cleanup failed during cancellation")
         if stream_error is None:
             check_ownership_guard(guard)
     except Exception as exc:
@@ -582,7 +609,13 @@ def handle_stream(
             _append_chunk(f"event: error\ndata: {error_payload}\n\n")
     finally:
         if lock_token is not None and thread_id is not None:
-            release_error = _release_lock(thread_lock, reg.name, thread_id, lock_token)
+            release_error = _release_lock(
+                thread_lock,
+                reg.name,
+                thread_id,
+                lock_token,
+                redact_errors="context" in context_kwargs,
+            )
 
     if release_error is not None and stream_error is None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), release_error)
@@ -681,7 +714,9 @@ async def handle_invoke_async(
                     thread_lock,
                     reg.name,
                     lock_thread_id,
-                    on_release_error=_release_failure_recorder(reg.name, release_errors),
+                    on_release_error=_release_failure_recorder(
+                        reg.name, release_errors, redact_errors="context" in context_kwargs
+                    ),
                 )
             )
         except Exception as exc:
@@ -827,7 +862,9 @@ async def handle_stream_async(
                     thread_lock,
                     reg.name,
                     lock_thread_id,
-                    on_release_error=_release_failure_recorder(reg.name, release_errors),
+                    on_release_error=_release_failure_recorder(
+                        reg.name, release_errors, redact_errors="context" in context_kwargs
+                    ),
                 )
             )
         except Exception as exc:
@@ -867,6 +904,7 @@ async def handle_stream_async(
         stream_error: BaseException | None = None
         safe_observer_call(observer, "on_run_started", ctx)
         agen = None
+        primary_error: BaseException | None = None
         try:
             try:
                 run_config, guard = guard_run_config(
@@ -886,9 +924,17 @@ async def handle_stream_async(
                         break
                 if stream_error is None:
                     check_ownership_guard(guard)
+            except BaseException as exc:
+                primary_error = exc
+                raise
             finally:
                 if agen is not None:
-                    await _aclose_async_iterator(agen)
+                    try:
+                        await _aclose_async_iterator(agen)
+                    except Exception:
+                        if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                            raise
+                        logger.error("Graph iterator cleanup failed during cancellation")
         except Exception as exc:
             error = safe_execution_error(exc, context_kwargs)
             logger.error(

@@ -230,3 +230,76 @@ async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
     with pytest.raises(asyncio.CancelledError):
         await anext(stream)
     assert "cancel-observer-canary" not in caplog.text
+
+
+@pytest.mark.parametrize("endpoint", ["invoke", "stream"])
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_classic_cancelled_graph_and_release_failure_do_not_leak_context(
+    endpoint: str,
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scenario = Scenario("classic", endpoint, async_mode)
+    release = scenario.lock.release
+
+    def fail_release(graph_name: str, thread_id: str, token: str) -> None:
+        release(graph_name, thread_id, token)
+        raise RuntimeError("release failed")
+
+    def cancelled(input: Any, *, context: Any, **kwargs: Any) -> Any:
+        try:
+            raise RuntimeError("release-context-canary")
+        except RuntimeError as exc:
+            raise asyncio.CancelledError from exc
+
+    async def acancelled(input: Any, *, context: Any, **kwargs: Any) -> Any:
+        return cancelled(input, context=context, **kwargs)
+
+    async def astream(input: Any, *, context: Any, **kwargs: Any) -> Any:
+        yield cancelled(input, context=context, **kwargs)
+
+    scenario.graph.invoke = scenario.graph.stream = cancelled
+    scenario.graph.ainvoke, scenario.graph.astream = acancelled, astream
+    monkeypatch.setattr(scenario.lock, "release", fail_release)
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(asyncio.CancelledError):
+        await scenario.run(lambda ctx: Dependencies(lambda value: value))
+    assert "release-context-canary" not in caplog.text
+
+
+@pytest.mark.parametrize("surface", ["classic", "asgi"])
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_iterator_close_error_cannot_replace_cancellation(
+    surface: str,
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Iterator:
+        def __iter__(self) -> Any:
+            return self
+
+        def __next__(self) -> Any:
+            raise asyncio.CancelledError
+
+        def __aiter__(self) -> Any:
+            return self
+
+        async def __anext__(self) -> Any:
+            raise asyncio.CancelledError
+
+        def close(self) -> None:
+            raise RuntimeError("close-cancel-context-canary")
+
+        async def aclose(self) -> None:
+            self.close()
+
+    def stream(input: Any, *, context: Any, **kwargs: Any) -> Any:
+        return Iterator()
+
+    scenario = Scenario(surface, "stream", async_mode)
+    scenario.graph.stream = scenario.graph.astream = stream
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(asyncio.CancelledError):
+        await scenario.run(lambda ctx: Dependencies(lambda value: value))
+    assert "close-cancel-context-canary" not in caplog.text
