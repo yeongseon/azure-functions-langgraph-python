@@ -114,7 +114,7 @@ own transport, lock and cancellation lifecycle.
 3. Pass validated input or upstream `Command(resume=...)`, allowed config, and
    only explicitly supported optional kwargs to the selected graph method.
    For stream, the default remains a single mode; an explicit nonempty list and
-   optional `subgraphs` are forwarded only when supported. Keep v1/v2 negotiation
+   optional `subgraphs` are forwarded only when supported. Keep version 1 and version 2 negotiation
    and distinguish unsupported versions from runtime errors; do not raise the
    dependency floor simply to satisfy a newly selected upstream example.
 4. Delegate execution to the graph exactly once. Preserve the existing ownership
