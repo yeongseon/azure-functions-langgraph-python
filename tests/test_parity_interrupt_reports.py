@@ -10,6 +10,8 @@ from pydantic import JsonValue
 import pytest
 
 from tests.test_parity_interrupt_resume import approval as approval
+from tests.test_parity_interrupt_resume import comparable_approval as comparable_approval
+from tests.test_parity_interrupt_resume import legacy_invoke as legacy_invoke
 from tests.test_parity_interrupt_resume import require_v3
 
 
@@ -85,6 +87,56 @@ def test_supported_lane_does_not_substitute_invoke(
 
     assert evidence.outcome == "blocked"
     assert evidence.diagnostics == {}
+
+
+def test_real_minimum_probe_retains_diagnostic_boundary(approval: ModuleType) -> None:
+    # Given the installed minimum graph, independent of the capability probe's result.
+    if approval.version("langgraph") != "1.0.0":
+        pytest.skip("requires installed minimum LangGraph")
+    graph, _ = approval.load_graph()
+    has_driver = callable(getattr(graph.graph, "stream_events", None))
+
+    # When the unmodified probe and report producer execute the actual graph.
+    evidence = approval.run()
+
+    # Then inherited-but-unsupported v3 activates diagnostics; an absent method does not.
+    assert evidence.outcome == "blocked"
+    assert evidence.comparisons == {"complete": False}
+    if has_driver:
+        assert evidence.blocked_reason == approval.V3_UNSUPPORTED
+        diagnostic = evidence.diagnostics["legacy_invoke"]
+        assert diagnostic["outcome"] == "pass"
+        assert diagnostic["fingerprints"]["native"] == diagnostic["fingerprints"]["hosted"]
+    else:
+        assert evidence.blocked_reason == (
+            "blocked: pinned approval driver requires graph.stream_events(version='v3')"
+        )
+        assert evidence.diagnostics == {}
+
+
+@pytest.mark.parametrize("counter", [1.0, True, "1"], ids=["float", "bool", "string"])
+def test_report_rejects_counter_type_confusion(
+    comparable_approval: ModuleType, monkeypatch: pytest.MonkeyPatch, counter: float | bool | str
+) -> None:
+    # Given real native/hosted observations differing only in the hosted counter's type.
+    approval = comparable_approval
+    hosted = approval.hosted_observations(approval.handler_transport())
+    for observation in hosted:
+        observation.events[2] = {"approval_entries": counter}
+    monkeypatch.setattr(approval, "hosted_observations", lambda call: hosted)
+
+    # When the report producer classifies the selected driver.
+    evidence = approval.run()
+
+    # Then unequal serialized evidence never passes, even if Python equality agrees.
+    result = evidence.model_dump(mode="json")
+    if evidence.diagnostics:
+        assert evidence.outcome == "blocked"
+        assert evidence.blocked_reason == approval.V3_UNSUPPORTED
+        assert evidence.comparisons == {"complete": False}
+        result = evidence.diagnostics["legacy_invoke"]
+    assert result["fingerprints"]["native"] != result["fingerprints"]["hosted"]
+    assert result["outcome"] == "fail"
 
 
 @pytest.mark.parametrize(

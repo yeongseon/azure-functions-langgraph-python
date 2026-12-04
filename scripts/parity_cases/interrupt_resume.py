@@ -193,6 +193,9 @@ def run(call: Transport | None = None) -> Evidence:
     native = [] if blocker else native_observations()
     hosted = [] if blocker else hosted_observations(call or handler_transport())
     comparisons = compare(native, hosted)
+    native_fingerprint = fingerprint([o.model_dump(mode="json") for o in native])
+    hosted_fingerprint = fingerprint([o.model_dump(mode="json") for o in hosted])
+    matches = all(comparisons.values()) and native_fingerprint == hosted_fingerprint
     diagnostics: dict[str, JsonValue] = {}
     if blocker == V3_UNSUPPORTED and version("langgraph") == "1.0.0":
         diagnostic: dict[str, JsonValue] = {
@@ -202,13 +205,14 @@ def run(call: Transport | None = None) -> Evidence:
             legacy = native_observations(legacy_invoke=True)
             actual = hosted_observations(call or handler_transport())
             legacy_comparisons = compare(legacy, actual)
+            legacy_fingerprint = fingerprint([o.model_dump(mode="json") for o in legacy])
+            actual_fingerprint = fingerprint([o.model_dump(mode="json") for o in actual])
             diagnostic.update(
-                outcome="pass" if all(legacy_comparisons.values()) else "fail",
+                outcome="pass"
+                if all(legacy_comparisons.values()) and legacy_fingerprint == actual_fingerprint
+                else "fail",
                 comparisons=dict(legacy_comparisons),
-                fingerprints={
-                    "native": fingerprint([o.model_dump(mode="json") for o in legacy]),
-                    "hosted": fingerprint([o.model_dump(mode="json") for o in actual]),
-                },
+                fingerprints={"native": legacy_fingerprint, "hosted": actual_fingerprint},
             )
         except (
             ValueError,
@@ -226,14 +230,11 @@ def run(call: Transport | None = None) -> Evidence:
     return Evidence(
         case_id="interrupt-resume",
         level="local-host" if call else "registered-handler",
-        outcome="blocked" if blocker else "pass" if all(comparisons.values()) else "fail",
+        outcome="blocked" if blocker else "pass" if matches else "fail",
         blocked_reason=blocker,
         diagnostics=diagnostics,
         comparisons=comparisons,
-        fingerprints={
-            "native": fingerprint([o.model_dump(mode="json") for o in native]),
-            "hosted": fingerprint([o.model_dump(mode="json") for o in hosted]),
-        },
+        fingerprints={"native": native_fingerprint, "hosted": hosted_fingerprint},
         environment=importlib.import_module("certify_parity").environment(),
         source_diff=(
             "Remove interactive driver from config assignment onward; attach node-entry "
