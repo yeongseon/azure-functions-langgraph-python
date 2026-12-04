@@ -3,9 +3,11 @@
 This document records the verification status of official LangGraph scenarios
 hosted through `azure-functions-langgraph` HTTP endpoints.
 
-Non-selected upstream examples are not certified. The scope is limited to the
-seven representative official Python scenarios selected in
+Non-selected upstream examples are not certified. The LangGraph roster is limited
+to the seven representative official Python scenarios selected in
 [`examples/official_langgraph_cases.json`](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/official_langgraph_cases.json).
+The manifest and adoption matrix separately record one optional LangChain probe;
+it does not expand the seven-case LangGraph aggregate or CI parity gate roster.
 No universal upstream coverage, exhaustive census, provider matrix, or cloud
 certification is claimed.
 
@@ -81,9 +83,9 @@ Agents certification.
 - **Upstream source**: [Quickstart, Build a basic agent, Python OpenAI fence](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
 - **License**: MIT, Copyright (c) 2025 LangChain; retained source and notice in `scripts/upstream_baselines/langchain_create_agent.*`.
 - **Status on main**: **substituted-partial**, separately recorded in manifest `adoption_cases`, not part of the seven-case aggregate or its CI parity gate roster.
-- **Verified scope**: Candidate wheel `0.16.0` built at base `e9b9aea`, Python `3.11.15`, installed-wheel registered handlers and authenticated Core Tools `4.8.0` local hosts with Azurite `3.35.0` on 2026-12-04. Direct `agent.invoke` and `agent.stream(stream_mode="values")` match complete normalized messages/tool arguments/results/linkage and ordered buffered SSE, including a no-context/no-tool control. Generated message IDs alone are normalized; tool-call IDs are compared.
+- **Verified scope**: Candidate wheel `0.16.0` built at base `e9b9aea`, Python `3.11.15`, installed-wheel registered handlers and authenticated Core Tools `4.8.0` local hosts with Azurite `3.35.0` on 2026-12-04. Direct and registered-handler execution share one compiled agent instance; the Core Tools worker compiles its own instance from the same pinned fixture and substituted-model loader. Direct `agent.invoke` and `agent.stream(stream_mode="values")` match complete normalized messages/tool arguments/results/linkage, including a no-context/no-tool control. Native values and iterator exhaustion map to comparison `data`/`end` events; hosted events are parsed from buffered SSE. Native execution is not SSE. Generated message IDs alone are normalized; tool-call IDs are compared.
 - **Dependency lanes**: Current LangChain `1.5.2`, LangGraph `1.2.25`, core `1.8.4`, prebuilt `1.1.3`, SDK `0.4.14`, checkpoint `4.3.2`; minimum LangGraph probe uses LangChain `1.0.0`, LangGraph `1.0.0`, core `1.0.0`, prebuilt `1.0.8`, SDK `0.2.15`, checkpoint `2.1.2`. Both use Azure Functions `1.26.0`, Pydantic `2.14.4`, LangSmith `0.16.8`. This is not all-package-floor certification. LangChain `1.5.2` cannot resolve with LangGraph `1.0.0` because it requires `>=1.2.12,<1.3.0`. Base floors are unchanged and LangChain remains optional for end users.
-- **Substitution and limits**: Original `openai:gpt-6.1-sol` initialization is replaced by a deterministic `WeatherModel`; original tool, system prompt and agent construction are retained. The final fake response reads the actual tool result, not a second canned weather answer. No original-provider execution, credentials, Azure, middleware, structured output, persistence, runtime context (#1162), multi-mode streams (#1163), stream resume (#1164), or incremental delivery claim. The chosen basic source contains no middleware or structured response schema. Old `tool_calling_agent` and its distinct OpenAPI coverage are preserved.
+- **Substitution and limits**: Original `openai:gpt-6.1-sol` initialization is replaced by a deterministic `WeatherModel`; original tool, system prompt and agent construction are retained. The original demo invoke and `.content_blocks` print are omitted from construction; the probe invokes the weather input but omits that print. The final fake response reads the actual tool result, not a second canned weather answer. No original-provider execution, credentials, Azure, middleware, structured output, persistence, runtime context (#1162), multi-mode streams (#1163), stream resume (#1164), or incremental delivery claim. The chosen basic source contains no middleware or structured response schema. Old `tool_calling_agent` and its distinct OpenAPI coverage are preserved.
 - **Reproduction and evidence**: [Testing guide](testing.md#langchain-create-agent-no-context-adoption-probe); optional imports skip cleanly in base dependency lanes. Corrupted hosted arguments, result, tool-call linkage, control and terminal events must fail. Original-provider integration pin/acceptance remains pending; offline requirements do not install `langchain-openai`.
 
 ### Basic StateGraph (`basic-stategraph`)

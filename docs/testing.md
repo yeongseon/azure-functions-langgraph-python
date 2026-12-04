@@ -6,8 +6,10 @@ This is a deterministic **substituted-partial** adoption probe, not original-pro
 or Azure certification. The official basic weather agent is pinned to the Python
 OpenAI fence in [Quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx),
 revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`, with the MIT notice retained.
-Only model initialization is substituted and the demo invoke/print moved into the
-probe. `get_weather`, `create_agent`, its tools and system prompt are unchanged.
+Only model initialization is substituted in the retained construction.
+The original demo invoke and `.content_blocks` print are omitted from construction;
+the probe invokes the weather input itself but does not execute that print.
+`get_weather`, `create_agent`, its tools and system prompt are unchanged.
 The selected source has no middleware or structured-output schema.
 
 Recorded on 2026-12-04, Python `3.11.15`, candidate adapter `0.16.0` built at base
@@ -33,8 +35,13 @@ The source hash is
 `4d04f46439ad756548e1de1643cefed755541a6e71470b8db0d0ade49aa7c193`.
 Every recorded handler/host report has equal native/hosted fingerprint
 `b62790a4bcef6be559242eaae8d0d6e8990bc523c2b52676113ab425083cce8d`.
-Reports contain actual normalized native/hosted invoke messages and values SSE,
-six comparison verdicts, complete installed versions, and (for host) worker-version
+The registered-handler comparison shares the direct path's compiled agent instance.
+The Core Tools worker compiles a separate instance from the same pinned fixture
+and substituted-model loader, under the compared dependency inventory.
+Reports contain normalized native/hosted invoke messages and comparison events:
+native values are mapped to `data` events and iterator exhaustion to `end`, while
+hosted events are parsed from buffered SSE. Native execution does not produce SSE.
+Reports also contain six comparison verdicts, complete installed versions, and (for host) worker-version
 matching for every package present in the native environment (worker-only packages
 are not rejected) and owned-process cleanup evidence. Weather state contains the original
 human turn, `get_weather(city="San Francisco")` call, matching `ToolMessage` with
