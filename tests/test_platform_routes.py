@@ -1034,6 +1034,32 @@ class TestThreadsDelete:
         assert resp.status_code == 404
 
 
+@pytest.mark.parametrize("endpoint", ["search", "count"])
+@pytest.mark.parametrize(
+    "body_bytes",
+    [
+        pytest.param(b"null", id="null"),
+        pytest.param(b"[1,2]", id="array"),
+        pytest.param(b'"abc"', id="string"),
+        pytest.param(b"123", id="integer"),
+    ],
+)
+def test_threads_non_object_json_400(
+    endpoint: str, body_bytes: bytes, store: InMemoryThreadStore
+) -> None:
+    app = _build_platform_app(graphs={"agent": FakeCompiledGraph()}, store=store)
+    fn = _get_fn(app.function_app, f"aflg_platform_threads_{endpoint}")
+    req = func.HttpRequest(
+        method="POST",
+        url=f"/api/threads/{endpoint}",
+        body=body_bytes,
+        headers={"Content-Type": "application/json"},
+    )
+    resp = fn(req)
+    assert resp.status_code == 400
+    assert "JSON object" in json.loads(resp.get_body())["detail"]
+
+
 class TestThreadsSearch:
     def test_search_all(self, graph: FakeCompiledGraph, store: InMemoryThreadStore) -> None:
         app = _build_platform_app(graphs={"agent": graph}, store=store)
@@ -1138,36 +1164,6 @@ class TestThreadsSearch:
         req = _post_request("/api/threads/search", {"sort_by": "created_at"})
         resp = fn(req)
         assert resp.status_code == 501
-
-    @pytest.mark.parametrize(
-        "body_bytes,desc",
-        [
-            (b"null", "null"),
-            (b"[1,2]", "array"),
-            (b'"abc"', "string"),
-            (b"123", "integer"),
-        ],
-    )
-    def test_search_non_object_json_400(
-        self,
-        graph: FakeCompiledGraph,
-        store: InMemoryThreadStore,
-        body_bytes: bytes,
-        desc: str,
-    ) -> None:
-        """Valid JSON that is not an object must return 400."""
-        app = _build_platform_app(graphs={"agent": graph}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_threads_search")
-        req = func.HttpRequest(
-            method="POST",
-            url="/api/threads/search",
-            body=body_bytes,
-            headers={"Content-Type": "application/json"},
-        )
-        resp = fn(req)
-        assert resp.status_code == 400, f"Expected 400 for {desc}"
-        assert "JSON object" in json.loads(resp.get_body())["detail"]
 
     def test_search_invalid_status_422(
         self,
@@ -1287,36 +1283,6 @@ class TestThreadsCount:
         body = resp.get_body()
         assert json.loads(body) == 1
         assert body == b"1"  # Raw integer, not wrapped
-
-    @pytest.mark.parametrize(
-        "body_bytes,desc",
-        [
-            (b"null", "null"),
-            (b"[1,2]", "array"),
-            (b'"abc"', "string"),
-            (b"123", "integer"),
-        ],
-    )
-    def test_count_non_object_json_400(
-        self,
-        graph: FakeCompiledGraph,
-        store: InMemoryThreadStore,
-        body_bytes: bytes,
-        desc: str,
-    ) -> None:
-        """Valid JSON that is not an object must return 400."""
-        app = _build_platform_app(graphs={"agent": graph}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_threads_count")
-        req = func.HttpRequest(
-            method="POST",
-            url="/api/threads/count",
-            body=body_bytes,
-            headers={"Content-Type": "application/json"},
-        )
-        resp = fn(req)
-        assert resp.status_code == 400, f"Expected 400 for {desc}"
-        assert "JSON object" in json.loads(resp.get_body())["detail"]
 
     def test_count_invalid_status_422(
         self,
@@ -2346,6 +2312,21 @@ class _FakeCopyRaisingCheckpointerGraph:
         yield {"data": "chunk"}
 
 
+@pytest.mark.parametrize("endpoint", ["wait", "stream"])
+def test_threadless_non_object_json_400(endpoint: str, store: InMemoryThreadStore) -> None:
+    app = _build_platform_app(graphs={"agent": FakeCompiledGraph()}, store=store)
+    fn = _get_fn(app.function_app, f"aflg_platform_runs_{endpoint}_threadless")
+    req = func.HttpRequest(
+        method="POST",
+        url=f"/api/runs/{endpoint}",
+        body=b"[1, 2, 3]",
+        headers={"Content-Type": "application/json"},
+    )
+    resp = fn(req)
+    assert resp.status_code == 400
+    assert "JSON object" in json.loads(resp.get_body())["detail"]
+
+
 class TestRunsWaitThreadless:
     """POST /runs/wait — threadless execution without a thread."""
 
@@ -2404,23 +2385,6 @@ class TestRunsWaitThreadless:
         assert resp.status_code == 400
         data = json.loads(resp.get_body())
         assert "Invalid JSON" in data["detail"]
-
-    def test_non_dict_json_body_returns_400(self, store: InMemoryThreadStore) -> None:
-        g = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"agent": g}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_runs_wait_threadless")
-
-        req = func.HttpRequest(
-            method="POST",
-            url="/api/runs/wait",
-            body=b"[1, 2, 3]",
-            headers={"Content-Type": "application/json"},
-        )
-        resp = fn(req)
-        assert resp.status_code == 400
-        data = json.loads(resp.get_body())
-        assert "JSON object" in data["detail"]
 
     def test_graph_error_returns_500(self, store: InMemoryThreadStore) -> None:
         class FailingGraph:
@@ -2633,23 +2597,6 @@ class TestRunsStreamThreadless:
         )
         resp = fn(req)
         assert resp.status_code == 400
-
-    def test_non_dict_json_body_returns_400(self, store: InMemoryThreadStore) -> None:
-        g = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"agent": g}, store=store)
-        fa = app.function_app
-        fn = _get_fn(fa, "aflg_platform_runs_stream_threadless")
-
-        req = func.HttpRequest(
-            method="POST",
-            url="/api/runs/stream",
-            body=b"[1, 2, 3]",
-            headers={"Content-Type": "application/json"},
-        )
-        resp = fn(req)
-        assert resp.status_code == 400
-        data = json.loads(resp.get_body())
-        assert "JSON object" in data["detail"]
 
     def test_not_streamable_returns_501(self, store: InMemoryThreadStore) -> None:
         """Graph without stream() returns 501."""

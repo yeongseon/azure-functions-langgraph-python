@@ -44,3 +44,29 @@ def test_wheel_config_collects_runtime_but_not_repository_tooling(tmp_path: Path
     # Then the runtime test survives and source tooling is never imported.
     assert result.returncode == 0, result.stdout + result.stderr
     assert "6 tests collected" in result.stdout
+
+
+def test_workflow_validator_tests_collect_without_repository_imports(tmp_path: Path) -> None:
+    # Given the wheel configuration, which omits the repository from pythonpath.
+    root = Path(__file__).resolve().parents[1]
+    # When collecting the validator tests alone, without other modules seeding tools.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-c",
+            str(root / "tools/wheel-tests.ini"),
+            "--import-mode=importlib",
+            "-p",
+            "no:cacheprovider",
+            "--collect-only",
+            str(root / "tests/test_table_integration_workflow.py"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # Then collection succeeds independently of full-suite import order.
+    assert result.returncode == 0, result.stdout + result.stderr

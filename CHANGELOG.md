@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.16.0](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.15.0...v0.16.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **native:** resume interrupted graphs with structured invoke responses ([#1133](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1133))
+
+### Bug Fixes
+
+* **native:** opt Functional API graphs into JSON invoke and scalar state ([#1134](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1134)) ([8bed501](https://github.com/yeongseon/azure-functions-langgraph-python/commit/8bed501bbef98c2ac6f8626e3e7ec59b0ddc24ed))
+* **native:** resume interrupted graphs with structured invoke responses ([#1133](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1133)) ([3d8e95f](https://github.com/yeongseon/azure-functions-langgraph-python/commit/3d8e95f6a805fa26957486e77ba629a9a83d6a71))
+
 ## [0.15.0](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.14.2...v0.15.0) (2026-12-01)
 
 

@@ -1,4 +1,4 @@
-# Functional API task parity: blocked locally
+# Functional API task parity: opt-in native JSON
 
 This is the manifest's `functional-task` case for [the Functional API issue](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1115),
 not a new public API or a StateGraph adaptation. Azure is **not covered: no authorization**.
@@ -17,7 +17,24 @@ The whole retained fixture SHA-256 is
 `ce4b2da999afa337199dbea0afff2e9400c21caa3f1412a43542c76f8074580b`;
 the probe refuses a changed fixture until provenance is reverified.
 
-## Reproduction and observable mismatches
+## Current registered-handler contract
+
+The source implementation for [native JSON support](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1132)
+registers the unchanged workflow with `native_json=True`. Its handler tests
+verify input `3` produces output `6`, GET state returns scalar values `6`, and
+explicit null on the same thread returns the completed result `6`. No native
+preseed is used. Missing input and both envelope keys must return 422; missing,
+malformed, mismatched and unexpectedly permissive transports cannot pass.
+
+The hosted comparison does not inspect saved task writes or replay a historical
+checkpoint. Those remain native-only baseline observations. Historical replay
+needs a selected `checkpoint_id`, which the default native config allowlist
+rejects unless explicitly admitted by the registration. Same-thread null
+continuation is not evidence of historical replay, task re-execution or restart
+recovery. The optional host staging uses the same flag, but no fresh installed-wheel
+Core Tools or Azure result is claimed by this source change.
+
+## Historical reproduction before the opt-in
 
 Native `my_workflow.invoke(3, {'configurable': {'thread_id': 'workflow-1'}})`
 returns `6`. The task's saved `__return__` write is `6`, final snapshot values
@@ -33,11 +50,12 @@ from azure_functions_langgraph import LangGraphApp
 from functional_task import my_workflow
 
 langgraph_app = LangGraphApp()
-langgraph_app.register(graph=my_workflow, name="official_functional")
+langgraph_app.register(graph=my_workflow, name="official_functional", native_json=True)
 app = langgraph_app.function_app
 ```
 
-Registration succeeds: this is **not** a protocol/type rejection. However:
+Registration succeeds: this was **not** a protocol/type rejection. Without the
+new flag (including the historical wheels), the following mismatches apply:
 
 | Probe | Native | Registered handler / local host |
 | --- | --- | --- |
@@ -69,19 +87,19 @@ make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-
 ```
 
 Use the actual wheel from `make build`. Omit `--local-host` for the cheaper
-native/registered-handler reproduction. Each command intentionally exits nonzero
-while parity is blocked. `parity.json`, optional `local-host.json`, resolved package
-inventories and `parity-summary.json` distinguish a reproduced blocker from an
-unexpected failure. Missing/malformed evidence, altered fixture/results, and even
-an unexpected successful response cannot count as completed parity. The current
-case does not implement a successful hosted task-result probe; a future fix needs
-that probe before promotion.
+native/registered-handler comparison. Published wheels lacking `native_json` use
+their legacy registration and record blocked evidence rather than aborting on an
+unsupported keyword; historical reports below retain their original findings.
+`parity.json`, optional `local-host.json`, resolved package inventories
+and `parity-summary.json` record only evidence actually collected. Complete
+scalar/state/continuation comparisons plus invalid-envelope rejection are required;
+this does not certify hosted task-write inspection or historical checkpoint replay.
 
 The host launcher uses the existing owned-process Core Tools/Azurite lifecycle,
 function-key refusal checks, installed-worker inventory comparison and cleanup.
 No Azure level or original-provider parity is implied by these local checks.
 
-## Recorded local evidence
+## Historical local evidence
 
 On 2026-12-02 (UTC reported by the host), both **published 0.14.2** and the
 **candidate 0.15.0 wheel** reproduced every mismatch above at registered-handler
