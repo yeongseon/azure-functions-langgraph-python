@@ -11,6 +11,10 @@ import sys
 from types import ModuleType
 from typing import Any
 
+if __name__ == "__main__" and {"-h", "--help"}.intersection(sys.argv):
+    print("Usage: certify_upstream_examples.py EXAMPLE [--parity --evidence PATH]")
+    raise SystemExit(0)
+
 if (
     __name__ == "__main__"
     and sys.argv[1:2] == ["official_langchain_agent"]

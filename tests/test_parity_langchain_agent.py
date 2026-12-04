@@ -310,8 +310,9 @@ def test_host_cli_argument_error_invalidates_previous_pass(
     assert not path.exists()
 
 
+@pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
 def test_host_help_preserves_previous_evidence(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, runner: str
 ) -> None:
     path = tmp_path / "host.json"
     previous = '{"outcome":"pass"}'
@@ -319,9 +320,34 @@ def test_host_help_preserves_previous_evidence(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["certify_upstream_host.py", "official_langchain_agent", "--evidence", str(path), "--help"],
+        [runner, "official_langchain_agent", "--evidence", str(path), "--help"],
+    )
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
+    assert result.value.code == 0
+    assert path.read_text() == previous
+
+
+def test_unrelated_host_evidence_named_like_adoption_survives(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "official_langchain_agent"
+    previous = '{"outcome":"pass"}'
+    path.write_text(previous)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "certify_upstream_host.py",
+            "official_langgraph_basic",
+            "--evidence",
+            path.name,
+            "--host-port",
+            "bad",
+        ],
     )
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
-    assert result.value.code == 0
+    assert result.value.code == 2
     assert path.read_text() == previous

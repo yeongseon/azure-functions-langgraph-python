@@ -23,14 +23,21 @@ import time
 from typing import Any
 
 if __name__ == "__main__":
-    if "official_langchain_agent" in sys.argv[1:] and not {"-h", "--help"}.intersection(sys.argv):
-        for option, value in zip(sys.argv[1:], sys.argv[2:]):
-            if option == "--evidence" and not value.startswith("-"):
-                Path(value).unlink(missing_ok=True)
-        for option in sys.argv[1:]:
-            if option.startswith("--evidence=") and option.removeprefix("--evidence="):
-                Path(option.removeprefix("--evidence=")).unlink(missing_ok=True)
-    parser = argparse.ArgumentParser(description=__doc__)
+    early = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    early.add_argument("example", nargs="?")
+    early.add_argument("--evidence", action="append", nargs="?")
+    early.add_argument("--host-port")
+    early.add_argument("--storage-port")
+    early.add_argument("--parity", action="store_true")
+    early.add_argument("--true-streaming", action="store_true")
+    early_args, _ = early.parse_known_args()
+    if early_args.example == "official_langchain_agent" and not {"-h", "--help"}.intersection(
+        sys.argv
+    ):
+        for evidence_path in early_args.evidence or []:
+            if evidence_path is not None:
+                Path(evidence_path).unlink(missing_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "example",
         choices=(
@@ -43,12 +50,17 @@ if __name__ == "__main__":
             "official_langgraph_streaming",
         ),
     )
-    parser.add_argument("--host-port", type=int, default=7571)
-    parser.add_argument("--storage-port", type=int, default=15000)
+    parser.add_argument("--host-port", default="7571")
+    parser.add_argument("--storage-port", default="15000")
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--parity", action="store_true")
     parser.add_argument("--true-streaming", action="store_true")
     cli_args = parser.parse_args()
+    try:
+        cli_args.host_port = int(cli_args.host_port)
+        cli_args.storage_port = int(cli_args.storage_port)
+    except ValueError:
+        parser.error("host and storage ports must be integers")
 
 from certify_primary_examples import _run
 from certify_upstream_examples import message_contents
