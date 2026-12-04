@@ -1,6 +1,6 @@
 # Examples Inventory and Decision Record
 
-This document records the full inventory, reference graph, verification coverage, and lifecycle decisions for every directory in `examples/`. It serves as the maintainer decision log for issue #1122.
+This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122: no example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
 
 Consolidation under issue #1122 follows one governing rule: do not delete or retire custom examples until equivalent official upstream replacements pass verification on installed wheels and live Azure hosts. Removing examples prematurely risks breaking adapter coverage, regression fixtures, or contributor reservations.
 
@@ -10,18 +10,19 @@ Work on examples must respect contributor-reserved issues and active pull reques
 
 - **Issue #818**: Reserved for outside contributors. Covers an offline example for streaming disconnects and cancellation. An outside contributor has requested assignment to build an offline streaming walkthrough (claim pending maintainer response). No maintainer automation or consolidation task may claim, overlap, or duplicate this work.
 - **Issue #819 and PR #828**: Reserved for outside contributors. PR #828 adds a newcomer-friendly examples guide in `docs/examples/index.md`, a Makefile check target (`make docs-examples-check`), navigation entry in `mkdocs.yml`, and link checker in `tools/check_example_navigation.py`. PR #828's checker requires every `examples/*/README.md` in the repository to appear in the guide. Running that check against the current repository fails with eight unlisted examples (`e2e_durable_app`, `e2e_topology_app`, `existing_function_app`, `official_langgraph_conversation`, `platform_thread_isolation`, `run_observer_offline_proof`, `service_bus_sessions`, `streaming_authorization`) because PR #828 currently lists only 25 examples. This dependency must be coordinated with the contributor on #819 / #828 before merging. This maintainer inventory stays disjoint from PR #828. It lives in `docs/examples-inventory.md` without editing `mkdocs.yml` or `examples/README.md`, and prevents premature deletions that would break PR #828's link validation.
-- **PR #1144**: Adds `docs/upstream-compatibility.md` for upstream compatibility tracking. Kept separate from this inventory.
-- **PR #1141**: Adds upstream parallel-send parity testing. Kept separate from this inventory.
+- **Merged PR #1144**: Added the [upstream compatibility matrix](upstream-compatibility.md), which is authoritative for the seven selected scenarios and their evidence limits. Calculator tests substitute a fake model; original Postgres/provider conversation parity is blocked. Functional tasks and interrupt/resume have registered-handler evidence, streaming updates have local-host evidence, and none establishes a new Azure replacement run.
+- **Merged PR #1141**: Added standalone parallel-Send parity tests. Shared aggregate-certifier integration remains separate; no Core Tools or Azure execution is claimed.
+- **Merged PRs #1136, #1139 and #1142**: Installed-wheel parity gates, tutorial cleanup and Python 3.15 probe documentation are current repository state, not active reservations. Contributor claims below are a dated snapshot and must be rechecked before any later move or deletion.
 
 ## Decisions Summary
 
 The inventory classifies each directory under one of five decisions:
 
-- **keep**: Retain permanently as a core quickstart, verified upstream parity benchmark, unique Azure architecture blueprint, or essential cloud release fixture.
+- **keep**: Retain for its current distinct purpose; this is not permanent approval or a stability promotion.
 - **candidate-replace-by-upstream**: Candidate for replacement once an official upstream scenario is verified on installed wheels and live hosts.
 - **merge**: Utility or tool candidate for consolidation into repository root scripts or tools.
 - **move-to-tests**: Verification harness candidate for migration into test fixtures.
-- **remove**: Confirmed redundant example ready for immediate deletion (none at this stage, because upstream replacements remain unverified).
+- **remove**: Confirmed redundant example ready for deletion (none proposed here; the current evidence does not meet the replacement conditions below).
 
 | Directory | Decision | Primary Role | Verification Coverage |
 | --- | --- | --- | --- |
@@ -65,7 +66,7 @@ The inventory classifies each directory under one of five decisions:
 
 ### Shared CI and Release Coverage
 
-Unless an entry specifies an internal test app or utility script, example applications and unit suites are exercised by the baseline CI workflow (`.github/workflows/ci-test.yml`) and verified against installed candidate wheels by the release packaging suite (`wheel-tests` in `.github/workflows/publish.yml`). Entries below highlight dedicated workflows (such as real-Azure e2e, Table integration, or primary example certification) where applicable.
+The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tests. The release `wheel-tests` job (`.github/workflows/publish.yml`) runs the suite against the installed wheel; it does not install or host every example application. Example-specific clean-install and host checks are limited to the lanes listed below. “Primary certification” in the summary means published/candidate clean-install checks, not Azure certification. Historical Azure observations do not certify the current candidate.
 
 ### async_agent
 
@@ -101,7 +102,7 @@ Unless an entry specifies an internal test app or utility script, example applic
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
 - **External Links**: `https://learn.microsoft.com/azure/ai-services/openai/`
 - **Verification Tier**: Certified primary example. Covered by installed-wheel validation, offline model mode switching tests, deployment doc tests, and smoke tests.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open PR #1136 touches the shared `scripts/certify_primary_examples.py` script and install certification tests; keep edits disjoint.
+- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. The shared certification changes from PR #1136 are merged.
 - **Decision**: keep.
 - **Reason**: Core Azure AI reference required by the repository scope. Issue #1122 explicitly mandates keeping Azure OpenAI agent examples.
 
@@ -118,7 +119,7 @@ Unless an entry specifies an internal test app or utility script, example applic
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
 - **External Links**: `https://langchain-ai.github.io/langgraph/how-tos/memory/manage-conversation-history/`
 - **Verification Tier**: Certified primary example. Verified by behavioural unit tests, model mode tests, and installed-wheel import certification.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open PR #1136 touches the shared `scripts/certify_primary_examples.py` script and install certification tests; keep edits disjoint.
+- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. The shared certification changes from PR #1136 are merged.
 - **Decision**: candidate-replace-by-upstream.
 - **Reason**: Per issue #1113, true upstream replacement requires demonstrating parity with the official example's declared PostgreSQL checkpointer and model provider configuration on installed candidate wheels and live Azure. In-memory and Azure Blob substitution evidence (such as the existing fake/Blob adaptation) must be recorded separately and cannot qualify as original parity evidence for deleting custom `conversation_memory`.
 - **Evidence Required Before Deletion**:
@@ -172,7 +173,7 @@ Unless an entry specifies an internal test app or utility script, example applic
   - CI Workflows: `.github/workflows/ci-host-lanes.yml`, `.github/workflows/e2e-azure.yml`, `.github/workflows/publish.yml`
   - Makefile: `Makefile` (`make host-lanes`, `make e2e-local`, `make e2e-azure`)
 - **External Links**: `https://learn.microsoft.com/azure/azure-functions/functions-scale#consumption-plan`
-- **Verification Tier**: Full real-Azure live deployment and live HTTP execution gate. Builds the wheel from the active release ref and exercises the deployed endpoints in Azure, including the two-app lock contention suite.
+- **Verification Tier**: Release-gating real-Azure execution of the candidate wheel on the 1.x Y1 path, including two-app lock contention and a separate streaming app. The 2.x and topology lanes are opt-in, not publish gates.
 - **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open draft PR #972 proposes a weekly scheduled caller for the Azure certification workflow (`.github/workflows/e2e-azure.yml`) that deploys this fixture.
 - **Decision**: keep.
 - **Reason**: Essential release-gating fixture. Issue #1122 explicitly forbids deleting end-to-end or certification fixtures simply because they are not public tutorials.
@@ -209,7 +210,7 @@ Unless an entry specifies an internal test app or utility script, example applic
 - **Verification Tier**: Offline build and export tests (`tests/test_topology_azure_app.py`) run in storage-enabled CI jobs; opt-in cloud smoke deployment runs in `.github/workflows/e2e-azure.yml` when `certify_topology` input is explicitly enabled (release publish workflow leaves it disabled).
 - **Open PRs and Contributor Claims**: None.
 - **Decision**: keep.
-- **Reason**: Essential cloud certification fixture for network and host binding verification.
+- **Reason**: Retained opt-in topology smoke fixture. Its artifact is not release certification.
 
 ### existing_function_app
 
@@ -313,7 +314,7 @@ Unless an entry specifies an internal test app or utility script, example applic
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`, `make validate-official-examples`)
 - **External Links**: `https://docs.langchain.com/oss/python/langgraph/graph-api-state`, `https://github.com/langchain-ai/docs`, `https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx`
 - **Verification Tier**: Verified upstream benchmark. Validated on source tree and installed candidate wheels in automated CI suites; local Functions host execution via Core Tools is opt-in (`--local-host` flag in `scripts/certify_primary_examples.py`). Includes documented one-off manual Azure deployments (2026-11-05 and 2026-11-26 re-verification), which are separate historical evidence and not part of an automated Azure CI or release gate.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open PR #1136 touches the shared `scripts/certify_primary_examples.py` script and install certification tests; PR #1142 adds Python 3.15 probe commands installing its `requirements.txt` and executing `upstream_graph.py`; PR #1144 adds upstream compatibility documentation.
+- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. PRs #1136, #1142 and #1144 are merged; their certification, Python 3.15 probe and compatibility documentation are current state.
 - **Decision**: keep.
 - **Reason**: The official reference baseline for all upstream compatibility verification.
 
@@ -330,9 +331,9 @@ Unless an entry specifies an internal test app or utility script, example applic
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`, `make validate-official-examples`)
 - **External Links**: `https://docs.langchain.com/oss/python/langgraph/add-memory`, `https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx`, `https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/LICENSE`
 - **Verification Tier**: Certified upstream benchmark on installed wheels in automated CI suites; local Azurite Functions host execution is opt-in (`--local-host` flag in `scripts/certify_primary_examples.py`). Includes a documented one-off manual Azure deployment (2026-11-26), which is separate historical evidence and not part of an automated Azure CI or release gate.
-- **Open PRs and Contributor Claims**: Open PR #1136 modifies shared certification scripts and install certification tests (`scripts/certify_primary_examples.py`, `tests/test_example_install_certification.py`, `tests/test_shared_parity.py`); PR #1144 links to this example's recorded evidence; keep consolidation changes disjoint.
+- **Open PRs and Contributor Claims**: None identified. PRs #1136 and #1144 are merged; shared certification and compatibility documentation must remain synchronized with any future consolidation.
 - **Decision**: keep.
-- **Reason**: Authoritative upstream reference for persistent conversation memory.
+- **Reason**: Retained upstream-derived conversation adaptation with fake-model/Blob evidence, not original Postgres/provider parity; see the [compatibility matrix](upstream-compatibility.md#conversation-memory-with-postgres-conversation-postgres).
 
 ### openapi_bridge
 
@@ -400,7 +401,7 @@ Unless an entry specifies an internal test app or utility script, example applic
 - **Verification Tier**: Dedicated behavioural tests verifying concurrent thread isolation.
 - **Open PRs and Contributor Claims**: None.
 - **Decision**: keep.
-- **Reason**: Proves concurrency and tenant safety for platform compatibility endpoints.
+- **Reason**: Protects state separation between thread IDs. Thread separation is not authenticated tenant ownership; applications must authorize access.
 
 ### postgres_checkpoint_production
 
@@ -448,8 +449,8 @@ Unless an entry specifies an internal test app or utility script, example applic
   - CI Workflows: `.github/workflows/ci-table-integration.yml`, `examples-published-onboarding` and `examples-candidate-wheel` in `.github/workflows/ci-test.yml`
   - Makefile: `Makefile` (`make test-table`, `make certify-examples-published`, `make certify-examples-candidate`)
 - **External Links**: `https://learn.microsoft.com/azure/architecture/`
-- **Verification Tier**: Highest tier. Validated in integration workflows with Azurite (`.github/workflows/ci-table-integration.yml`), certified on installed candidate wheels, and covered by extensive behavioural test suites. Includes documented 2026-11-24 Flex Consumption live Azure deployment evidence and 2026-11-26 live worker-turnover evidence (`docs/production-reference.md`), which are separate manual runs outside release certification.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open PR #1136 touches the shared `scripts/certify_primary_examples.py` script and install certification tests; keep edits disjoint.
+- **Verification Tier**: Azurite integration, installed-wheel checks and behavioural tests. Documented 2026-11-24 Flex Consumption and 2026-11-26 worker-turnover observations (`docs/production-reference.md`) are separate manual runs outside release certification, not a general production guarantee.
+- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. The shared certification changes from PR #1136 are merged.
 - **Decision**: keep.
 - **Reason**: Primary production blueprint for enterprise deployments, referenced throughout repo documentation and CI.
 
@@ -528,7 +529,7 @@ Unless an entry specifies an internal test app or utility script, example applic
 ### service_bus_sessions
 
 - **Directory**: `examples/service_bus_sessions`
-- **Unique Learning Purpose**: Demonstrates ordering guarantees using Azure Service Bus Sessions. Maps queue session IDs directly to LangGraph `thread_id` parameters, ensuring FIFO per-conversation execution across concurrent function app instances.
+- **Unique Learning Purpose**: Demonstrates Service Bus session-to-thread mapping. Broker session ownership provides ordering within a session; checkpoint ownership, retry idempotency, and other writers still require application-level policy. Unit dispatch tests do not certify cross-instance FIFO execution.
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_service_bus_sessions_example.py`, `tests/test_storage_example_startup.py`
   - Docs: `mkdocs.yml`
@@ -555,7 +556,7 @@ Unless an entry specifies an internal test app or utility script, example applic
   - Makefile: `Makefile` (`make host-smoke`)
 - **External Links**: `https://langchain-ai.github.io/langgraph/`
 - **Verification Tier**: Extensive beginner walkthrough tests, tutorial smoke tests, and onboarding contract suites.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open PR #1139 adds `examples/simple_agent/.funcignore` and changes onboarding tutorial files; keep inventory edits disjoint.
+- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. Tutorial cleanup PR #1139 is merged.
 - **Decision**: keep.
 - **Reason**: The single minimal Quickstart required by issue #1122 acceptance criteria ("Keep one minimal Quickstart...").
 
@@ -606,7 +607,7 @@ Unless an entry specifies an internal test app or utility script, example applic
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
 - **External Links**: `https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx`
 - **Verification Tier**: Certified primary example. behavioural tests assert tool execution and argument passing using deterministic fake mode.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist. Open PR #1136 touches the shared `scripts/certify_primary_examples.py` script and install certification tests; keep edits disjoint.
+- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. The shared certification changes from PR #1136 are merged.
 - **Decision**: candidate-replace-by-upstream.
 - **Reason**: Candidate for replacement by the official LangGraph calculator tools example (`calculator-tools` in `examples/official_langgraph_cases.json`). However, per issue #1112, true upstream replacement requires demonstrating tool-calling parity with the official declared provider on installed candidate wheels and live Azure. Fake-model regression runs must be recorded separately as `substituted-partial` and cannot qualify as original provider parity evidence for deleting custom `tool_calling_agent`.
 - **Evidence Required Before Deletion**:
@@ -617,7 +618,7 @@ Unless an entry specifies an internal test app or utility script, example applic
 ### true_streaming_agent
 
 - **Directory**: `examples/true_streaming_agent`
-- **Unique Learning Purpose**: Demonstrates true token-by-token streaming over HTTP using ASGI or custom chunked streaming handlers, contrasting with standard buffered SSE.
+- **Unique Learning Purpose**: Demonstrates incremental HTTP delivery with `StreamingLangGraphApp`, contrasting with standard buffered SSE. The deterministic graph emits chunks, not live LLM tokens; token-provider parity is not claimed.
 - **References**:
   - Tests: `examples/true_streaming_agent/test_client.py`, `tests/e2e/test_true_streaming_e2e.py`, `tests/test_examples_smoke.py`, `tests/test_release_workflow_pins.py`, `tests/test_true_streaming_example.py`
   - Docs: `docs/adapter-reference.md`, `docs/roadmap.md`, `docs/testing-streaming-parity.md`, `docs/usage.md`, `mkdocs.yml`
