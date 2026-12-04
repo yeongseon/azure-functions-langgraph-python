@@ -10,6 +10,15 @@ These are distinct transport/state/lifecycle choices, not interchangeable execut
 | Persistence | `builder.compile(checkpointer=...)`, then request `config.configurable.thread_id` | Persists graph state across requests, not a new HTTP transport or background-run lifecycle. In-memory state is not distributed persistence. See [checkpointer configuration](#checkpointer-configuration) and [topology validation](#topology-validation). |
 | Long-running async runs | Experimental `LangGraphApp(async_runs="durable")` (`durable` extra) | Returns `202`/`run_id` for polling/cancellation; graph execution is a Durable activity, not a streamed HTTP response. Activity timeouts still apply; termination does not stop an already-running activity, and Durable history does not replace graph checkpoints. See [Durable lifecycle](production-guide.md#async-runs-via-durable-functions-experimental) and [cancellation limits](production-guide.md#cancellation-of-durable-runs). |
 
+Native stream request options are described in [multiple modes and subgraphs](usage.md#multiple-modes-and-subgraphs).
+`stream_mode` defaults to `"values"` and accepts a nonempty list of installed
+LangGraph modes. `subgraphs` is optional and strictly boolean when non-null;
+omission does not add a keyword to custom graph calls. No registration flag or
+Platform compatibility is required. The verified 1.0.0 floor supports seven
+modes without an explicit output version; 1.2.25 also supports `tools` and version 1/2
+selection. Buffer/event limits, authorization and thread-lock configuration are
+unchanged.
+
 ## LangGraphApp options
 
 The `LangGraphApp` constructor accepts the following parameters:
