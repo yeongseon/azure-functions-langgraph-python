@@ -29,8 +29,10 @@ make certify-examples-published
 
 # Development path: keep every example dependency, but replace only the adapter
 # requirement with the supplied locally built wheel.
-make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-*.whl
+make build || exit 1
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+make certify-examples-candidate WHEEL="$1"
 ```
 
 Both modes write resolver reports, installed versions, fake-route output, and
