@@ -125,6 +125,69 @@ def test_check_rejects_empty_list_markers(marker: str) -> None:
     assert any("empty section: 'Features'" in p for p in problems)
 
 
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        "Do not: Set STORAGE_URL before restarting workers.",
+        "```python\nif ready:\nrestart()\n```",
+    ],
+)
+def test_upgrade_guard_rejects_embedded_or_reindented_instructions(replacement: str) -> None:
+    # Given: the replacement embeds a negation or changes executable indentation.
+    original = "Set STORAGE_URL before restarting workers."
+    if replacement.startswith("```"):
+        original = "```python\nif ready:\n    restart()\n```"
+    prefix = "## v1.0.1\n### Breaking Changes\n- Require storage (#12)\n#### Upgrade Notes\n"
+    # When: comparing the source replacement to the published instructions.
+    problems = rn._check_source_preservation(prefix + original, prefix + replacement, "v1.0.1", CFG)
+    # Then: neither a substring nor whitespace-flattened match authorizes a write.
+    assert "lost upgrade instructions" in problems
+
+
+def test_continuation_guard_rejects_appended_contradiction() -> None:
+    # Given: the original line is retained but its opposite is appended.
+    original = "### Bug Fixes\n- Configure locks (#12)\n  Disable old locks\n"
+    candidate = original + "  Enable old locks\n"
+    # When: checking preservation against the live release.
+    problems = rn._check_source_preservation(original, candidate, "v1.0.1", CFG)
+    # Then: an unchanged line does not excuse a new contradictory instruction.
+    assert any("lost change item" in p for p in problems)
+
+
+@pytest.mark.parametrize("footer", [False, True])
+def test_attribution_handles_squash_suffix_and_breaking_footer(footer: bool) -> None:
+    # Given: real squash subjects or a breaking change identified by its footer.
+    owner = rn.Commit("a" * 40, "fix(native): preserve checkpoint (#11)", "", "maint")
+    external = rn.Commit("b" * 40, "fix(native): preserve checkpoint", "", "alice")
+    section = "Bug Fixes"
+    commits = [owner, external]
+    expected: list[str] = []
+    if footer:
+        external.message = external.subject + "\n\nBREAKING CHANGE: require shared storage"
+        commits = [external]
+        section = "Breaking Changes"
+        expected = ["alice"]
+    item = rn.parse_item("**native:** preserve checkpoint", section, CFG)
+    # When: resolving attribution without explicit references on the item.
+    rn.attribute(item, commits, {}, CFG)
+    # Then: all matching identities count and footer-breaking authors remain eligible.
+    assert item.authors == expected
+
+
+def test_apply_rejects_unclosed_annotation_fence() -> None:
+    # Given: an annotation introduces malformed Markdown after source parsing.
+    cfg = rn.Config(repo="acme/pkg", annotations={"v1.0.1": {"notes": ["```sh", "echo example"]}})
+    body = "### Bug Fixes\n- Correct parsing (#12)\n"
+    gh = FakeGitHub(bodies={"v1.0.1": body})
+    args = argparse.Namespace(
+        tag="v1.0.1", force=False, source_file=None, dry_run=False, backup=None
+    )
+    # When/Then: the rendered candidate fails before the API write.
+    with pytest.raises(ValueError, match="unclosed code fence"):
+        rn.cmd_apply(args, cfg, gh)
+    assert gh.bodies["v1.0.1"] == body
+
+
 def test_offline_check_accepts_clean_patch_release() -> None:
     # Given: a valid patch release with bug fixes and no owner byline
     body = (

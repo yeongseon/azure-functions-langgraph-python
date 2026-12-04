@@ -776,16 +776,14 @@ def attribute(
     if not item.prs and not item.shas and item.key:
         item_scope = _extract_scope(item.title)
         candidates = [
-            c for c in commits if parse_item(c.subject, None, cfg).section == item.section
+            c for c in commits if any(i.section == item.section for i in _commit_items([c]))
         ]
-        exact_matches = [
-            c for c in candidates if _clean_title(c.subject)[0].strip().lower() == item.key
-        ]
+        exact_matches = [c for c in candidates if parse_item(c.subject, None, cfg).key == item.key]
         fallback_matches = [
             c
             for c in candidates
             if _extract_scope(_clean_title(c.subject)[0]) in (None, item_scope)
-            and _commit_key(c.subject) == item.desc_key
+            and parse_item(c.subject, None, cfg).desc_key == item.desc_key
         ]
         title_matches = exact_matches or fallback_matches
         identities = {(c.login.lower() if c.login else None, c.login_is_bot) for c in title_matches}
@@ -1017,6 +1015,7 @@ def build_notes(
         attribute(item, commits, pr_authors, cfg)
     firsts = new_contributors(commits, gh, prev, cfg, pr_authors)
     body = render(tag, parsed, cfg, prev, firsts, reconstructed)
+    parse_body(body, cfg)
     problems = verify(original, body, tag, cfg)
     if problems:
         raise ValueError(f"{tag}: refusing to produce notes: " + "; ".join(problems))
@@ -1602,9 +1601,9 @@ def _has_extra_preservation(orig: Item, item: Item) -> bool:
         return False
     item_text = " ".join(item_extra).lower()
     for line in orig_extra:
-        if line in item_extra:
-            continue
         for it_line in item_extra:
+            if it_line in orig_extra:
+                continue
             if _are_contradictory(line, it_line):
                 return False
         words = set(re.findall(r"\w{4,}", line.lower()))
@@ -1640,9 +1639,10 @@ def _check_source_preservation(original: str, new: str, tag: str, cfg: Config) -
         new_shas.update(s)
 
     change_problems: list[str] = []
-    old_upgrade = " ".join(" ".join(orig_parsed.upgrade).split())
-    new_upgrade = " ".join(" ".join(new_parsed.upgrade).split())
-    if old_upgrade not in new_upgrade:
+    if orig_parsed.upgrade and not any(
+        new_parsed.upgrade[i : i + len(orig_parsed.upgrade)] == orig_parsed.upgrade
+        for i in range(len(new_parsed.upgrade) - len(orig_parsed.upgrade) + 1)
+    ):
         change_problems.append("lost upgrade instructions")
     for pr in sorted(orig_prs - new_prs):
         change_problems.append(f"lost change PR reference #{pr}")
