@@ -12,9 +12,7 @@
 
 #### Upgrade notes (added after release)
 
-0.13.0 contains three breaking changes.
-
-Each one fails loudly (an HTTP 400 or a startup `RuntimeError`) instead of changing behavior silently. Code samples, the full list of behavior changes and the opt-in additions are in [Adapter Reference, Upgrading](https://github.com/yeongseon/azure-functions-langgraph-python/blob/v0.13.0/docs/adapter-reference.md#upgrading).
+0.13.0 contains three breaking changes. Each one fails loudly (an HTTP 400 or a startup `RuntimeError`) instead of changing behavior silently. Code samples, the full list of behavior changes and the opt-in additions are in [Adapter Reference, Upgrading](https://github.com/yeongseon/azure-functions-langgraph-python/blob/v0.13.0/docs/adapter-reference.md#upgrading).
 
 **Breaking**
 
