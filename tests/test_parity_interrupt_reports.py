@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+from http.client import IncompleteRead
+import importlib
+import json
+from pathlib import Path
+from types import ModuleType
+
+from pydantic import JsonValue
+import pytest
+
+from tests.test_parity_interrupt_resume import approval as approval
+from tests.test_parity_interrupt_resume import require_v3
+
+
+@pytest.mark.parametrize("failure", ["missing", "mismatch", "empty", "wrong-case", "host"])
+def test_invalid_approval_evidence_is_rejected(
+    approval: ModuleType, tmp_path: Path, failure: str
+) -> None:
+    require_v3(approval)
+    report = importlib.import_module("parity_report")
+    evidence = approval.run().model_dump(mode="json")
+    path = tmp_path / "parity.json"
+    path.write_text(json.dumps(evidence))
+    report.require_evidence(path, "interrupt-resume", "registered-handler")
+    if failure == "mismatch":
+        evidence["comparisons"]["0:output"] = False
+    if failure == "empty":
+        evidence["comparisons"] = {}
+        evidence["outcome"] = "pass"
+    if failure == "wrong-case":
+        evidence["case_id"] = "basic-stategraph"
+    if failure == "host":
+        evidence["level"] = "local-host"
+    if failure == "missing":
+        path.unlink()
+    else:
+        path.write_text(json.dumps(evidence))
+    with pytest.raises((OSError, ValueError, RuntimeError)):
+        report.require_evidence(path, "interrupt-resume", "registered-handler")
+
+
+@pytest.mark.parametrize("blocker", ["v3", "unrelated"])
+def test_minimum_blocker_still_fails_aggregate(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, blocker: str
+) -> None:
+    # Given minimum-lane reports, including every requested host file.
+    reason = approval.V3_UNSUPPORTED if blocker == "v3" else "blocked: unrelated failure"
+    monkeypatch.setattr(approval, "native_blocker", lambda: reason)
+    monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
+    report = importlib.import_module("parity_report")
+    directory = tmp_path / "official_langgraph_interrupt"
+    directory.mkdir()
+    for filename, call in (
+        ("parity.json", None),
+        ("local-host.json", approval.handler_transport()),
+    ):
+        evidence = approval.run(call)
+        evidence.environment.update({"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8"})
+        (directory / filename).write_text(evidence.model_dump_json())
+        if blocker == "v3":
+            assert evidence.diagnostics["legacy_invoke"]["outcome"] == "pass"
+        else:
+            assert evidence.diagnostics == {}
+
+    # When the aggregate considers otherwise complete transport artifacts.
+    complete = report.manifest_report(tmp_path, (directory.name,), True, dependencies="minimum")
+
+    # Then neither successful invoke diagnostics nor an unrelated blocker certify v3.
+    assert complete is False
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    row = next(case for case in summary["cases"] if case["id"] == "interrupt-resume")
+    assert row["status"] == "blocked"
+    assert row["reason"] == reason
+    assert row["evidence"] == []
+
+
+def test_supported_lane_does_not_substitute_invoke(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
+    monkeypatch.setattr(approval, "version", lambda name: "1.2.25")
+
+    evidence = approval.run()
+
+    assert evidence.outcome == "blocked"
+    assert evidence.diagnostics == {}
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["unrelated callback failure", "stream_events(version='v3') is only supported: unrelated"],
+)
+def test_probe_does_not_hide_unrelated_not_implemented(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, message: str
+) -> None:
+    from unittest.mock import Mock
+
+    features = importlib.import_module("parity_cases.interrupt_features")
+    graph = Mock()
+    graph.stream_events.side_effect = NotImplementedError(message)
+    module = ModuleType("probe")
+    setattr(module, "graph", graph)
+    monkeypatch.setattr(features, "load_graph", lambda: (module, None))
+
+    with pytest.raises(NotImplementedError):
+        features.native_blocker()
+
+
+@pytest.mark.parametrize(
+    "operation,body", [("state", "<html>unavailable</html>"), ("trace", "null")]
+)
+def test_malformed_legacy_response_preserves_v3_blocker(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, operation: str, body: str
+) -> None:
+    monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
+    monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
+    real_call = approval.handler_transport()
+
+    def corrupt_response(route: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        return (503, body) if route == operation else real_call(route, payload)
+
+    evidence = approval.run(corrupt_response)
+
+    assert evidence.outcome == "blocked"
+    assert evidence.blocked_reason == approval.V3_UNSUPPORTED
+    assert evidence.comparisons == {"complete": False}
+    assert evidence.diagnostics["legacy_invoke"]["outcome"] == "fail"
+    assert evidence.diagnostics["legacy_invoke"]["comparisons"] == {"complete": False}
+
+
+@pytest.mark.parametrize("version", ["1.0.0", "1.2.25"])
+def test_unexpected_capability_gap_fails_instead_of_skipping(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    monkeypatch.setattr(approval, "native_blocker", lambda: "blocked: malformed v3 interrupt")
+    monkeypatch.setattr(approval, "version", lambda name: version)
+
+    with pytest.raises(pytest.fail.Exception):
+        require_v3(approval)
+
+
+def test_truncated_legacy_http_response_preserves_v3_blocker(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
+    monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
+    real_call = approval.handler_transport()
+
+    def truncated_state(route: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        if route == "state":
+            raise IncompleteRead(b"partial response", 20)
+        status, body = real_call(route, payload)
+        return status, body
+
+    evidence = approval.run(truncated_state)
+
+    assert evidence.outcome == "blocked"
+    assert evidence.blocked_reason == approval.V3_UNSUPPORTED
+    assert evidence.comparisons == {"complete": False}
+    diagnostic = evidence.diagnostics["legacy_invoke"]
+    assert diagnostic["outcome"] == "fail"
+    assert diagnostic["comparisons"] == {"complete": False}
+    assert diagnostic["error"] == "IncompleteRead"
