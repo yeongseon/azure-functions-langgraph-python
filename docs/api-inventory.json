@@ -295,7 +295,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False, context_factory: Callable[[AuthorizationContext], object] | None=None) -> None"
             },
             {
               "kind": "method",
@@ -516,7 +516,7 @@
           "kind": "alias",
           "methods": [],
           "name": "RunRejectedReason",
-          "signature": "Literal['invalid_request', 'invalid_config', 'unsupported_version', 'streaming_unsupported', 'lock_contention', 'auth..."
+          "signature": "Literal['invalid_request', 'invalid_config', 'unsupported_version', 'runtime_context_failed', 'streaming_unsupported'..."
         },
         {
           "bases": [],
@@ -654,7 +654,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False, context_factory: Callable[[StreamingAuthorizationContext], object] | None=None) -> None"
             }
           ],
           "name": "StreamingLangGraphApp",
@@ -817,7 +817,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: frozenset[str]=frozenset(), native_json: bool=False, context_factory: Callable[[AuthorizationContext], object] | None=None) -> None"
             },
             {
               "kind": "method",
@@ -2754,7 +2754,7 @@
           "kind": "alias",
           "methods": [],
           "name": "RunRejectedReason",
-          "signature": "Literal['invalid_request', 'invalid_config', 'unsupported_version', 'streaming_unsupported', 'lock_contention', 'auth..."
+          "signature": "Literal['invalid_request', 'invalid_config', 'unsupported_version', 'runtime_context_failed', 'streaming_unsupported'..."
         },
         {
           "bases": [],
@@ -4232,7 +4232,7 @@
             {
               "kind": "method",
               "name": "register",
-              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False) -> None"
+              "signature": "(graph: Any, name: str, description: str | None=None, stream: bool=True, auth_level: func.AuthLevel | None=None, *, request_model: type[Any] | None=None, response_model: type[Any] | None=None, async_mode: bool=False, allowed_configurable_keys: Iterable[str]=frozenset(), native_json: bool=False, context_factory: Callable[[StreamingAuthorizationContext], object] | None=None) -> None"
             }
           ],
           "name": "StreamingLangGraphApp",
@@ -5090,7 +5090,7 @@
         "name": "RunRejectedReason",
         "requires_extra": null,
         "requires_runtime_deps": false,
-        "signature": "Literal['invalid_request', 'invalid_config', 'unsupported_version', 'streaming_unsupported', 'lock_contention', 'auth...",
+        "signature": "Literal['invalid_request', 'invalid_config', 'unsupported_version', 'runtime_context_failed', 'streaming_unsupported'...",
         "tier": "Beta",
         "tier_basis": "README"
       },
