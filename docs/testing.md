@@ -62,16 +62,17 @@ see the [upstream compatibility matrix](upstream-compatibility.md).
 The existing clean-install certifier consumes the seven-case manifest when
 `--parity` is requested. It currently wires **basic StateGraph** and the
 **Quickstart calculator with an explicitly substituted fake model**, plus a
-[Functional API task reproduction](testing-functional-task.md) that currently
-reports **blocked**, not passing parity, plus
+[Functional API task comparison](testing-functional-task.md) with candidate
+local-host evidence on minimum and current LangGraph, plus interrupt/resume
+with candidate local-host evidence on current LangGraph only, and
 the [official updates/v2 streaming case](testing-streaming-parity.md) across
 buffered SSE and true HTTP streaming. It never
 deploys to Azure or calls a provider. Every `parity-summary.json` records Azure
 as **not covered by this change / blocked: no authorization**; historical
 manifest evidence is never promoted to evidence for the current wheel.
 
-The default parity selection includes this blocked Functional API reproduction,
-so the aggregate command exits nonzero until that case has full hosted evidence.
+The default parity selection includes Functional API; wheels lacking the opt-in
+native JSON contract still emit blocked evidence and fail the aggregate.
 The existing published and candidate CI jobs instead select an explicit roster:
 `official_langgraph_basic official_langgraph_calculator official_langgraph_streaming`.
 Each runs `--dependencies minimum` and `--dependencies current` in isolated installs.
@@ -80,7 +81,11 @@ The minimum lane reuses the compatibility constraints `langgraph==1.0.0` and
 Basic and calculator must pass. Updates/v2 must pass where supported; only the
 minimum lane's exact, execution-probed legacy-envelope blocker is accepted, and
 it remains `blocked`, never verified. A new blocker on current dependencies fails.
-Functional API remains labelled a main blocker outside this gating roster.
+The candidate runs recorded below passed Functional API on both lanes, but
+interrupt/resume was blocked on minimum. Under this request's both-cases condition,
+neither case is added to the CI roster by this evidence-only change; Functional
+API independently qualifies for consideration in the roster follow-up #1120.
+No policy exception accepts the interrupt blocker.
 Interrupt resume is unverified when not selected; the report does not promote
 separate registered-handler evidence to verification for that run.
 Every accepted result must also match its resolved dependency lane: minimum
@@ -226,10 +231,62 @@ this case unverified rather than treating standalone evidence as gate evidence.
 
 #### Official interrupt and resume local findings
 
+**Candidate local-host evidence, 2026-12-04:** `make build` on main `ec1f614`
+produced candidate `0.16.0`, wheel SHA-256
+`cbbaeec6431852944b0f3b4ab3a16f217123a00661c945a8c17bfd16316f5b5e`.
+Native versus installed-handler and native versus Core Tools parity both passed
+on current LangGraph `1.2.25`, prebuilt `1.1.3`, checkpoint `4.3.2`, SDK `0.4.14`.
+Python was `3.11.15`, langchain-core `1.9.0`, Pydantic `2.14.4`, azure-functions
+`1.26.0`, Core Tools `4.8.0`, Azurite `3.35.0`. Full worker/native inventories
+matched; installed adapter imports and keyless/wrong-key `/stream` refusal were
+checked (not invoke/state refusal).
+Structured prompt and checkpoint-stable ID, pending state, both resume decisions,
+saved final state, preservation of the original pending values after a wrong-thread
+attempt, missing/null input rejection and one
+approval-node re-entry matched. The ordinary resume-shaped input probe checks
+only HTTP 200, not that this final request executes the graph. State comparisons
+check values/next, not state HTTP status or returned thread metadata. The
+wrong-thread response is discarded; wrong-thread rejection is not proven. Both reports
+had all six comparisons true and matching comparison fingerprint
+`ffcc9e93745fb33785cb33c1654b3abf0f1ac73cf3eb66dd1aa0a53987e203e7`.
+
+The same candidate on **minimum** LangGraph `1.0.0`, prebuilt `1.0.8`, checkpoint
+`2.1.2`, SDK `0.2.15` emitted **blocked**, not passing, handler and host reports:
+`blocked: compiled approval graph does not implement stream_events(version='v3')`.
+The native capability probe stops before scenario observations; starting a host
+and matching its inventory does not establish minimum-lane interrupt parity.
+`comparisons={"complete":false}` makes the aggregate fail nonzero. This is the
+upstream-driver/harness boundary tracked in
+[#1160](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160),
+not a newly reproduced adapter defect. No invoke substitution, dependency-floor
+increase or accepted-blocker policy was introduced. The CI parity roster is
+unchanged because both cases did not pass both lanes.
+
+The exact two-lane commands and Functional API outcomes are recorded in
+[candidate local-host evidence](testing-functional-task.md#candidate-local-host-evidence-2026-12-04).
+Reports remain locally in `/tmp/opencode/parity-1114-current/` and
+`/tmp/opencode/parity-1114-minimum/`, under `official_langgraph_interrupt/`
+(`parity.json`, `local-host.json`, `wheel-identity.json`, `installed-versions.txt`)
+and the root `parity-summary.json`. These are temporary local paths, not immutable
+published artifacts. Existing corruption tests passed against the installed
+candidate with source imports excluded: 105 focused tests on current;
+90 passed and 15 capability skips on minimum. A wrong interrupt ID/value or saved
+state still produces failed comparisons. Existing missing-comparison and wrong-case
+report negatives pass, but do not prove resistance to arbitrarily forged reports:
+the validator trusts producer comparison flags and equal fingerprints. Review
+found that a blocker rewritten as a pass with invented true flags can pass report
+validation; no cryptographic attestation is claimed. The existing aggregate
+corruption test also omits a required host report, so its failure alone does not
+isolate comparison rejection. These pre-existing harness limits are not fixed or
+relied on as additional verification by this evidence-only change.
+Owned host/emulator process groups and temporary keys/logs/storage were cleaned
+on context exit. No new published-wheel, Azure, HTTP v3 event/history route,
+Durable recovery, fencing or exactly-once evidence is claimed.
+
 ```bash
 make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/interrupt-parity'
+make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
+  CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/interrupt-parity'
 ```
 
 Use the actual built wheel and free ports. With the resume fix and a capable

@@ -31,8 +31,74 @@ checkpoint. Those remain native-only baseline observations. Historical replay
 needs a selected `checkpoint_id`, which the default native config allowlist
 rejects unless explicitly admitted by the registration. Same-thread null
 continuation is not evidence of historical replay, task re-execution or restart
-recovery. The optional host staging uses the same flag, but no fresh installed-wheel
-Core Tools or Azure result is claimed by this source change.
+recovery. The optional host staging uses the same flag. Fresh candidate-wheel
+Core Tools evidence is recorded below; Azure remains unverified.
+
+## Candidate local-host evidence, 2026-12-04
+
+`make build` on main `ec1f614` produced
+`azure_functions_langgraph-0.16.0-py3-none-any.whl`, SHA-256
+`cbbaeec6431852944b0f3b4ab3a16f217123a00661c945a8c17bfd16316f5b5e`.
+This is a locally built candidate, **not a newly tested published wheel**.
+Both native-versus-installed-handler and native-versus-Core-Tools comparisons
+passed in fresh environments for each lane:
+
+| Lane | LangGraph / prebuilt / checkpoint / SDK | Hosted observations |
+| --- | --- | --- |
+| minimum | `1.0.0` / `1.0.8` / `2.1.2` / `0.2.15` | input `3` gives `6`; same-thread null continuation gives `6`; state values `6`; missing/both envelope keys rejected with 422; command-only control accepted |
+| current | `1.2.25` / `1.1.3` / `4.3.2` / `0.4.14` | Same observations; all five comparisons pass |
+
+Both used Python `3.11.15`, langchain-core `1.9.0`, Pydantic `2.14.4`,
+azure-functions `1.26.0`, Core Tools `4.8.0`, and Azurite `3.35.0`.
+The minimum lane pins LangGraph/prebuilt, **not all dependency floors**.
+Native and hosted comparison fingerprints in both lanes were
+`5389cd5e016703b7c3bca6c148c9794e884781e27745d98d790b365a2564255c`.
+Worker inventories matched the native environments; adapter imports resolved
+from installed site-packages. Keyless/wrong-key `/stream` calls were refused;
+this auth probe does not test invoke/state refusal. The existing
+runner stopped its owned process groups and removed temporary keys/logs/storage.
+
+Reproduce the two-case run with the actual wheel and free loopback ports:
+
+```bash
+make build
+make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
+  CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_interrupt official_langgraph_functional --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/parity-1114-current'
+make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
+  CERTIFY_ARGS='--parity --dependencies minimum --examples official_langgraph_functional official_langgraph_interrupt --local-host --host-port 17724 --storage-port 18150 --output-dir /tmp/opencode/parity-1114-minimum'
+```
+
+Current exited zero. Minimum exited nonzero **because interrupt/resume is blocked**,
+not because Functional API failed. Its summary retains Functional API as
+`local-host verified` and interrupt/resume as `blocked`; see the
+[interrupt evidence](testing.md#official-interrupt-and-resume-local-findings) and
+[focused minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
+The explicit CI parity roster is unchanged under this request's condition that
+both cases first pass both lanes. Functional API itself passed both lanes;
+independent roster expansion remains possible under
+[#1120](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1120).
+
+Reports remain locally in each output directory under
+`official_langgraph_functional/{parity.json,local-host.json,wheel-identity.json,installed-versions.txt}`,
+with `parity-summary.json` at the output root. These temporary paths are not
+immutable hosted artifacts; this checked-in record preserves the scoped outcome
+and wheel/comparison identities. Tests were subsequently installed into those
+environments, after the certification inventories had been captured.
+Existing corruption/aggregate tests in `test_parity_functional_task.py`,
+`test_parity_interrupt_resume.py` and `test_shared_parity.py` passed against the
+installed candidate with `src/` excluded: **105 passed** on current;
+**90 passed, 15 capability skips** on minimum. Skips are not interrupt parity.
+The negatives reject permissive envelopes, corrupted interrupt values/IDs and
+saved interrupt state, and missing comparisons. The Functional API mismatch
+fixture corrupts scalar/state and envelope responses together, so its aggregate
+failure does not independently prove scalar/state corruption detection. Report validation
+is not attestation against invented comparison flags/fingerprints; see the
+[interrupt harness limits](testing.md#official-interrupt-and-resume-local-findings).
+No new test or policy exception was needed.
+
+This advances only the **candidate local-host** level. Hosted historical checkpoint
+replay, task-write/history inspection, restart recovery, published-wheel success
+and Azure remain unclaimed. Native-only replay observations are not hosted replay.
 
 ## Historical reproduction before the opt-in
 
