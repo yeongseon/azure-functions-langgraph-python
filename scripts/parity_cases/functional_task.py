@@ -11,12 +11,15 @@ import shutil
 from types import ModuleType
 from typing import Final
 
+import anyio
 import azure.functions as func
 from certify_upstream_examples import BASELINES, ROOT, load_file
 from parity_report import Evidence, fingerprint
 from pydantic import JsonValue
 
 from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph._execution_plan import negotiate_version
+from azure_functions_langgraph.protocols import LangGraphLike
 
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
@@ -89,6 +92,81 @@ def handler_transport() -> Transport:
     return call
 
 
+def stream_transport(
+    graph: LangGraphLike, *, native_json: bool, true_streaming: bool, async_mode: bool
+) -> Transport:
+    from azure_functions_langgraph.streaming import StreamingLangGraphApp
+
+    from .streaming_updates import Request
+
+    app = StreamingLangGraphApp() if true_streaming else LangGraphApp()
+    app.register(graph, "parity", native_json=native_json, async_mode=async_mode)
+    handler = next(
+        fn.get_user_function()
+        for fn in app.function_app.get_functions()
+        if fn.get_function_name() == "aflg_parity_stream"
+    )
+
+    async def collect(payload: dict[str, JsonValue]) -> tuple[int, str]:
+        if true_streaming:
+            response = await handler(Request(payload))
+            body = (
+                "".join([frame async for frame in response.body_iterator])
+                if hasattr(response, "body_iterator")
+                else response.body.decode()
+            )
+        else:
+            request = func.HttpRequest(
+                method="POST", url="/stream", body=json.dumps(payload).encode()
+            )
+            response = await handler(request) if async_mode else handler(request)
+            body = response.get_body().decode()
+        return response.status_code, body
+
+    def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        if operation != "stream":
+            raise ValueError("stream probe must not invoke")
+        return anyio.run(collect, payload)
+
+    return call
+
+
+def stream_parity(call: Transport) -> dict[str, JsonValue]:
+    from .streaming_updates import parse_sse
+
+    graph = workflow().my_workflow
+    comparisons: dict[str, JsonValue] = {}
+    for output_version in ("v1", "v2"):
+        kwargs, error = negotiate_version(graph.stream, output_version, "parity")
+        config = {"configurable": {"thread_id": f"functional-stream-{output_version}"}}
+        for label, value in (("scalar", 3), ("continuation", None)):
+            payload: dict[str, JsonValue] = {
+                "input": value,
+                "config": config,
+                "version": output_version,
+                "stream_mode": "values",
+            }
+            status, body = call("stream", payload)
+            key = f"{output_version}:{label}"
+            if error:
+                comparisons[key] = status == 422
+                continue
+            direct = list(graph.stream(value, config, stream_mode="values", **kwargs))
+            expected = [{"event": "data", "data": part} for part in json.loads(json.dumps(direct))]
+            expected.append({"event": "end", "data": {}})
+            try:
+                comparisons[key] = status == 200 and parse_sse(body) == expected
+            except (ValueError, RuntimeError):
+                comparisons[key] = False
+        for label, payload in (
+            ("missing", {}),
+            ("both", {"input": None, "command": {"resume": False}, "config": config}),
+        ):
+            status, _ = call("stream", payload)
+            comparisons[f"{output_version}:{label}"] = status == 422
+    return {"comparisons": comparisons, "outcome": "pass" if all(comparisons.values()) else "fail"}
+
+
 def run(call: Transport | None = None) -> Evidence:
     from certify_parity import environment
 
@@ -152,10 +230,13 @@ def run(call: Transport | None = None) -> Evidence:
         hosted[label] = rejection_result
     comparisons = {key: hosted[key] == expected_hosted[key] for key in expected_hosted}
     supported = "native_json" in signature(LangGraphApp.register).parameters
+    streams = stream_parity(transport)
     return Evidence(
         case_id="functional-task",
         level="local-host" if call else "registered-handler",
-        outcome=("pass" if all(comparisons.values()) else "fail") if supported else "blocked",
+        outcome=("pass" if all(comparisons.values()) and streams["outcome"] == "pass" else "fail")
+        if supported
+        else "blocked",
         blocked_reason=None if supported else "installed wheel lacks native_json registration",
         comparisons=comparisons,
         fingerprints={"native": fingerprint(expected_hosted), "hosted": fingerprint(hosted)},
@@ -170,7 +251,7 @@ def run(call: Transport | None = None) -> Evidence:
             "hosted task writes/history and historical checkpoint replay: not inspected; "
             "checkpoint_id requires explicit config allowlisting",
         ),
-        diagnostics={"native": native, "hosted": hosted},
+        diagnostics={"native": native, "hosted": hosted, "streams": streams},
     )
 
 
