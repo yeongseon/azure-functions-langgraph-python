@@ -227,9 +227,7 @@ async def test_version_forwarded_when_supported(
 
 @_TRANSPORTS
 @_MODES
-async def test_upstream_stream_version_matches_capability(
-    transport: str, async_mode: bool
-) -> None:
+async def test_upstream_stream_version_matches_capability(transport: str, async_mode: bool) -> None:
     class State(TypedDict):
         v: int
 
