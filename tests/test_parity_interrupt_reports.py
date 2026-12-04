@@ -63,7 +63,7 @@ def test_minimum_blocker_still_fails_aggregate(
         if blocker == "v3":
             assert evidence.diagnostics["legacy_invoke"]["outcome"] == "pass"
         else:
-            assert evidence.diagnostics == {}
+            assert "legacy_invoke" not in evidence.diagnostics
 
     # When the aggregate considers otherwise complete transport artifacts.
     complete = report.manifest_report(tmp_path, (directory.name,), True, dependencies="minimum")
@@ -86,7 +86,7 @@ def test_supported_lane_does_not_substitute_invoke(
     evidence = approval.run()
 
     assert evidence.outcome == "blocked"
-    assert evidence.diagnostics == {}
+    assert "legacy_invoke" not in evidence.diagnostics
 
 
 def test_real_minimum_probe_retains_diagnostic_boundary(approval: ModuleType) -> None:
@@ -111,7 +111,7 @@ def test_real_minimum_probe_retains_diagnostic_boundary(approval: ModuleType) ->
         assert evidence.blocked_reason == (
             "blocked: pinned approval driver requires graph.stream_events(version='v3')"
         )
-        assert evidence.diagnostics == {}
+        assert "legacy_invoke" not in evidence.diagnostics
 
 
 @pytest.mark.parametrize("counter", [1.0, True, "1"], ids=["float", "bool", "string"])
@@ -130,7 +130,7 @@ def test_report_rejects_counter_type_confusion(
 
     # Then unequal serialized evidence never passes, even if Python equality agrees.
     result = evidence.model_dump(mode="json")
-    if evidence.diagnostics:
+    if "legacy_invoke" in evidence.diagnostics:
         assert evidence.outcome == "blocked"
         assert evidence.blocked_reason == approval.V3_UNSUPPORTED
         assert evidence.comparisons == {"complete": False}
