@@ -175,7 +175,9 @@ proof must cover thresholds, retries and finalization in both SDK clients.
 ### LangGraph semantics and intentional compatibility decisions
 
 - **Checkpoint identity:** retained `(namespace, checkpoint_id)` plus identical
-  checkpoint/metadata/parent/value references is idempotent; different content is
+  typed checkpoint/metadata/value content and logical parent lineage is idempotent;
+  reuse the committed physical references for a byte-identical repeat rather than
+  compare newly staged object addresses. Different content is
   a conflict, not an in-place overwrite. The same retained `(namespace, channel,
   version)` must not be assigned different typed bytes. This is stricter than V1
   overwrite behavior and needs explicit compatibility classification, especially
@@ -273,6 +275,10 @@ A same-owner ETag conflict should be prevented by the lane. If it occurs, do not
 discard the condition or automatically rebase. Reconcile first; only a definitively
 uncommitted operation may be explicitly replanned on a fresh base with the same
 still-valid acquisition and known slot semantics. Unknown outcomes stop the lane.
+Before dispatching a replanned attempt, durably append its exact base ETag/revision
+and proposed revision to the operation's reconciliation descriptor. Recovery must
+account for every dispatched attempt; an older attempt's rejection cannot establish
+noncommit for the operation after replanning.
 No retry substitutes a successor's identity. Missing/wrong ownership, policy or
 format fails before logical mutation; a stale staging upload still does not commit.
 
