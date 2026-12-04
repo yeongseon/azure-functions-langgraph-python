@@ -25,12 +25,17 @@ version negotiation, but before locks or graph execution. A request subsequently
 rejected for lock contention has already resolved its context. Rejected admission
 or authorization never invokes it. A true-streaming response resolves it before
 the deferred response is created, not per event or retry.
+This qualifies the issue's proposed “never run for rejected requests”: it means
+pre-factory admission rejections, not a later 409, lock-backend failure or response
+cancellation. The pre-lock order follows DESIGN.md and avoids running application
+callbacks while holding a checkpoint lock; factory code must not acquire that
+same lock or assume exclusive thread ownership.
 
 | Condition | Native response before execution |
 | --- | --- |
 | Selected `invoke`, `ainvoke`, `stream` or `astream` lacks an explicit keyword-capable `context` parameter, or its signature is unavailable | 422; factory not called |
 | Factory invocation or awaited result raises | 500 with static `Runtime context factory failed`; no exception text, traceback, or callback result sent to logs/observers |
-| Awaitable factory on classic sync route | 500; no new event loop or await; returned coroutine is closed |
+| Awaitable factory on classic sync route | 500; no new event loop or await; returned coroutine is closed; a returned asyncio Future/Task is cancelled and its exception consumed (on its owning loop for pending work) |
 
 `**kwargs` alone is not evidence that context is supported: wrappers must declare
 `context` explicitly and actually forward it. LangGraph **1.0.0** and **1.2.25**
@@ -44,6 +49,37 @@ by ASGI synchronous graphs must be worker-thread-safe. Prefer existing
 application-managed dependencies: the adapter does not enter/close returned
 resources or provide rollback for side effects. Do not mutate checkpoints or
 provision per-run resources before lock admission. Async cancellation propagates.
+Cancelling an already-running task is best effort, not rollback; factories must
+not spawn detached work. Custom awaitables have no general cleanup protocol.
+
+### Runtime context and checkpoints
+
+The original acceptance proposal that context “never reaches checkpoint config”
+is **not** the implemented guarantee: LangGraph itself puts it into the internal
+runtime config handed to saver methods. Removing it would change upstream
+behavior and violate the checkpointer-agnostic adapter contract. Treat the saver
+as trusted application code, not a security isolation boundary.
+
+The verified persistence guarantee is narrower: runtime context is not
+automatically serialized as graph checkpoint data. Real compiled-graph tests
+cover InMemorySaver stored checkpoint/metadata/channel/pending-write payloads,
+the real Blob saver with captured SDK upload bytes, PostgresSaver 3.2.1 with
+captured SQL parameters serialized by its real JSONB/typed serializers, and
+CosmosDBSaver 0.4.0 with captured documents and decoded base64 payloads. These
+are local storage-boundary tests, not live database/Azure certification.
+
+- InMemory and Blob persist checkpoint state, filtered metadata, channel values
+  and pending writes, not the full runtime config.
+- Postgres persists checkpoint JSONB, filtered metadata and typed channel/write
+  blobs; reserved `__` config keys are excluded from metadata promotion.
+- Cosmos persists the supplied checkpoint and metadata plus pending writes,
+  not the whole config. It does not itself filter supplied metadata.
+- Azure Table is a Platform thread-metadata store, **not a checkpoint saver**;
+  native context factories do not use it.
+
+This excludes automatic persistence only. A graph, custom saver, serializer,
+callback or reducer that copies context into persisted data is outside that
+guarantee. Keep factory output credential-free and review custom persistence.
 
 See [existing-graph wiring and client migration](usage.md#server-owned-runtime-context).
 

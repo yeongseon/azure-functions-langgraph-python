@@ -44,8 +44,16 @@ never trust an unsigned identity header. The factory receives the same RUN
 authorization context (graph, validated thread ID or `None`, original request)
 after authorization succeeds. It does not authorize the request itself.
 Both `/invoke` and `/stream` forward the returned object as `context=...`, without
-JSON conversion, copying it into config, or exposing it in HTTP metadata.
-The adapter cannot prevent graph/application code from emitting its own secrets.
+JSON conversion or exposing it in HTTP metadata. The adapter does not itself add
+context to config, but **LangGraph does**: in verified LangGraph 1.0.0 and 1.2.25
+runs, checkpointers receive the original object at
+`config["configurable"]["__pregel_runtime"].context`. This is upstream execution
+behavior, not a persisted checkpoint field. The adapter does not strip or wrap
+the upstream runtime. Checkpointers, serializers, callbacks and graph code must
+be trusted. Do not put credentials in factory output; prefer application-managed
+dependencies with credential handling outside the context object. Application
+code that copies context into state, metadata, outputs or logs can disclose or
+persist it. See [persistence boundary](configuration.md#runtime-context-and-checkpoints).
 
 Classic sync routes require a synchronous factory. Classic async routes and all
 `StreamingLangGraphApp` routes accept a value or awaitable; the latter receive
@@ -56,7 +64,12 @@ See [factory lifecycle and errors](configuration.md#context_factory-per-registra
 ### Runtime context migration
 
 An explicit **top-level** HTTP `context` key, including `null`, now receives a
-sanitized **422** on native invoke and stream routes, even without a factory.
+sanitized **422** on otherwise admissible native invoke and stream requests,
+even without a factory. Its validation detail identifies `loc: ["context"]` and
+`type: "extra_forbidden"`, without echoing the value. Existing safety checks
+retain precedence: body-byte limits return 413; invalid JSON returns 400; invoke
+resume depth/node limits return 400 before model validation (including the
+context-key check). Input/config structure and policy checks follow model validation.
 Previously it was ignored, never forwarded. Remove that key from existing
 clients and configure server-side dependencies with `context_factory` instead.
 Other unknown envelope fields retain their existing ignore behavior; a nested
@@ -69,6 +82,11 @@ Observers handling `RunRejectedReason` exhaustively must also handle
 `runtime_context_failed` for unsupported context, factory errors, and sync/async
 factory misuse. Only the static reason and ordinary run metadata are supplied,
 never the callback result or exception.
+Once graph execution starts, upstream errors on context-enabled registrations
+(including Pydantic `context_schema` errors before the first node) are reported
+to adapter logs and `on_run_failed` as a new static `RuntimeError`, without the
+original message, values, traceback or exception chain. HTTP/SSE failure shapes
+are unchanged. This does not sanitize logs emitted by application/upstream code.
 
 ## Existing-app composition (Experimental)
 
