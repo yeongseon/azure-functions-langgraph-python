@@ -16,6 +16,7 @@ import inspect
 from typing import Any, NamedTuple
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.pregel import Pregel
 from langgraph.types import Command
 from pydantic import JsonValue
 
@@ -137,9 +138,25 @@ def method_accepts_kwarg(method: Any, name: str) -> bool:
     return False
 
 
+def _legacy_langgraph_method(method: Any) -> bool:
+    """Identify upstream Pregel methods predating the explicit output-version API."""
+    if not inspect.ismethod(method) or method.__name__ not in (
+        "invoke", "ainvoke", "stream", "astream"
+    ):
+        return False
+    # Check the actual implementation, not the graph's class or package version.
+    # Custom graph overrides and legitimate **kwargs wrappers keep their contract.
+    if method.__func__ is not getattr(Pregel, method.__name__, None):
+        return False
+    try:
+        return "version" not in inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def method_accepts_version(method: Any) -> bool:
-    """Return ``True`` if *method* accepts a ``version`` keyword argument."""
-    return method_accepts_kwarg(method, "version")
+    """Check version forwarding without mistaking legacy Pregel kwargs for support."""
+    return method_accepts_kwarg(method, "version") and not _legacy_langgraph_method(method)
 
 
 def negotiate_version(
@@ -147,12 +164,14 @@ def negotiate_version(
 ) -> tuple[dict[str, str], str | None]:
     """Resolve a caller's ``version`` into ``(forwardable_kwargs, error_message)``.
 
-    ``({}, None)`` when no version was requested, ``({"version": v}, None)`` when
-    it can be forwarded, or ``({}, message)`` (a 422 for the adapter) when the
-    target graph method does not accept one. Capability is detected
-    structurally so any ``LangGraphLike`` graph works.
+    ``({}, None)`` when no version was requested or v1 is already the default
+    on an identified legacy upstream method, ``({"version": v}, None)`` when
+    it can be forwarded, or ``({}, message)`` (a 422 for the adapter) otherwise.
+    Structural custom graphs keep their existing keyword-forwarding contract.
     """
     if version is None:
+        return {}, None
+    if version == "v1" and _legacy_langgraph_method(method):
         return {}, None
     if not method_accepts_version(method):
         return {}, (
