@@ -12,6 +12,7 @@ Everything here is private; nothing is exported from the package.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import inspect
 from typing import Any, NamedTuple, TypeVar
@@ -130,7 +131,7 @@ def method_accepts_kwarg(method: Any, name: str) -> bool:
     """
     try:
         sig = inspect.signature(method)
-    except (TypeError, ValueError):
+    except Exception:
         return False
     for param in sig.parameters.values():
         if param.name == name or param.kind is inspect.Parameter.VAR_KEYWORD:
@@ -190,12 +191,29 @@ def method_accepts_context(method: Any) -> bool:
         signature = inspect.signature(method, follow_wrapped=False)
         parameter = signature.parameters.get("context")
         signature.bind_partial(None, context=None)
-    except (TypeError, ValueError):
+    except Exception:
         return False
     return parameter is not None and parameter.kind in (
         inspect.Parameter.POSITIONAL_OR_KEYWORD,
         inspect.Parameter.KEYWORD_ONLY,
     )
+
+
+def _consume_future(future: asyncio.Future[Any]) -> None:
+    if not future.cancelled():
+        future.exception()
+
+
+def _cancel_future(future: asyncio.Future[Any]) -> None:
+    future.cancel()
+    future.add_done_callback(_consume_future)
+
+
+def safe_execution_error(error: BaseException, kwargs: dict[str, Any]) -> BaseException:
+    """Do not hand context-bearing upstream exceptions or tracebacks to telemetry."""
+    if "context" in kwargs and isinstance(error, Exception):
+        return RuntimeError("Graph execution failed with server-owned runtime context")
+    return error
 
 
 def prepare_context(
@@ -217,6 +235,15 @@ def prepare_context(
         if inspect.isawaitable(context):
             if inspect.iscoroutine(context):
                 context.close()
+            elif isinstance(context, asyncio.Future):
+                if context.done():
+                    _consume_future(context)
+                else:
+                    loop = context.get_loop()
+                    if loop.is_running():
+                        loop.call_soon_threadsafe(_cancel_future, context)
+                    else:
+                        _cancel_future(context)
             return Rejection(500, "Runtime context factory must be synchronous on this route")
     except Exception:
         # This callback boundary must never log/retain application exception secrets.

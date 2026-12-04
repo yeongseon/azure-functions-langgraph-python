@@ -60,6 +60,7 @@ from azure_functions_langgraph._execution_plan import (
     negotiate_version,
     plan_run_config,
     prepare_context_async,
+    safe_execution_error,
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
@@ -423,8 +424,12 @@ async def _sse_event_stream(
         stream_error = exc
         raise
     except Exception as exc:
-        logger.exception("Graph %s stream failed", graph_name)
-        stream_error = exc
+        stream_error = safe_execution_error(exc, version_kwargs)
+        logger.error(
+            "Graph %s stream failed",
+            graph_name,
+            exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+        )
         payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
         yield f"event: error\ndata: {payload}\n\n"
     except BaseException as exc:
@@ -437,7 +442,12 @@ async def _sse_event_stream(
             try:
                 await events.aclose()
             except BaseException as exc:
-                logger.exception("Graph %s stream cleanup (aclose) failed", graph_name)
+                cleanup_error = safe_execution_error(exc, version_kwargs)
+                logger.error(
+                    "Graph %s stream cleanup (aclose) failed",
+                    graph_name,
+                    exc_info=(type(cleanup_error), cleanup_error, cleanup_error.__traceback__),
+                )
                 if isinstance(exc, (asyncio.CancelledError, GeneratorExit)):
                     cleanup_cancellation = exc
                     if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
@@ -445,7 +455,7 @@ async def _sse_event_stream(
                             stream_error = exc
                         raise
                 if primary_error is None:
-                    stream_error = exc
+                    stream_error = cleanup_error
                     if not isinstance(exc, Exception):
                         raise
             finally:
@@ -924,7 +934,12 @@ class StreamingLangGraphApp:
             )
             if not isinstance(invoke_error, Exception):
                 raise invoke_error  # noqa: B904 - re-raises the captured exception as is
-            logger.exception("Graph %s invoke failed", reg.name)
+            invoke_error = safe_execution_error(invoke_error, context_kwargs)
+            logger.error(
+                "Graph %s invoke failed",
+                reg.name,
+                exc_info=(type(invoke_error), invoke_error, invoke_error.__traceback__),
+            )
             return self._json_error(JSONResponse, 500, "Graph execution failed", ctx.run_id)
         finally:
             if started:

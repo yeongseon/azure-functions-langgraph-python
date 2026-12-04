@@ -29,6 +29,7 @@ from azure_functions_langgraph._execution_plan import (
     plan_run_config,
     prepare_context,
     prepare_context_async,
+    safe_execution_error,
 )
 from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
@@ -399,8 +400,11 @@ def handle_invoke(
             dataclass_prompts=getattr(reg, "native_json", False),
         )
     except Exception as exc:
-        logger.exception("Graph %s invoke failed", reg.name)
-        safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
+        error = safe_execution_error(exc, context_kwargs)
+        logger.error(
+            "Graph %s invoke failed", reg.name, exc_info=(type(error), error, error.__traceback__)
+        )
+        safe_observer_call(observer, "on_run_failed", finish_context(ctx), error)
         return _error_response(500, "Graph execution failed", ctx.run_id)
     finally:
         if lock_token is not None and thread_id is not None:
@@ -555,8 +559,12 @@ def handle_stream(
         if stream_error is None:
             check_ownership_guard(guard)
     except Exception as exc:
-        logger.exception("Graph %s stream failed", reg.name)
-        stream_error = exc
+        stream_error = safe_execution_error(exc, context_kwargs)
+        logger.error(
+            "Graph %s stream failed",
+            reg.name,
+            exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+        )
         error_payload = json.dumps({"error": "stream processing failed", "request_id": ctx.run_id})
         _append_chunk(f"event: error\ndata: {error_payload}\n\n")
     finally:
@@ -693,8 +701,13 @@ async def handle_invoke_async(
                 dataclass_prompts=getattr(reg, "native_json", False),
             )
         except Exception as exc:
-            logger.exception("Graph %s ainvoke failed", reg.name)
-            safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
+            error = safe_execution_error(exc, context_kwargs)
+            logger.error(
+                "Graph %s ainvoke failed",
+                reg.name,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+            safe_observer_call(observer, "on_run_failed", finish_context(ctx), error)
             return _error_response(500, "Graph execution failed", ctx.run_id)
 
     if release_errors:
@@ -858,8 +871,12 @@ async def handle_stream_async(
                 if stream_error is None:
                     check_ownership_guard(guard)
             except Exception as exc:
-                logger.exception("Graph %s astream failed", reg.name)
-                stream_error = exc
+                stream_error = safe_execution_error(exc, context_kwargs)
+                logger.error(
+                    "Graph %s astream failed",
+                    reg.name,
+                    exc_info=(type(stream_error), stream_error, stream_error.__traceback__),
+                )
                 error_payload = json.dumps(
                     {"error": "stream processing failed", "request_id": ctx.run_id}
                 )

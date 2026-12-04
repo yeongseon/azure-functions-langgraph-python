@@ -65,8 +65,22 @@ async def test_context_matches_direct_graph_after_authorization_before_lock(
     if scenario.endpoint == "invoke":
         assert json.loads(body)["output"] == expected == {"value": 21}
     else:
-        assert b'"value": 21' in body
-        assert b"event: error" not in body
+        assert body == (
+            b'event: data\ndata: {"value": 3}\n\n'
+            b'event: data\ndata: {"value": 21}\n\n'
+            b"event: end\ndata: {}\n\n"
+        )
+        if scenario.surface == "asgi":
+            assert [m["body"] for m in scenario.messages if m.get("body")] == [
+                b'event: data\ndata: {"value": 3}\n\n',
+                b'event: data\ndata: {"value": 21}\n\n',
+                b"event: end\ndata: {}\n\n",
+            ]
+            assert scenario.messages[-1] == {
+                "type": "http.response.body",
+                "body": b"",
+                "more_body": False,
+            }
     assert scenario.seen == [dependency]
     assert scenario.seen[0] is dependency
     assert len(calls) == 1
@@ -81,6 +95,12 @@ async def test_context_matches_direct_graph_after_authorization_before_lock(
 
         assert isinstance(calls[0], StreamingAuthorizationContext)
     assert scenario.lock.attempts == 1
+    for runtimes in scenario.saver.received.values():
+        assert runtimes
+        assert all(runtime.context is dependency for runtime in runtimes)
+    assert dependency.secret not in repr(
+        (scenario.saver.storage, scenario.saver.blobs, scenario.saver.writes)
+    )
     checkpoint = scenario.saver.get_tuple({"configurable": {"thread_id": "owned"}})
     assert checkpoint is not None
     evidence = repr(checkpoint) + body.decode() + repr([r.__dict__ for r in caplog.records])
