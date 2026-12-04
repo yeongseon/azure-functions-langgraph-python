@@ -61,11 +61,6 @@ if __name__ == "__main__":
         cli_args.evidence = cli_args.evidence.resolve()
     except (OSError, ValueError, RuntimeError) as error:
         parser.error(f"invalid --evidence path: {error}")
-    if cli_args.example == "official_langchain_agent":
-        try:
-            cli_args.evidence.unlink(missing_ok=True)
-        except (OSError, ValueError) as error:
-            parser.error(f"cannot invalidate --evidence: {error}")
     if not 1 <= cli_args.host_port <= 65535 or not 1 <= cli_args.storage_port <= 65533:
         parser.error("host port must be 1..65535 and storage base port must be 1..65533")
     azurite_ports = set(range(cli_args.storage_port, cli_args.storage_port + 3))
@@ -73,6 +68,15 @@ if __name__ == "__main__":
         parser.error(
             f"host port {cli_args.host_port} conflicts with Azurite ports {sorted(azurite_ports)}"
         )
+    if cli_args.example == "official_langchain_agent":
+        try:
+            cli_args.evidence.unlink(missing_ok=True)
+        except (OSError, ValueError) as error:
+            parser.error(f"cannot invalidate --evidence: {error}")
+    if cli_args.example == "official_langchain_agent" and (
+        cli_args.true_streaming or not cli_args.parity
+    ):
+        parser.error("LangChain adoption requires --parity and buffered streaming only")
     if cli_args.example == "official_langchain_agent" and (
         cli_args.true_streaming or not cli_args.parity
     ):
