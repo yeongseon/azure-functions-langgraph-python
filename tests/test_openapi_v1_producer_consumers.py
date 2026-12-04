@@ -228,8 +228,13 @@ def test_installed_consumer_generates_recorded_v1_routes(producer_app: LangGraph
         request = operation["requestBody"]
         assert request["required"] is True
         schema = request["content"]["application/json"]["schema"]
-        assert schema["required"] == ["input"]
-        assert _component_ref(schema["properties"]["input"]).startswith("#/components/schemas/")
+        assert [branch["required"] for branch in schema["oneOf"]] == [
+            ["input"],
+            ["command", "config"],
+        ]
+        assert _component_ref(schema["oneOf"][0]["properties"]["input"]).startswith(
+            "#/components/schemas/"
+        )
         response = operation["responses"]["200"]["content"]["application/json"]["schema"]
         assert response["required"] == ["output"]
         ref = _component_ref(response["properties"]["output"])

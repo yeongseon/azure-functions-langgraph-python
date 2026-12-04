@@ -28,9 +28,11 @@ from my_graph import graph  # your existing compiled graph
 
 app = func.FunctionApp()
 
+
 @app.route(route="existing", methods=["GET"])
 def existing_http(req: func.HttpRequest) -> func.HttpResponse:
     return func.HttpResponse("existing")
+
 
 langgraph_app = LangGraphApp()
 langgraph_app.register(graph, "agent")
@@ -162,6 +164,85 @@ storage. Operators remain responsible for coordinating those writers.
 
 ## Invoke endpoint
 
+### Native JSON inputs and outputs
+
+Register an official Functional API `@entrypoint` directly with
+`app.register(workflow, "workflow", native_json=True)`. The default is `False`:
+dictionary-only input, legacy non-dictionary output wrapping and state coercion
+remain unchanged for existing registrations.
+
+The opt-in accepts scalar, list, object, `null`, `false` and `0` inputs without
+truthiness coercion. Non-finite numbers (`NaN` and positive/negative infinity),
+including nested values, are not JSON input and are rejected before graph execution:
+400 when the Functions JSON decoder rejects them, otherwise 422 during validation.
+For a workflow doubling its argument, `{"input":3}` returns
+`{"output":6}`. State inspection preserves `{"values":6,"next":[],"metadata":...}`.
+Use the required thread config when the workflow has a checkpointer.
+`{"input":null,"config":{"configurable":{"thread_id":"workflow-1"}}}` passes
+`None` to LangGraph to continue the latest checkpoint. A completed workflow can
+return its saved result without re-executing tasks. Historical replay is different:
+it needs a selected `checkpoint_id` and explicit registration allowlisting via
+`allowed_configurable_keys=frozenset({"checkpoint_id"})`; the Functional API
+handler probe does not verify historical replay.
+
+Exactly one **key** must be supplied: an empty body object or both `input` and
+`command` return sanitized 422 errors, even when either value is null. The legacy
+null-alternative tolerance described below applies only with `native_json=False`.
+When serializing a Pydantic envelope use `model_dump(exclude_unset=True)` (or
+`model_dump_json(exclude_unset=True)`), not `exclude_none`, so explicit null survives
+and absent alternatives remain absent. Resume commands, structured interrupts and
+v2 GraphOutput retain their existing shape. Config admission, authorization,
+thread locks and request/structure limits are shared with the default path.
+
+Both apps support the opt-in for sync/async invoke. Only classic `LangGraphApp`
+exposes state inspection; `/stream` request contracts are unchanged on both apps.
+OpenAPI uses exclusive `oneOf` branches requiring each key and forbidding the
+other. Optional custom request/response models still describe the inner payload
+with component references; typed invoke envelopes also accept explicit null for
+continuation. Custom graph models remain metadata-only at the route boundary.
+This is additive opt-in
+behavior, not a migration of existing clients or the default OpenAPI schema.
+
+### Resuming interrupts
+
+The native `/invoke` body requires exactly one of `input` (a JSON object) or
+`command`. This applies to sync/async `LangGraphApp` and the invoke endpoint on
+`StreamingLangGraphApp`; `/stream` still requires ordinary `input`.
+
+After a checkpointed graph pauses at `interrupt()`, answer it on the **same thread**:
+
+```json
+{
+  "command": {"resume": false},
+  "config": {"configurable": {"thread_id": "conversation-1"}}
+}
+```
+
+The adapter passes `Command(resume=False)` to LangGraph. `command` may contain only
+`resume`, whose value must be non-null JSON: `false`, `0`, strings, lists and
+objects are accepted without boolean coercion. The graph decides their meaning.
+`{"input":{"resume":true}}` remains ordinary state, not a command. A null
+alternative (`command: null` beside valid `input`, or `input: null` beside a
+valid `command`) is treated as absent for model serialization compatibility.
+Both non-null alternatives are rejected. Resuming
+restarts the interrupted node from its beginning; make preceding effects safe
+to repeat. Thread IDs select checkpoints, not authenticated ownership.
+
+Missing/both envelope fields, malformed/null input or command, missing/null resume,
+extra command keys, a missing thread ID for a command, or a graph without a
+checkpointer return sanitized HTTP 422 errors. Existing malformed config/thread
+validation (400), body limits (413), depth/node limits (400, including resume
+payloads), and lock conflicts (409) are unchanged.
+
+Paused runs remain HTTP 200 inside `output`. Each interrupt is encoded as
+`{"value": <JSON value>, "id": "<interrupt ID>"}`, under `output.__interrupt__`
+for default/v1 output and `output.interrupts` for `version: "v2"` (LangGraph 1.1+).
+Persist this structure rather than parsing Python `Interrupt(...)` strings.
+This adds a request form without changing dictionary input semantics; clients
+consuming the former interrupt string fallback must migrate to the structured
+value/id representation. OpenAPI describes mutually exclusive input/command
+branches for both generic and custom graph input schemas.
+
 ### Request
 
 ```
@@ -176,18 +257,16 @@ Content-Type: application/json
     },
     "config": {
         "configurable": {"thread_id": "conversation-1"}
-    },
-    "metadata": {
-        "user_id": "abc-123"
     }
 }
 ```
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `input` | `dict` | Yes | Input state for the graph |
-| `config` | `dict` or `null` | No | LangGraph config (e.g., thread_id for checkpointer) |
-| `metadata` | `dict` or `null` | No | Additional metadata passed to the run |
+| `input` | `dict` | `input` OR `command` | Ordinary graph state; supply exactly one non-null alternative |
+| `command` | `{"resume": JSON value}` | `input` OR `command` | Resume an interrupt; `resume` cannot be null and no other command keys are accepted |
+| `config` | `dict` or `null` | For `command` | Resume requires `config.configurable.thread_id` and a graph with checkpointing enabled |
+| `version` | `"v1"` or `"v2"` | No | Select the upstream output envelope; v2 requires LangGraph support |
 
 ### Response
 
@@ -203,6 +282,28 @@ Content-Type: application/json
 ```
 
 The `output` field contains the full graph output state.
+
+### Resume migration
+
+This is a breaking Native HTTP output and public Python typing change:
+
+- Classic v1 invoke interrupt entries are now objects with `value` and `id`, not
+  string representations. Read `output["__interrupt__"][0]["value"]` and
+  `["id"]` for v1, or `output["interrupts"][0]` for v2. This also applies to
+  the shape emitted by classic v2 and `StreamingLangGraphApp`'s invoke route.
+  Those routes already emitted objects, but now normalize them to exactly `value`
+  and `id`; on newer LangGraph releases they previously also included
+  `response_schema`. Consumers of either route must
+  no longer rely on that extra field. Stream routes and Durable activity results
+  retain their existing serialization.
+- `InvokeRequest.input` is now annotated `dict[str, Any] | None`. Python consumers
+  must check `request.input is not None` before indexing it; command-only requests
+  have no input dictionary. Existing dictionary-only HTTP requests remain valid.
+- Top-level `command` is reserved for `{"resume": ...}`. Keep ordinary state keys
+  inside `input`; `input: {"resume": true}` is still ordinary state, not a resume.
+- Resume with the original thread ID and checkpointer. Oversized nested resume
+  values receive HTTP 400 before recursive type validation; other malformed
+  command envelopes receive sanitized HTTP 422 errors.
 
 ## Stream endpoint
 

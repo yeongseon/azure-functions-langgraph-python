@@ -58,6 +58,20 @@ of your own, the Quickstart's section
 [Start from a new Functions project](docs/getting-started.md#start-from-a-new-functions-project)
 shows the scaffolding.
 
+For human-in-the-loop graphs, native `/invoke` also accepts
+`{"command":{"resume":false},"config":{"configurable":{"thread_id":"conversation-1"}}}`.
+Use the interrupted thread and a graph compiled with a checkpointer. Supply exactly
+one of `input` or `command`; `input: {"resume": true}` remains ordinary graph state.
+Paused runs return HTTP 200 with structured interrupt values and IDs. See
+[resuming interrupts](docs/usage.md#resuming-interrupts).
+
+Functional API entrypoints and other non-dictionary graphs can opt in per
+registration: `app.register(workflow, "workflow", native_json=True)`.
+Invoke accepts any JSON `input` (including explicit null continuation), preserves
+scalar/list output as `{"output":6}`, and preserves scalar state values.
+The default dictionary contract is unchanged. See
+[native JSON inputs and outputs](docs/usage.md#native-json-inputs-and-outputs).
+
 For upstream provenance and separately recorded Azure deployment evidence, see
 the [official LangGraph example](examples/official_langgraph_basic/).
 
@@ -131,6 +145,7 @@ Read in this order (the [documentation site](https://yeongseon.dev/azure-functio
 2. [5-minute tutorial](docs/tutorial-5-min.md), then [deployment](docs/deployment.md)
 3. [Production guide](docs/production-guide.md) and [security](SECURITY.md)
 4. Reference: [configuration](docs/configuration.md), [usage](docs/usage.md),
+   [upstream LangGraph compatibility matrix](docs/upstream-compatibility.md),
    [adapter reference, optional features and migrations](docs/adapter-reference.md),
    [architecture](docs/architecture.md), [finite SDK support matrix](COMPATIBILITY.md)
    (partial compatibility, not Platform parity)

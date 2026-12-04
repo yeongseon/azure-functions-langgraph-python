@@ -1,5 +1,7 @@
 {
-  "documentation": {"description": "Recorded graph documentation"},
+  "documentation": {
+    "description": "Recorded graph documentation"
+  },
   "routes": {
     "aflg_ordinary_invoke": "invoke",
     "aflg_ordinary_stream": "stream",
@@ -11,35 +13,248 @@
     "invoke": {
       "version": 1,
       "request_body": {
-        "$defs": {"ProducerBody": {"properties": {"value": {"title": "Value", "type": "string"}}, "required": ["value"], "title": "ProducerBody", "type": "object"}},
-        "properties": {
-          "input": {"$ref": "#/$defs/ProducerBody", "description": "Input to the graph"},
-          "config": {"anyOf": [{"additionalProperties": true, "type": "object"}, {"type": "null"}], "default": null, "description": "LangGraph config, e.g. {'configurable': {'thread_id': '...'}}", "title": "Config"},
-          "version": {"anyOf": [{"enum": ["v1", "v2"], "type": "string"}, {"type": "null"}], "default": null, "description": "Optional LangGraph output version ('v1' or 'v2'); forwarded to graph.invoke only when set (requires langgraph>=1.1).", "title": "Version"}
+        "$defs": {
+          "JsonValue": {},
+          "ProducerBody": {
+            "properties": {
+              "value": {
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "title": "ProducerBody",
+            "type": "object"
+          },
+          "ResumeCommand": {
+            "additionalProperties": false,
+            "description": "Explicit interrupt answer; arbitrary non-null JSON preserves upstream semantics.",
+            "properties": {
+              "resume": {
+                "$ref": "#/$defs/JsonValue",
+                "not": {
+                  "type": "null"
+                }
+              }
+            },
+            "required": [
+              "resume"
+            ],
+            "title": "ResumeCommand",
+            "type": "object"
+          }
         },
-        "required": ["input"], "title": "InvokeRequest_ProducerBody", "type": "object"
+        "oneOf": [
+          {
+            "properties": {
+              "input": {
+                "$ref": "#/$defs/ProducerBody",
+                "description": "Input to the graph"
+              },
+              "command": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          {
+            "properties": {
+              "input": {
+                "type": "null"
+              },
+              "command": {
+                "$ref": "#/$defs/ResumeCommand"
+              },
+              "config": {
+                "properties": {
+                  "configurable": {
+                    "properties": {
+                      "thread_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "thread_id"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "configurable"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "command",
+              "config"
+            ]
+          }
+        ],
+        "properties": {
+          "input": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ProducerBody",
+                "description": "Input to the graph"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ResumeCommand"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph config, e.g. {'configurable': {'thread_id': '...'}}",
+            "title": "Config"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "enum": [
+                  "v1",
+                  "v2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional LangGraph output version ('v1' or 'v2'); forwarded to graph.invoke only when set (requires langgraph>=1.1).",
+            "title": "Version"
+          }
+        },
+        "title": "InvokeRequest_ProducerBody",
+        "type": "object"
       },
       "request_body_required": true,
       "parameters": [],
       "responses": {
-        "200": {"schema": {
-          "$defs": {"ProducerBody": {"properties": {"value": {"title": "Value", "type": "string"}}, "required": ["value"], "title": "ProducerBody", "type": "object"}},
-          "properties": {"output": {"$ref": "#/$defs/ProducerBody", "description": "Graph output state"}},
-          "required": ["output"], "title": "InvokeResponse_ProducerBody", "type": "object"
-        }}
+        "200": {
+          "schema": {
+            "$defs": {
+              "ProducerBody": {
+                "properties": {
+                  "value": {
+                    "title": "Value",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "title": "ProducerBody",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "output": {
+                "$ref": "#/$defs/ProducerBody",
+                "description": "Graph output state"
+              }
+            },
+            "required": [
+              "output"
+            ],
+            "title": "InvokeResponse_ProducerBody",
+            "type": "object"
+          }
+        }
       }
     },
     "stream": {
       "version": 1,
       "request_body": {
-        "$defs": {"ProducerBody": {"properties": {"value": {"title": "Value", "type": "string"}}, "required": ["value"], "title": "ProducerBody", "type": "object"}},
-        "properties": {
-          "input": {"$ref": "#/$defs/ProducerBody", "description": "Input to the graph"},
-          "config": {"anyOf": [{"additionalProperties": true, "type": "object"}, {"type": "null"}], "default": null, "description": "LangGraph config, e.g. {'configurable': {'thread_id': '...'}}", "title": "Config"},
-          "stream_mode": {"default": "values", "description": "Stream mode: 'values', 'updates', 'messages', or 'custom'", "title": "Stream Mode", "type": "string"},
-          "version": {"anyOf": [{"enum": ["v1", "v2"], "type": "string"}, {"type": "null"}], "default": null, "description": "Optional LangGraph output version ('v1' or 'v2'); forwarded to graph.stream only when set (requires langgraph>=1.1).", "title": "Version"}
+        "$defs": {
+          "ProducerBody": {
+            "properties": {
+              "value": {
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "title": "ProducerBody",
+            "type": "object"
+          }
         },
-        "required": ["input"], "title": "StreamRequest_ProducerBody", "type": "object"
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/ProducerBody",
+            "description": "Input to the graph"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph config, e.g. {'configurable': {'thread_id': '...'}}",
+            "title": "Config"
+          },
+          "stream_mode": {
+            "default": "values",
+            "description": "Stream mode: 'values', 'updates', 'messages', or 'custom'",
+            "title": "Stream Mode",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "enum": [
+                  "v1",
+                  "v2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional LangGraph output version ('v1' or 'v2'); forwarded to graph.stream only when set (requires langgraph>=1.1).",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "StreamRequest_ProducerBody",
+        "type": "object"
       },
       "request_body_required": true,
       "parameters": [],
@@ -49,7 +264,16 @@
       "version": 1,
       "request_body": null,
       "request_body_required": false,
-      "parameters": [{"name": "thread_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "parameters": [
+        {
+          "name": "thread_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "responses": null
     }
   }

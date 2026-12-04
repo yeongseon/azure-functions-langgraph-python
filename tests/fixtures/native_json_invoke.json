@@ -1,0 +1,4 @@
+[
+  {"required": ["input"], "not": {"required": ["command"]}},
+  {"required": ["command", "config"], "not": {"required": ["input"]}}
+]

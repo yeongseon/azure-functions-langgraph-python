@@ -1,14 +1,37 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 
 from langchain_core.messages import BaseMessage, message_to_dict
+from langgraph.types import Interrupt
 from pydantic import BaseModel
 
 
 def dumps(value: Any, *, allow_nan: bool = True) -> str:
     return json.dumps(value, default=_default, allow_nan=allow_nan)
+
+
+def dumps_native_invoke(
+    value: Any, *, allow_nan: bool = True, dataclass_values: bool = False
+) -> str:
+    def encode(item: Any) -> Any:
+        if (
+            dataclass_values
+            and dataclasses.is_dataclass(item)
+            and not isinstance(item, (type, Interrupt))
+        ):
+            return dataclasses.asdict(item)
+        return _native_invoke_default(item)
+
+    return json.dumps(value, default=encode, allow_nan=allow_nan)
+
+
+def _native_invoke_default(value: Any) -> Any:
+    if isinstance(value, Interrupt):
+        return {"value": value.value, "id": value.id}
+    return _default(value)
 
 
 def _default(value: Any) -> Any:
@@ -17,6 +40,34 @@ def _default(value: Any) -> Any:
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
     return str(value)
+
+
+def encode_interrupts(original: Any, serialized: Any) -> Any:
+    """Normalize interrupt leaves in an already serialized copy, preserving custom serializers."""
+    if isinstance(original, Interrupt):
+        return {"value": serialized["value"], "id": original.id}
+    if isinstance(serialized, dict):
+        if dataclasses.is_dataclass(original) and not isinstance(original, type):
+            for field in dataclasses.fields(original):
+                if field.name in serialized:
+                    serialized[field.name] = encode_interrupts(
+                        getattr(original, field.name), serialized[field.name]
+                    )
+        elif isinstance(original, dict):
+            for key in original.keys() & serialized.keys():
+                serialized[key] = encode_interrupts(original[key], serialized[key])
+    elif isinstance(serialized, (list, tuple)) and isinstance(original, (list, tuple)):
+        if len(original) != len(serialized):
+            return serialized
+        normalized = [
+            encode_interrupts(item, encoded)
+            for item, encoded in zip(original, serialized, strict=True)
+        ]
+        if isinstance(serialized, list):
+            serialized[:] = normalized
+        elif any(item is not encoded for item, encoded in zip(normalized, serialized, strict=True)):
+            return tuple(normalized)
+    return serialized
 
 
 __all__ = ["dumps"]

@@ -1,4 +1,4 @@
-"""Fail-closed approval probes: unsupported Command transport must remain a mismatch."""
+"""Compare explicit HTTP resume commands with the unchanged official approval graph."""
 
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ def payloads() -> list[dict[str, JsonValue]]:
         requests.extend(
             [
                 {"input": deepcopy(INITIAL), "config": config},
-                {"input": {"resume": decision}, "config": config},
+                {"command": {"resume": decision}, "config": config},
                 {
-                    "input": {"resume": decision},
+                    "command": {"resume": decision},
                     "config": {"configurable": {"thread_id": thread + "-other"}},
                 },
                 {"config": config},
@@ -56,7 +56,21 @@ def handler_transport() -> Transport:
 
     def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
         if operation == "trace":
-            return 200, json.dumps(trace.entries)
+            return 200, json.dumps(
+                {
+                    **trace.entries,
+                    "interrupt_ids": {
+                        thread: [
+                            item.id
+                            for task in module.graph.get_state(
+                                {"configurable": {"thread_id": thread}}
+                            ).tasks
+                            for item in task.interrupts
+                        ]
+                        for thread in ("approval-true", "approval-false")
+                    },
+                }
+            )
         thread = str(payload.get("thread_id", ""))
         state = operation == "state"
         response = handlers[f"aflg_parity_{operation}"](
@@ -85,18 +99,12 @@ def native_observations() -> list[Observation]:
         pending = graph.get_state(config)
         initial = {
             "interrupts": [item.value for item in stream.interrupts],
+            "invoke_values": pending.values,
             "values": pending.values,
             "next": list(pending.next),
             "thread": pending.config["configurable"]["thread_id"],
         }
-        try:
-            missing = graph.invoke(Command(), config)
-            missing_behavior = "interrupted" if missing.get("__interrupt__") else "completed"
-        except UnboundLocalError:
-            missing_behavior = "upstream UnboundLocalError"
-        invalid = graph.invoke(Command(resume="not-a-boolean"), config)
-        invalid_status = invalid["status"]
-        # A fresh interrupted graph keeps the successful decision independent of the invalid probe.
+        # A fresh interrupted graph isolates each successful decision from the initial probe.
         module, trace = load_graph()
         graph = module.graph
         graph.invoke(deepcopy(INITIAL), config)
@@ -110,7 +118,6 @@ def native_observations() -> list[Observation]:
         resumed = graph.stream_events(Command(resume=decision), config=config, version="v3")
         final = resumed.output
         snapshot = graph.get_state(config)
-        history = [state.values for state in graph.get_state_history(config)]
         if (
             initial["interrupts"] != [QUESTION]
             or initial["next"] != ["approval"]
@@ -120,14 +127,30 @@ def native_observations() -> list[Observation]:
             raise RuntimeError("native interrupt fixture failed")
         results.append(
             Observation(
-                output={"initial": initial, "final": final, "next": list(snapshot.next)},
+                output={
+                    "initial": initial,
+                    "final": final,
+                    "saved_final": snapshot.values,
+                    "next": list(snapshot.next),
+                },
                 error=None,
                 events=[
-                    {"missing_resume": missing_behavior},
-                    {"invalid_truthy_status": invalid_status},
+                    {"negative_http_statuses": [422, 422, 200]},
                     {"isolated": isolated},
                     {"approval_entries": trace.entries["approval"] - before.get("approval", 0)},
-                    {"history_has_pending": INITIAL in history},
+                    {"pending_after_resume": snapshot.values == INITIAL},
+                    {"wrong_thread_preserves_original": isolated},
+                    {
+                        "interrupt_identity_preserved": bool(stream.interrupts)
+                        and all(
+                            item.id and item.id == saved.id
+                            for item, saved in zip(
+                                stream.interrupts,
+                                (item for task in pending.tasks for item in task.interrupts),
+                                strict=True,
+                            )
+                        )
+                    },
                 ],
             )
         )
@@ -139,20 +162,48 @@ def hosted_observations(call: Transport) -> list[Observation]:
     for decision in (True, False):
         thread = "approval-true" if decision else "approval-false"
         config: dict[str, JsonValue] = {"configurable": {"thread_id": thread}}
-        _, body = call("invoke", {"input": deepcopy(INITIAL), "config": config})
-        initial_output = json.loads(body)
+        initial_status, body = call("invoke", {"input": deepcopy(INITIAL), "config": config})
+        try:
+            initial_response = json.loads(body)
+        except json.JSONDecodeError:
+            initial_response = None
+        initial_output = (
+            initial_response.get("output") if isinstance(initial_response, dict) else None
+        )
         _, body = call("state", {"thread_id": thread})
         pending = json.loads(body)
         call(
             "invoke",
             {
-                "input": {"resume": decision},
+                "command": {"resume": decision},
                 "config": {"configurable": {"thread_id": thread + "-other"}},
             },
         )
         _, isolated_body = call("state", {"thread_id": thread})
         _, before = call("trace", {})
-        resume_status, body = call("invoke", {"input": {"resume": decision}, "config": config})
+        interrupted = (
+            initial_output.get("__interrupt__") if isinstance(initial_output, dict) else None
+        )
+        valid_interrupts = (
+            isinstance(interrupted, list)
+            and bool(interrupted)
+            and all(
+                isinstance(item, dict)
+                and "value" in item
+                and isinstance(item.get("id"), str)
+                and bool(item["id"])
+                for item in interrupted
+            )
+        )
+        if not valid_interrupts:
+            interrupted = []
+        interrupt_ids = [item.get("id") for item in interrupted if isinstance(item, dict)]
+        identity_preserved = (
+            bool(interrupt_ids)
+            and all(isinstance(identity, str) and bool(identity) for identity in interrupt_ids)
+            and interrupt_ids == json.loads(before).get("interrupt_ids", {}).get(thread)
+        )
+        resume_status, body = call("invoke", {"command": {"resume": decision}, "config": config})
         resumed = json.loads(body)
         _, body = call("state", {"thread_id": thread})
         final = json.loads(body)
@@ -170,17 +221,34 @@ def hosted_observations(call: Transport) -> list[Observation]:
             Observation(
                 output={
                     "initial": {
-                        "interrupts": initial_output.get("output", {}).get("__interrupt__", []),
+                        "interrupts": [item["value"] for item in interrupted],
+                        "invoke_values": {
+                            key: value
+                            for key, value in initial_output.items()
+                            if key != "__interrupt__"
+                        }
+                        if isinstance(initial_output, dict)
+                        else None,
                         "values": pending.get("values"),
                         "next": pending.get("next"),
                         "thread": thread,
                     },
                     "final": resumed.get("output"),
+                    "saved_final": final.get("values"),
                     "next": final.get("next"),
                 },
-                error=None if resume_status == 200 else f"HTTP {resume_status}",
+                error=(
+                    f"Initial HTTP {initial_status}"
+                    if initial_status != 200
+                    else "Malformed initial interrupts"
+                    if not valid_interrupts
+                    else f"HTTP {resume_status}"
+                    if resume_status != 200
+                    else None
+                ),
                 events=[
                     {"negative_http_statuses": negatives},
+                    {"isolated": json.loads(isolated_body).get("values") == INITIAL},
                     {
                         "approval_entries": json.loads(after).get("approval", 0)
                         - json.loads(before).get("approval", 0)
@@ -190,6 +258,7 @@ def hosted_observations(call: Transport) -> list[Observation]:
                         "wrong_thread_preserves_original": json.loads(isolated_body).get("values")
                         == INITIAL
                     },
+                    {"interrupt_identity_preserved": identity_preserved},
                 ],
             )
         )
@@ -205,11 +274,7 @@ def run(call: Transport | None = None) -> Evidence:
         case_id="interrupt-resume",
         level="local-host" if call else "registered-handler",
         outcome="blocked" if blocker else "pass" if all(comparisons.values()) else "fail",
-        blocked_reason=blocker
-        or (
-            "Native HTTP accepts dict input only; a resume dict is not Command(resume=...). "
-            "v3 stream_events is not exposed."
-        ),
+        blocked_reason=blocker,
         comparisons=comparisons,
         fingerprints={
             "native": fingerprint([o.model_dump(mode="json") for o in native]),
@@ -226,11 +291,9 @@ def run(call: Transport | None = None) -> Evidence:
         if blocker
         else {
             "native_v3_driver": "initial.output consumed; resumed.output consumed",
-            "native_missing_resume": native[0].events[0],
-            "native_truthy_non_boolean": native[0].events[1],
-            "native_wrong_thread_preserves_original": native[0].events[2],
-            "native_resumed_node_entries": native[0].events[3],
-            "hosted_resume_attempt": hosted[0].events[2],
+            "native_wrong_thread_preserves_original": native[0].events[1],
+            "native_resumed_node_entries": native[0].events[2],
+            "hosted_resume_attempt": hosted[0].events[3],
             "hosted_negative_statuses": hosted[0].events[0],
             "structured_interrupt_parity": comparisons["0:output"],
             "v3_http_event_api": "unsupported; no native stream_events route",
@@ -264,5 +327,9 @@ def stage(app: Path) -> None:
         "app = langgraph_app.function_app\n"
         "@app.route(route='parity-trace', auth_level=func.AuthLevel.FUNCTION)\n"
         "def parity_trace(req: func.HttpRequest) -> func.HttpResponse:\n"
-        "    return func.HttpResponse(json.dumps(trace.entries), mimetype='application/json')\n"
+        "    ids = {thread: [item.id for task in graph.get_state(\n"
+        "        {'configurable': {'thread_id': thread}}).tasks for item in task.interrupts]\n"
+        "        for thread in ('approval-true', 'approval-false')}\n"
+        "    return func.HttpResponse(json.dumps({**trace.entries, 'interrupt_ids': ids}), "
+        "mimetype='application/json')\n"
     )
