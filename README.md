@@ -72,6 +72,11 @@ scalar/list output as `{"output":6}`, and preserves scalar state values.
 The default dictionary contract is unchanged. See
 [native JSON inputs and outputs](docs/usage.md#native-json-inputs-and-outputs).
 
+LangChain and Deep Agents produce graphs on the LangGraph runtime. Direct
+registration of their agent graphs is an adoption target; see the
+[compatibility matrix](docs/upstream-compatibility.md#native-http-api-boundary)
+for current limitations and verification status. No separate adapter is planned.
+
 For upstream provenance and separately recorded Azure deployment evidence, see
 the [official LangGraph example](examples/official_langgraph_basic/).
 

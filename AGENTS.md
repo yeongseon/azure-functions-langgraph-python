@@ -14,6 +14,7 @@
 ## Read First
 - `README.md`
 - `PRD.md` (product boundary)
+- `DESIGN.md` (upstream API compatibility design)
 - `CONTRIBUTING.md`
 - [Adoption-first roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410) (current execution order)
 
@@ -21,7 +22,8 @@
 
 ### Product scope
 - Prioritize unchanged upstream graph execution and the minimal install-to-invoke/deploy path. Fix reproduced adapter gaps rather than modifying official graph logic or silently substituting upstream behavior.
-- Use the seven selected official scenarios as the bounded compatibility baseline. Reuse the existing runner and consolidate redundant custom examples and tests; do not expand catalogs or create standalone infrastructure without a concrete unmet user or safety need.
+- Use the seven selected official scenarios as the bounded compatibility baseline, plus one focused LangChain and one Deep Agents adoption probe. Reuse the existing runner and consolidate redundant custom examples and tests; do not expand catalogs or create standalone infrastructure without a concrete unmet user or safety need.
+- Before implementing a public contract, compare upstream API behavior to current adapter source and challenge the design for gaps, security boundaries and unnecessary abstractions. Verify direct versus hosted behavior rather than treating passing internal tests as upstream parity. Keep planned and verified support separate.
 - Keep existing security, checkpoint integrity, contributor reservations and required release gates. Defer discretionary feature expansion, including optional Platform compatibility expansion, unless justified by the current roadmap or a maintainer decision.
 
 ### Contributor-reserved issues
