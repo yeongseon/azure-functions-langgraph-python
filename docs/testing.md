@@ -88,6 +88,10 @@ interrupt/resume was blocked on minimum. Under this request's both-cases conditi
 neither case is added to the CI roster by this evidence-only change; Functional
 API independently qualifies for consideration in the roster follow-up #1120.
 No policy exception accepts the interrupt blocker.
+The minimum interrupt probe now records a distinct legacy-invoke diagnostic on
+1.0.0 after the exact execution-probed unsupported-v3 error. Successful invoke
+diagnostics do not satisfy requested v3 evidence or change the nonzero aggregate.
+Consequently interrupt/resume is not added to the CI roster.
 Interrupt resume is unverified when not selected; the report does not promote
 separate registered-handler evidence to verification for that run.
 Every accepted result must also match its resolved dependency lane: minimum
@@ -237,6 +241,59 @@ this case unverified rather than treating standalone evidence as gate evidence.
 **Azure not covered: no authorization; no cloud calls were run.**
 
 #### Official interrupt and resume local findings
+
+**Minimum-driver boundary (#1160), 2026-12-04:** the approval graph, nodes,
+schema and `InMemorySaver` remain unchanged. Both minimum-lane transport reports
+retain `outcome="blocked"`, `comparisons={"complete":false}` and the exact observation
+`blocked: compiled approval graph does not implement stream_events(version='v3')`.
+Only this execution-probed error on exactly 1.0.0 enables
+`diagnostics.legacy_invoke`: a separately labeled comparison using
+`invoke(Command(resume=...))`, **not v3 event parity**. Missing methods, malformed
+v3 interrupts, unrelated exceptions and newer versions do not activate this path.
+The unrelated ordinary-dictionary output-status probe no longer gates Command
+execution; actual initial invoke and saved-state comparisons protect their own
+contracts instead.
+
+The updated harness was run with candidate `0.16.0` built at base `a38defa`,
+SHA-256 `cbbaeec6431852944b0f3b4ab3a16f217123a00661c945a8c17bfd16316f5b5e`.
+No runtime package source changed. Python `3.11.15`, Core Tools `4.8.0`, Azurite
+`3.35.0`, azure-functions `1.26.0`, langchain-core `1.9.0` and Pydantic `2.14.4`
+were used. These are LangGraph lanes, not all-package dependency floors.
+
+| Lane | Native versus installed handler and Core Tools | Aggregate |
+| --- | --- | --- |
+| Minimum: LangGraph `1.0.0`, prebuilt `1.0.8`, checkpoint `2.1.2`, SDK `0.2.15` | Legacy invoke diagnostic passes all six comparisons; requested v3 remains blocked | Nonzero, intentionally incomplete |
+| Current: LangGraph `1.2.25`, prebuilt `1.1.3`, checkpoint `4.3.2`, SDK `0.4.14` | Original v3-driven output/state comparison passes all six comparisons; no legacy diagnostic | Zero |
+
+Both executable comparisons cover approved/rejected decisions, structured prompts,
+each execution's nonempty interrupt ID against its own pending checkpoint,
+pending values/next, returned and saved final values, empty final next, wrong-thread
+preservation and one approval-node re-entry. IDs are not compared across executions.
+State and trace HTTP statuses must now also succeed. Returned thread metadata,
+wrong-thread rejection, historical replay and ordinary-input graph execution remain
+outside these comparisons. Native resume uses the same graph/checkpointer as its
+initial interrupt. Corruption tests exercise both drivers rather than skipping all
+comparisons when v3 is unavailable.
+
+The successful diagnostic/current comparison fingerprint is
+`ffcc9e93745fb33785cb33c1654b3abf0f1ac73cf3eb66dd1aa0a53987e203e7`.
+Minimum top-level fingerprints still describe empty v3 observations, not the
+diagnostic comparison. No policy exception accepts this blocker: aggregation
+remains false even with successful legacy evidence and all requested files present.
+An unrelated blocker also fails. The unchanged aggregate stops at the blocked
+handler report; inspect each transport report for its diagnostic. Reports are
+producer assertions, not cryptographic attestations.
+
+The local runs used `make certify-examples-candidate` with this wheel and
+`--parity --dependencies minimum|current --examples official_langgraph_interrupt
+--local-host`. Minimum used host/storage ports `17764`/`18260`, current used
+`17774`/`18270`, with fresh output directories. Baseline reproduction used the same
+minimum command before edits and produced no scenario diagnostics. The existing
+runner checked installed imports and matched worker inventories, then stopped
+its owned host/emulator groups and removed temporary keys/logs/storage. No Azure,
+published-wheel, HTTP v3 route, Durable restart or exactly-once evidence is added.
+
+**Earlier evidence (before the diagnostic path):**
 
 **Candidate local-host evidence, 2026-12-04:** `make build` on main `ec1f614`
 produced candidate `0.16.0`, wheel SHA-256

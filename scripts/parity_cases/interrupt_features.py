@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from parity_cases.interrupt_graph import load_graph
+from typing import Final
+
+from .interrupt_graph import load_graph
+
+V3_UNSUPPORTED: Final = (
+    "blocked: compiled approval graph does not implement stream_events(version='v3')"
+)
 
 
 def native_blocker() -> str | None:
@@ -19,28 +25,17 @@ def native_blocker() -> str | None:
         )
         _ = stream.output
     except NotImplementedError as error:
-        if "stream_events(version='v3') is only supported" not in str(error):
+        if str(error) != (
+            "stream_events(version='v3') is only supported on Runnable subclasses "
+            "that implement the v3 streaming protocol "
+            "(BaseChatModel, CompiledGraph). "
+            f"Got: {type(graph).__name__}"
+        ):
             raise
-        return "blocked: compiled approval graph does not implement stream_events(version='v3')"
+        return V3_UNSUPPORTED
     if not stream.interrupts or stream.interrupts[0].value != {
         "question": "Approve this action?",
         "details": "capability probe",
     }:
         return "blocked: pinned v3 approval driver does not expose structured interrupt values"
-    return None
-
-
-def dict_output_blocker() -> str | None:
-    module, _ = load_graph()
-    graph = module.graph
-    config = {"configurable": {"thread_id": "dict-output-probe"}}
-    initial = graph.invoke({"action_details": "capability probe", "status": "pending"}, config)
-    if not initial.get("__interrupt__"):
-        return "blocked: approval invoke does not expose __interrupt__ in dictionary output"
-    resumed = graph.invoke({"resume": True}, config)
-    if "status" not in resumed:
-        return (
-            "blocked: LangGraph resume-shaped dictionary output omits status; "
-            "pending status is available only through checkpoint state"
-        )
     return None
