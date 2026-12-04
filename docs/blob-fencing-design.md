@@ -342,7 +342,7 @@ results. A and B denote different acquisitions; R is the previously committed ro
 | Acquire response lost | Lease may belong to A; R unchanged; no active handle returned | Abandon attempt, let finite lease clear; no guessed ownership or implicit new acquire for the same invocation. Never retry Acquire with that proposed ID. |
 | Delayed duplicate Acquire(A) arrives after B took over and expired without an epoch write | Without replay prevention, A could regain its old ID while the old ETag still matches | At most one wire Acquire per ID, including SDK/transport retries. Fault-injected duplicate must demonstrate why this policy is mandatory. |
 | A acquires, crashes before epoch publication | R remains; predecessor is already fenced by A's new service lease | B later acquires and increments the last persisted epoch, not a process counter. |
-| Epoch update accepted, response lost | New acquisition/epoch may be persisted, membership still R | Read primary and match acquisition/epoch; otherwise no usable handle. Any later commit still needs valid lease plus ETag. |
+| Epoch update accepted, response lost | New acquisition/epoch may be persisted, membership still R | Read primary conditioned on the original lease ID and match acquisition/epoch before admitting a recovered handle; an unconditioned GET can return A's epoch after B acquires but before B updates it. Any later commit still needs valid lease plus ETag. |
 | Crash/serializer failure during object/page staging | R remains; zero or more unreachable objects/blocks | Do not scan them into membership. GC only at its safe boundary. |
 | Complete staging, crash before authority PUT | R remains; complete candidate is still invisible by latest/by-ID/list | Restart reads R; no automatic promotion of a found manifest. |
 | Authority PUT accepted, response lost or process dies | Entire new membership and receipt accepted; no partial manifest | Recover pre-dispatch descriptor and match committed receipt; later revisions preserve it within the window. Missing descriptor means unknown, not digest-based guessing. |
@@ -516,7 +516,10 @@ dated V1 measurements, not candidate performance.
 Candidate structural costs, **unmeasured**: acquisition needs lease acquisition,
 authority GET and epoch PUT (plus first creation), renewal/release add requests;
 each mutation stages changed data/index/receipt pages and publishes one authority
-PUT, plus required reads/reconciliation. Latest/by-ID add authority and indexed-page
+PUT, plus required reads/reconciliation and the mandatory durable pre-dispatch
+journal write. Include journal persistence, recovery reads and pruning in request,
+storage and latency measurements; the journal backend is still an integration
+decision. Latest/by-ID add authority and indexed-page
 reads; no claim that removing legacy hint scans offsets this. Physical GC adds
 inventory GET/LIST and DELETE traffic; abandoned staging and retained roots cost
 storage. Authority serialization makes a hot thread a throughput bottleneck even
@@ -548,12 +551,16 @@ the mixed-fleet expected failure and the nonexistent-target lease discrepancy.
 | Installed candidate wheel on local Functions host | Ownership propagation through supported routes, cancellation/executor behavior and refusal of unsafe topologies on that host/backend | Azure identity, service faults or distinct cloud host instances. |
 | Authorized Flex validation | Exact candidate/versions/topology under observed worker/host turnover, long runs, contention and representative graphs, migration and supported maintenance | Universal scale-out or plans/regions not exercised; configured instance counts alone prove nothing. |
 
-The service proof must drive the full failure table with synthetic data and
+The publication service proof must drive the acquisition, staging, publication,
+reconciliation and reader-visibility schedules in the failure table with synthetic data and
 independent processes using deterministic barriers, not sleep as correctness
 evidence. Include missing/wrong lease, stale ETag, same-ID/value conflicts, pending
 slot conflicts, same-owner concurrency, guard-before-upload takeover, block
 finalization, lost acquire/epoch/publish/release responses and later receipts,
-fresh-reader visibility, GC/read races and distinct threads. Distinguish injected
+fresh-reader visibility and distinct threads. Maintenance and migration schedules,
+including GC/read races and failed-sweep recovery, belong to their linked children
+after the engine and integration exist; they do not gate the initial publication
+proof. Distinguish injected
 client response loss from genuine service/network failures. Retain exact source,
 wheel, Python/LangGraph/SDK/REST versions, sanitized operation/status traces,
 failures/skips, resource owner, spend/time limits and confirmed teardown. No live
