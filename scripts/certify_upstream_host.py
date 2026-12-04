@@ -27,6 +27,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "example",
         choices=(
+            "official_deep_agents",
             "official_langchain_agent",
             "official_langgraph_basic",
             "official_langgraph_conversation",
@@ -68,7 +69,11 @@ if __name__ == "__main__":
         parser.error(
             f"host port {cli_args.host_port} conflicts with Azurite ports {sorted(azurite_ports)}"
         )
-    if cli_args.example == "official_langchain_agent":
+    if cli_args.example == "official_deep_agents" and (
+        cli_args.true_streaming or not cli_args.parity
+    ):
+        parser.error("Deep Agents adoption requires --parity and buffered streaming only")
+    if cli_args.example in {"official_langchain_agent", "official_deep_agents"}:
         try:
             cli_args.evidence.unlink(missing_ok=True)
         except (OSError, ValueError) as error:
@@ -101,6 +106,23 @@ def parity_request(
         else path + "/" + operation
     )
     return request_text(port, route, None if operation in {"state", "trace"} else payload, key)
+
+
+def reject_deep_invoke_without_key(port: int, path: str, payload: dict[str, Any]) -> None:
+    if not path.endswith("/official_deep_agents"):
+        return
+    for rejected_key in ("", "wrong-offline-key"):
+        if request(port, path + "/invoke", payload, rejected_key)[0] != 401:
+            raise RuntimeError("unauthorized Deep Agents invoke accepted")
+
+
+def verify_deep_worker_record(port: int, key: str, result: dict[str, Any]) -> None:
+    if result.get("case_id") != "deep-agents-quickstart":
+        return
+    status, record = request_text(port, "/api/parity-wheel-record", key=key)
+    if status != 200 or record != result["installed_wheel_record_sha256"]:
+        raise RuntimeError("Deep Agents worker and controller wheel RECORD differ")
+    result["environment"]["worker_wheel_record_sha256"] = record
 
 
 @contextmanager
@@ -156,7 +178,12 @@ def request_text(
             headers,
         )
         response = connection.getresponse()
-        if path.startswith("/api/graphs/official_langchain_agent/") and response.status == 200:
+        if (
+            path.startswith(
+                ("/api/graphs/official_langchain_agent/", "/api/graphs/official_deep_agents/")
+            )
+            and response.status == 200
+        ):
             expected = "text/event-stream" if path.endswith("/stream") else "application/json"
             if response.getheader("Content-Type", "").split(";")[0] != expected:
                 raise RuntimeError("LangChain host response Content-Type mismatch")
@@ -236,7 +263,11 @@ def install_termination_handlers() -> None:
 
 
 def stage_adoption_or_functional(example: str, app: Path, env: dict[str, str]) -> None:
-    if example == "official_langchain_agent":
+    if example == "official_deep_agents":
+        from parity_cases.deep_agents import stage_host as stage_deep
+
+        stage_deep(app, env)
+    elif example == "official_langchain_agent":
         from parity_cases.langchain_agent import stage_host
 
         stage_host(app, env)
@@ -247,24 +278,40 @@ def stage_adoption_or_functional(example: str, app: Path, env: dict[str, str]) -
 
 
 def require_adoption_success(example: str, result: dict[str, Any]) -> None:
-    if example == "official_langchain_agent" and result.get("outcome") != "pass":
+    if (
+        example in {"official_langchain_agent", "official_deep_agents"}
+        and result.get("outcome") != "pass"
+    ):
         raise RuntimeError("LangChain local-host comparison failed")
 
 
 def validate_adoption_options(args: argparse.Namespace) -> None:
-    if args.example == "official_langchain_agent" and (args.true_streaming or not args.parity):
+    if args.example in {"official_langchain_agent", "official_deep_agents"} and (
+        args.true_streaming or not args.parity
+    ):
         raise ValueError("LangChain adoption requires --parity and buffered streaming only")
 
 
 def invalidate_adoption_evidence(
     args: argparse.Namespace, *, evidence_invalidated: bool = False
 ) -> None:
-    if args.example == "official_langchain_agent" and not evidence_invalidated:
+    if args.example == "official_deep_agents":
+        validate_adoption_options(args)
+    if (
+        args.example in {"official_langchain_agent", "official_deep_agents"}
+        and not evidence_invalidated
+    ):
         args.evidence.unlink(missing_ok=True)
 
 
 def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> None:
-    if args.example == "official_langchain_agent":
+    if args.example == "official_deep_agents" and (
+        not result.get("environment", {}).get("worker_wheel_record_sha256")
+        or result["environment"]["worker_wheel_record_sha256"]
+        != result.get("installed_wheel_record_sha256")
+    ):
+        raise RuntimeError("Deep Agents host report lacks verified worker wheel identity")
+    if args.example in {"official_langchain_agent", "official_deep_agents"}:
         result["level"] = "local-host"
     try:
         if args.evidence.is_symlink():
@@ -290,7 +337,11 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
         root = Path(temporary)
         app = root / "app"
         app.mkdir()
-        if args.example in {"official_langchain_agent", "official_langgraph_functional"}:
+        if args.example in {
+            "official_langchain_agent",
+            "official_deep_agents",
+            "official_langgraph_functional",
+        }:
             stage_adoption_or_functional(args.example, app, env)
         elif args.example == "official_langgraph_interrupt":
             from parity_cases.interrupt_resume import stage as stage_interrupt
@@ -404,11 +455,13 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
                     )
                     if args.example == "official_langgraph_interrupt":
                         name = "official_interrupt"
-                    name = {"official_langchain_agent": "official_langchain_agent"}.get(
-                        args.example, name
-                    )
+                    name = {
+                        "official_langchain_agent": "official_langchain_agent",
+                        "official_deep_agents": "official_deep_agents",
+                    }.get(args.example, name)
                     probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"
+                    reject_deep_invoke_without_key(args.host_port, path, probe_payload)
                     for rejected_key in ("", "wrong-" + key):
                         if (
                             request(
@@ -446,6 +499,7 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
                     ):
                         raise RuntimeError("native and host dependency environments differ")
                     result["environment"]["worker_versions"] = json.dumps(worker, sort_keys=True)
+                    verify_deep_worker_record(args.host_port, key, result)
                 else:
                     result = verify_calls(args.host_port, name, key)
         result.update(
