@@ -650,7 +650,10 @@ Non-dictionary events no longer use the lossy `{"data": "<Python repr>"}` envelo
 Clients should JSON-decode each frame's `data:` value rather than assume an object.
 Non-finite numbers and other encoding failures produce the existing sanitized
 `event: error` frame, followed by `event: end`; normal completion also ends with
-`event: end`. Platform-compatible and true-streaming transports are unchanged.
+`event: end`. Native interrupt payloads preserve their structural fields.
+True streaming also preserves multi-mode/subgraph and message tuples as arrays,
+while retaining legacy scalar wrappers. Platform-compatible encoding is unchanged.
+See [stream options and migration](usage.md#multiple-modes-and-subgraphs).
 
 > **Default (`LangGraphApp`): buffered SSE.** All `/stream` endpoints on the classic
 > `LangGraphApp` (the native `POST /api/graphs/{name}/stream` and the

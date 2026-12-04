@@ -330,8 +330,62 @@ Content-Type: application/json
 |-------|------|----------|---------|-------------|
 | `input` | `dict` | Yes | — | Input state for the graph |
 | `config` | `dict` or `null` | No | `null` | LangGraph config |
-| `stream_mode` | `str` | No | `"values"` | Stream mode: `"values"`, `"updates"`, `"messages"`, or `"custom"` |
-| `metadata` | `dict` or `null` | No | `null` | Additional metadata |
+| `stream_mode` | `str` or nonempty `list[str]` | No | `"values"` | Modes supported by the installed LangGraph; list form is preserved, including a one-element list |
+| `subgraphs` | `bool` or `null` | No | `null` | Include subgraph events when true; omitted/null does not pass a keyword; explicit false is forwarded |
+| `version` | `"v1"`, `"v2"` or `null` | No | `null` | Select an upstream output envelope on a capable graph; omission keeps upstream defaults |
+
+### Multiple modes and subgraphs
+
+Both native transports accept, for example:
+
+```json
+{"input":{"messages":[{"role":"user","content":"Hello"}]},"stream_mode":["updates","custom","messages"],"subgraphs":true}
+```
+
+The mode list is passed unchanged, without sorting, deduplication or fallback.
+On LangGraph **1.0.0**, supported modes are `values`, `updates`, `checkpoints`,
+`tasks`, `debug`, `messages` and `custom`. On **1.2.25**, `tools` is additionally
+supported. Validation and generated list schemas use the installed upstream
+`StreamMode`, not a union of modes from different versions. On 1.0.0 omit
+`version`: explicit version negotiation is unavailable even though its deprecated
+`**kwargs` would silently swallow the option. Unknown modes on upstream graphs,
+empty/malformed lists, nonboolean `subgraphs`, and unsupported method capabilities
+return HTTP 422 before graph execution or lock acquisition.
+
+Protocol-based custom graphs retain legacy string modes and receive no new keyword
+when `subgraphs` is absent/null. Explicit `subgraphs` requires a keyword-capable
+parameter. A clearly scalar-only `stream_mode: str` signature rejects list mode.
+Unannotated or ambiguous custom methods accepting `stream_mode` are responsible
+for implementing its semantics; execution errors use the existing SSE error path.
+No arbitrary request fields are forwarded as execution kwargs.
+
+For v1, multi-mode events become `[mode, payload]`; with subgraphs they become
+`[namespace, mode, payload]`. Single-mode subgraph events are `[namespace, payload]`.
+Namespace tuples become arrays without removing parent/child identity. Message
+chunks retain `message_to_dict` structure and metadata. V2 preserves the emitted
+`type`, `ns`, `data` and, where present, `interrupts` fields; it does not add
+`interrupts` to events that lack it. Event ordering and SSE `data`/`end`/`error`
+framing are unchanged. Observer mode metadata stays a string for single mode and
+an immutable tuple of distinct requested modes for lists, never event payloads.
+
+#### Stream migration
+
+Python callers reading `StreamRequest.stream_mode` must now narrow string versus
+list before using string methods. Default/single-mode dictionary frames remain
+unchanged. True-streaming `messages` tuples now arrive as JSON arrays rather than
+`{"data":"<Python repr>"}`; consume the message/metadata pair directly.
+Native stream interrupt payloads now retain object fields instead of
+Python strings, including upstream `response_schema` when present. Decode fields
+rather than parsing repr strings. Dataclass state in version 2 events or
+explicit multi-mode/subgraph output retains its fields, with messages still using
+their message codec. Generic custom objects in legacy single-mode output retain
+their existing fallback encoding. Legacy ASGI scalar wrappers and custom
+single-mode non-message list wrappers remain unchanged. This intentionally
+changes those structured payload formats; Platform and invoke codecs are unchanged.
+
+Handler parity is verified on LangGraph 1.0.0 / Pydantic 2.7.4 and LangGraph
+1.2.25 / Pydantic 2.14.4. Local installed-wheel Core Tools evidence is separate
+from Azure certification; see the [streaming compatibility record](upstream-compatibility.md#streaming-updates-streaming-updates).
 
 ### Response
 
