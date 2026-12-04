@@ -1,0 +1,10 @@
+# Minimum LangGraph probe, NOT the all-package dependency floors.
+langchain==1.0.0
+langgraph==1.0.0
+langgraph-prebuilt==1.0.8
+langchain-core==1.0.0
+langgraph-sdk==0.2.15
+langgraph-checkpoint==2.1.2
+azure-functions==1.26.0
+pydantic==2.14.4
+langsmith==0.16.8
