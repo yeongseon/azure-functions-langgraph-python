@@ -25,6 +25,19 @@ that is safe to ship to any sink. Concrete exporters (Application Insights,
 OpenTelemetry, KQL) layer on top of this same contract and are tracked
 separately (issue #407).
 
+The built-in `LoggingRunObserver` exports only the exception class on failure.
+Custom failure callbacks receive the raw exception, which may contain user data;
+never log it verbatim. Host and application logs are separate and may include
+payloads. The former standalone offline observer proof now runs as the existing
+internal regression from the repository root:
+
+```bash
+pytest tests/test_run_observer_offline_proof_example.py --no-cov
+```
+
+It checks success, failure and rejection, including exception messages, formatted
+tracebacks and extra log fields, with no Azure resources or credentials.
+
 ## Opt-in registration
 
 The observer is an app-level, opt-in kwarg. Omit it and the app uses a no-op
