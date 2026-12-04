@@ -455,7 +455,8 @@ Protocol-based custom graphs retain legacy string modes and receive no new keywo
 when `subgraphs` is absent/null. Explicit `subgraphs` requires a keyword-capable
 parameter on the actual selected callable, not merely its `__wrapped__` signature.
 List mode requires an explicit keyword-capable `stream_mode` parameter; a catch-all
-`**kwargs` alone or a scalar-only `stream_mode: str` signature is insufficient.
+`**kwargs` alone or a scalar-only annotation (`str`, `StreamMode`, or their
+optional/`Annotated` forms) is insufficient.
 Unannotated or ambiguous custom methods explicitly accepting `stream_mode` are responsible
 for implementing its semantics; execution errors use the existing SSE error path.
 No arbitrary request fields are forwarded as execution kwargs.
