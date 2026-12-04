@@ -76,7 +76,14 @@ PATH="$(dirname "$PYTHON"):$PATH" VIRTUAL_ENV="$(dirname "$(dirname "$PYTHON")")
 ```
 
 The runner refuses occupied ports and stops only its own hosts/emulators, removing
-temporary keys/logs/storage. Recorded minimum ports were `23365` and `23465`;
+temporary keys/logs/storage. Both certification CLIs parse the complete command
+line before changing evidence: help and usage errors (including missing option
+values or invalid integer ports) leave existing files untouched. After successful
+parsing, an adoption invocation invalidates only its selected evidence output
+before runtime imports or probes; repeated `--evidence` options select the last
+path, leaving overridden paths untouched. A preserved report after a usage error
+is evidence for the earlier run, never for the rejected command.
+Recorded minimum ports were `23365` and `23465`;
 current ports were `23165` and `23265`. Host requests use generated function keys
 and compare worker/native inventories; this is not authenticated user ownership.
 Manifest `adoption_cases` keeps this probe separate from the seven-case aggregate;
