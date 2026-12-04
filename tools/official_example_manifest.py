@@ -54,7 +54,8 @@ class Case(_Record):
     status: Status
     evidence: tuple[Text, ...]
     issues: Annotated[
-        tuple[Literal[1111, 1112, 1113, 1114, 1115, 1116, 1117, 1165], ...], Field(min_length=1)
+        tuple[Literal[1111, 1112, 1113, 1114, 1115, 1116, 1117, 1165, 1166], ...],
+        Field(min_length=1),
     ]
     runner: Text
     limitations: Annotated[tuple[Text, ...], Field(min_length=1)]
