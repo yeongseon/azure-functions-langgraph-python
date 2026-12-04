@@ -2960,6 +2960,12 @@
       "tier_basis": "private module"
     },
     {
+      "module": "azure_functions_langgraph.platform._request_validation",
+      "public": false,
+      "tier": "Internal",
+      "tier_basis": "private module"
+    },
+    {
       "module": "azure_functions_langgraph.platform._runs",
       "public": false,
       "tier": "Internal",
