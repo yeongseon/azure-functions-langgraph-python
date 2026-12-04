@@ -256,6 +256,24 @@ def _saver() -> tuple[Any, _Store]:
     return saver, store
 
 
+async def test_blob_saver_does_not_serialize_runtime_context() -> None:
+    from tests.runtime_context_support import Dependencies, Scenario
+
+    scenario = Scenario("classic", "invoke", False)
+    scenario.graph.checkpointer, store = _saver()
+    dependency = Dependencies(lambda value: value * 7)
+
+    status, _ = await scenario.run(lambda ctx: dependency)
+
+    assert status == 200
+    assert scenario.seen == [dependency]
+    assert any(name.endswith("checkpoint.bin") for name in store.blobs)
+    assert any("/writes/" in name for name in store.blobs)
+    for payload, metadata in store.blobs.values():
+        assert dependency.secret.encode() not in payload
+        assert dependency.secret not in repr(metadata)
+
+
 def _cfg(checkpoint_id: str | None = None) -> RunnableConfig:
     cfg: RunnableConfig = {"configurable": {"thread_id": "t", "checkpoint_ns": ""}}
     if checkpoint_id:
