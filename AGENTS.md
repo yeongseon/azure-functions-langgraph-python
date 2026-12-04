@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Purpose
-`azure-functions-langgraph` deploys LangGraph compiled graphs as Azure Functions HTTP endpoints with zero boilerplate.
+`azure-functions-langgraph` is a thin Azure Functions deployment adapter for existing LangGraph Python graphs and Functional API entrypoints, not a graph runtime or LangGraph Platform replacement. The primary product goal is upstream API and behavioral compatibility with minimal hosting wiring.
 
 ## Repository Identity
 
@@ -13,9 +13,16 @@
 
 ## Read First
 - `README.md`
+- `PRD.md` (product boundary)
 - `CONTRIBUTING.md`
+- [Adoption-first roadmap](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410) (current execution order)
 
 ## Working Rules
+
+### Product scope
+- Prioritize unchanged upstream graph execution and the minimal install-to-invoke/deploy path. Fix reproduced adapter gaps rather than modifying official graph logic or silently substituting upstream behavior.
+- Use the seven selected official scenarios as the bounded compatibility baseline. Reuse the existing runner and consolidate redundant custom examples and tests; do not expand catalogs or create standalone infrastructure without a concrete unmet user or safety need.
+- Keep existing security, checkpoint integrity, contributor reservations and required release gates. Defer discretionary feature expansion, including optional Platform compatibility expansion, unless justified by the current roadmap or a maintainer decision.
 
 ### Contributor-reserved issues
 
@@ -304,8 +311,7 @@ When using AI-assisted development:
 
 ## Final Rule
 
-If it is not automated, it will drift.
-If it is not documented, it is not a stable rule.
+Prefer the smallest change that improves existing LangGraph users' experience or protects a real supported contract. Do not add a management tool, policy test or document merely because a rule can be automated or documented.
 
 ## Merge Policy
 
