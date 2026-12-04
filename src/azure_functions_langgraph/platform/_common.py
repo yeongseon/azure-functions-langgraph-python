@@ -78,7 +78,7 @@ def _unknown_request_fields(model_cls: type[BaseModel], body: Any) -> list[str]:
 
 
 def _check_unknown_platform_fields(
-    model_cls: type[BaseModel], body: Any
+    model_cls: type[BaseModel], body: Any, *, stacklevel: int = 2
 ) -> func.HttpResponse | None:
     """Observe or reject truly-unknown fields on a platform request body.
 
@@ -104,7 +104,7 @@ def _check_unknown_platform_fields(
         f"Set {_PLATFORM_STRICT_ENV}=1 to reject unknown fields instead."
     )
     logger.warning(message)
-    warnings.warn(message, UserWarning, stacklevel=2)
+    warnings.warn(message, UserWarning, stacklevel=stacklevel)
     return None
 
 
