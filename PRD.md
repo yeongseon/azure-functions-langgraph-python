@@ -2,7 +2,7 @@
 
 ## Problem
 
-LangGraph is the most popular framework for building stateful AI agents with LLMs. Developers using Azure Functions have no straightforward way to deploy LangGraph agents as serverless HTTP endpoints. The options are:
+LangGraph is a framework for building stateful AI agents with LLMs. Developers using Azure Functions have no straightforward way to deploy LangGraph agents as serverless HTTP endpoints. The options are:
 
 1. **LangGraph Platform** — LangChain's hosted solution, but it's paid and not Azure-native
 2. **Manual wiring** — Write boilerplate to bridge LangGraph's `invoke()`/`stream()` to Azure Functions HTTP handlers
@@ -10,13 +10,25 @@ LangGraph is the most popular framework for building stateful AI agents with LLM
 
 ## Solution
 
-`azure-functions-langgraph` provides a thin integration layer that wraps any compiled LangGraph graph into Azure Functions HTTP endpoints with zero boilerplate.
+`azure-functions-langgraph` provides a thin integration layer that hosts existing LangGraph graphs and Functional API entrypoints as Azure Functions HTTP endpoints with minimal registration wiring. LangChain and Deep Agents graphs are explicit adoption targets; their verified scope is recorded in the compatibility matrix.
 
 ## Target Users
 
-- Developers already using LangGraph who want to deploy on Azure Functions
+- Developers already using LangGraph, LangChain agents, or Deep Agents who want to deploy existing graphs on Azure Functions
 - Teams building AI agents on Azure who prefer LangGraph's graph abstraction
 - Organizations that need serverless deployment without vendor lock-in to LangGraph Platform
+
+## Current adoption requirements
+
+The highest-priority product requirement is equivalent upstream graph behavior,
+with no changes to graph nodes, tools, middleware, reducers or storage logic to
+work around the adapter. Preserve input/output, runtime context, supported stream
+modes, namespaces, interrupt/resume and supplied checkpoint semantics across
+applicable execution paths. The [design](DESIGN.md#upstream-api-compatibility-design)
+defines the target contracts and security boundaries; the
+[compatibility matrix](docs/upstream-compatibility.md) distinguishes verified
+behavior from gaps and planned work. Support for arbitrary Python objects or
+all LangGraph Platform/SDK APIs over HTTP is not a product requirement.
 
 ## Core Requirements
 
@@ -84,5 +96,5 @@ These are frequently conflated; they are **not** the same thing:
 ## Success Metrics
 
 - Zero-boilerplate deployment: user registers a graph and gets HTTP endpoints
-- Works with any LangGraph-compatible graph (ReAct, multi-agent, custom)
-- Compatible with LangGraph checkpointers for stateful conversations
+- Representative existing Graph API, Functional API, LangChain and Deep Agents graphs run without changing business logic; report exact verification and limitations
+- Compatible with LangGraph checkpointers for stateful conversations; compare state, output, tool calls and applicable events with native upstream execution
