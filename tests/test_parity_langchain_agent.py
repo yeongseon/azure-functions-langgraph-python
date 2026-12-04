@@ -282,9 +282,10 @@ def test_handler_import_failure_invalidates_previous_pass(
     assert not path.exists()
 
 
-@pytest.mark.parametrize("options", [["--host-port", "bad"], ["--unknown-option"]])
+@pytest.mark.parametrize("options", [["--host-port", "bad"], ["--unknown-option"], ["--evidence"]])
+@pytest.mark.parametrize("option_first", [False, True])
 def test_host_cli_argument_error_invalidates_previous_pass(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: list[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: list[str], option_first: bool
 ) -> None:
     # Given an old pass and invalid host CLI arguments with an explicit evidence path.
     path = tmp_path / "host.json"
@@ -292,7 +293,14 @@ def test_host_cli_argument_error_invalidates_previous_pass(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["certify_upstream_host.py", "official_langchain_agent", "--evidence", str(path), *options],
+        [
+            "certify_upstream_host.py",
+            *(["--parity"] if option_first else []),
+            "official_langchain_agent",
+            "--evidence",
+            str(path),
+            *options,
+        ],
     )
     # When argument parsing rejects the new attempt.
     with pytest.raises(SystemExit) as failure:
@@ -300,3 +308,20 @@ def test_host_cli_argument_error_invalidates_previous_pass(
     # Then the CLI fails without leaving the previous successful evidence.
     assert failure.value.code == 2
     assert not path.exists()
+
+
+def test_host_help_preserves_previous_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "host.json"
+    previous = '{"outcome":"pass"}'
+    path.write_text(previous)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["certify_upstream_host.py", "official_langchain_agent", "--evidence", str(path), "--help"],
+    )
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
+    assert result.value.code == 0
+    assert path.read_text() == previous

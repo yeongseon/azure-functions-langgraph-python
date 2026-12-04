@@ -23,14 +23,13 @@ import time
 from typing import Any
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["official_langchain_agent"]:
-        evidence_parser = argparse.ArgumentParser(add_help=False)
-        evidence_parser.add_argument("--evidence", type=Path)
-        evidence_args, _ = evidence_parser.parse_known_args(
-            [argument for argument in sys.argv[2:] if argument not in {"-h", "--help"}]
-        )
-        if evidence_args.evidence is not None:
-            evidence_args.evidence.unlink(missing_ok=True)
+    if "official_langchain_agent" in sys.argv[1:] and not {"-h", "--help"}.intersection(sys.argv):
+        for option, value in zip(sys.argv[1:], sys.argv[2:]):
+            if option == "--evidence" and not value.startswith("-"):
+                Path(value).unlink(missing_ok=True)
+        for option in sys.argv[1:]:
+            if option.startswith("--evidence=") and option.removeprefix("--evidence="):
+                Path(option.removeprefix("--evidence=")).unlink(missing_ok=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "example",
@@ -50,8 +49,6 @@ if __name__ == "__main__":
     parser.add_argument("--parity", action="store_true")
     parser.add_argument("--true-streaming", action="store_true")
     cli_args = parser.parse_args()
-    if cli_args.example == "official_langchain_agent":
-        cli_args.evidence.unlink(missing_ok=True)
 
 from certify_primary_examples import _run
 from certify_upstream_examples import message_contents
