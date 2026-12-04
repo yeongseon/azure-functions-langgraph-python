@@ -62,8 +62,11 @@ scheduled on its owning loop, with the same lifecycle limitation.
 
 ### Runtime context diagnostic boundary
 
-The adapter does not emit factory output in its logs, observer events, HTTP
-metadata or error bodies, or automatically add it to persisted checkpoints.
+The adapter guarantees that factory output is not written by the adapter into
+HTTP bodies, adapter logs, observer events, or adapter-owned telemetry, and is
+not persisted into checkpoints by the adapter. Upstream hands it to checkpointer
+config at runtime (`config["configurable"]["__pregel_runtime"].context`).
+
 Factory failures and context-bearing graph failures are replaced with static
 adapter diagnostics. Cancellation remains cancellation, not an HTTP 500:
 factory and ASGI graph cancellation are re-raised without the original message
@@ -71,14 +74,34 @@ and with exception-chain rendering suppressed. Lock-release failure warnings
 during cancellation omit the backend exception; a release failure after normal
 ASGI stream exhaustion is sanitized before propagating to the host.
 
-This is an **adapter-output guarantee**, not an in-process secrecy boundary.
+This is an **adapter-output guarantee**, not an in-process secrecy boundary or a
+full upstream payload filter. Three known cases fall outside what the adapter
+can control:
+
+1. **Client-selected stream modes:** Client-selected `tasks` and `debug` stream
+   modes forward upstream task and debug payloads directly. These payloads
+   include exception text raised by graph nodes. If a node puts a context value
+   in its own exception message, upstream exposes it in those SSE data frames
+   before the adapter's sanitized terminal error frame.
+2. **Checkpointer error persistence:** When a node fails, its exception text is
+   serialized by the checkpointer (for example, `InMemorySaver` serializing a
+   pending `__error__` channel write).
+3. **Observer and application exceptions:** Observers and application code that
+   read the context from shared state (such as a `ContextVar`) and raise or log
+   it are application responsibility. Start observers execute application code
+   directly.
+
+Guidance:
+- Do not put secrets in the factory result or in exception messages of nodes.
+- Put only non-secret typed dependencies in context.
+- Keep credentials in clients the context refers to.
+
 Python's suppressed `__context__` remains inspectable. The adapter cannot redact
 exception text or logs emitted independently by third-party graph nodes, lock
 backends, callbacks, checkpointers, serializers or host instrumentation (including
 tools that inspect exception objects or traceback locals). It does not redact
-successful graph outputs or application state. Keep credentials out of factory
-output, use trusted dependencies, and configure application/host diagnostics
-accordingly. Upstream saver visibility is a separate limitation below.
+successful graph outputs or application state. Configure application and host
+diagnostics accordingly. Upstream saver visibility is a separate limitation below.
 
 ### Runtime context and checkpoints
 
@@ -88,16 +111,18 @@ runtime config handed to saver methods. Removing it would change upstream
 behavior and violate the checkpointer-agnostic adapter contract. Treat the saver
 as trusted application code, not a security isolation boundary.
 
-The verified persistence guarantee is narrower: runtime context is not
-automatically serialized as graph checkpoint data. Real compiled-graph tests
-cover InMemorySaver stored checkpoint/metadata/channel/pending-write payloads,
-the real Blob saver with captured SDK upload bytes, PostgresSaver 3.2.1 with
-captured SQL parameters serialized by its real JSONB/typed serializers, and
-CosmosDBSaver 0.4.0 with captured documents and decoded base64 payloads. These
-are local storage-boundary tests, not live database/Azure certification.
+The persistence guarantee is specific to what the adapter controls: runtime
+context is not persisted into checkpoints by the adapter. Upstream passes the
+runtime config to saver methods during execution, and checkpointers serialize
+node error text if a node fails. For example, standard checkpointers like
+`InMemorySaver` serialize a failed node's exception text into a pending
+`__error__` channel write. Real compiled-graph tests cover successful checkpoint
+state, filtered metadata, channel values, and pending writes:
 
 - InMemory and Blob persist checkpoint state, filtered metadata, channel values
-  and pending writes, not the full runtime config.
+  and pending writes, not the full runtime config. If a node raises an
+  exception containing context data, that exception text is serialized in
+  pending writes by upstream.
 - Postgres persists checkpoint JSONB, filtered metadata and typed channel/write
   blobs; reserved `__` config keys are excluded from metadata promotion.
 - Cosmos persists the supplied checkpoint and metadata plus pending writes,
@@ -105,9 +130,11 @@ are local storage-boundary tests, not live database/Azure certification.
 - Azure Table is a Platform thread-metadata store, **not a checkpoint saver**;
   native context factories do not use it.
 
-This excludes automatic persistence only. A graph, custom saver, serializer,
-callback or reducer that copies context into persisted data is outside that
-guarantee. Keep factory output credential-free and review custom persistence.
+This excludes automatic persistence by the adapter only. A graph node that
+raises context text, a custom saver, serializer, callback or reducer that copies
+context into persisted data is outside that guarantee. Follow the guidance
+above: keep factory output credential-free, keep credentials in clients the
+context refers to, and avoid placing context values into node exception messages.
 
 See [existing-graph wiring and client migration](usage.md#server-owned-runtime-context).
 

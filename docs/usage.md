@@ -44,16 +44,30 @@ never trust an unsigned identity header. The factory receives the same RUN
 authorization context (graph, validated thread ID or `None`, original request)
 after authorization succeeds. It does not authorize the request itself.
 Both `/invoke` and `/stream` forward the returned object as `context=...`, without
-JSON conversion or exposing it in HTTP metadata. The adapter does not itself add
-context to config, but **LangGraph does**: in verified LangGraph 1.0.0 and 1.2.25
-runs, checkpointers receive the original object at
-`config["configurable"]["__pregel_runtime"].context`. This is upstream execution
-behavior, not a persisted checkpoint field. The adapter does not strip or wrap
-the upstream runtime. Checkpointers, serializers, callbacks and graph code must
-be trusted. Do not put credentials in factory output; prefer application-managed
-dependencies with credential handling outside the context object. Application
-code that copies context into state, metadata, outputs or logs can disclose or
-persist it. See [persistence boundary](configuration.md#runtime-context-and-checkpoints).
+JSON conversion or exposing it in HTTP metadata. The adapter guarantees that factory
+output is not written by the adapter into HTTP bodies, adapter logs, observer
+events, or adapter-owned telemetry, and is not persisted into checkpoints by the
+adapter. Upstream hands it to checkpointer config at runtime
+(`config["configurable"]["__pregel_runtime"].context`). This is upstream execution
+behavior, not a persisted checkpoint field added by the adapter. The adapter does
+not strip or wrap the upstream runtime.
+
+Three cases fall outside what the adapter can control:
+1. Client-selected `tasks` and `debug` stream modes forward upstream task and debug
+   payloads, which include exception text raised by graph nodes. A node that puts a
+   context value in its own exception message exposes it in those SSE data frames
+   before the sanitized terminal error frame.
+2. A failed node's exception text is serialized by checkpointers (for example,
+   `InMemorySaver` serializing a pending `__error__` channel write).
+3. Observers or application code that read the context from shared state (such as
+   a `ContextVar`) and raise or log it are application responsibility. Start
+   observers execute application code directly.
+
+Guidance: do not put secrets in the factory result or in exception messages of
+nodes. Put only non-secret typed dependencies in context. Keep credentials in
+clients the context refers to. Application code that copies context into state,
+metadata, outputs or logs can disclose or persist it.
+See [persistence boundary](configuration.md#runtime-context-and-checkpoints).
 
 Classic sync routes require a synchronous factory. Classic async routes and all
 `StreamingLangGraphApp` routes accept a value or awaitable; the latter receive
@@ -88,12 +102,14 @@ to adapter logs and `on_run_failed` as a new static `RuntimeError`, without the
 original message, values, traceback or exception chain. HTTP/SSE failure shapes
 are unchanged. Cancellation preserves its control-flow meaning; factory and
 ASGI graph cancellation suppress the original message and rendered chain.
-This protects adapter-emitted logs, observer events and failure bodies, not
-third-party exception text or independently emitted application/upstream/host
-logs. Suppressed exception context is still inspectable by instrumentation.
-Successful graph outputs are not redacted. Runtime context is not automatically
-persisted, but upstream passes it to checkpointers in runtime config as described
-above; application code can explicitly copy it into persisted state.
+This protects adapter-emitted logs, observer events and failure bodies. It does
+not control third-party exception text, client-selected `tasks` or `debug` stream
+data frames containing node exception text, checkpointer error serialization, or
+independently emitted application/upstream/host logs. Suppressed exception context
+is still inspectable by in-process instrumentation. Successful graph outputs are
+not redacted. Runtime context is not persisted by the adapter, but upstream
+passes it to checkpointers in runtime config, and a node error message can be
+serialized into pending writes by checkpointers.
 See the [diagnostic boundary and limits](configuration.md#runtime-context-diagnostic-boundary).
 
 ## Existing-app composition (Experimental)
