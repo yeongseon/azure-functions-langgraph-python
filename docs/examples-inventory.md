@@ -9,7 +9,7 @@ For upstream replacement candidates, do not delete or retire custom examples unt
 Work on examples must respect contributor-reserved issues and active pull requests:
 
 - **Issue #818**: Reserved for outside contributors. Covers an offline example for streaming disconnects and cancellation. An outside contributor has requested assignment to build an offline streaming walkthrough (claim pending maintainer response). No maintainer automation or consolidation task may claim, overlap, or duplicate this work.
-- **Issue #819 and PR #828**: Reserved for outside contributors. PR #828 adds a newcomer-friendly examples guide in `docs/examples/index.md`, a Makefile check target (`make docs-examples-check`), navigation entry in `mkdocs.yml`, and link checker in `tools/check_example_navigation.py`. PR #828's checker requires every `examples/*/README.md` in the repository to appear in the guide. Running that check against the current repository fails with eight unlisted examples (`e2e_durable_app`, `e2e_topology_app`, `existing_function_app`, `official_langgraph_conversation`, `platform_thread_isolation`, `run_observer_offline_proof`, `service_bus_sessions`, `streaming_authorization`) because PR #828 currently lists only 25 examples. This dependency must be coordinated with the contributor on #819 / #828 before merging. This maintainer inventory stays disjoint from PR #828. It lives in `docs/examples-inventory.md` without editing `mkdocs.yml` or `examples/README.md`, and prevents premature deletions that would break PR #828's link validation.
+- **Issue #819 and PR #828**: Reserved for outside contributors. PR #828 adds a newcomer-friendly examples guide in `docs/examples/index.md`, a Makefile check target (`make docs-examples-check`), navigation entry in `mkdocs.yml`, and link checker in `tools/check_example_navigation.py`. PR #828's checker requires every `examples/*/README.md` in the repository to appear in the guide. Running that check against the current repository fails with seven unlisted examples (`e2e_durable_app`, `e2e_topology_app`, `existing_function_app`, `official_langgraph_conversation`, `platform_thread_isolation`, `service_bus_sessions`, `streaming_authorization`) because PR #828 currently lists only 25 examples. This dependency must be coordinated with the contributor on #819 / #828 before merging. This maintainer inventory stays disjoint from PR #828. It lives in `docs/examples-inventory.md` without editing `mkdocs.yml` or `examples/README.md`, and prevents premature deletions that would break PR #828's link validation.
 - **Merged PR #1144**: Added the [upstream compatibility matrix](upstream-compatibility.md), which is authoritative for the seven selected scenarios and their evidence limits. Calculator tests substitute a fake model; original Postgres/provider conversation parity is blocked. Functional tasks and interrupt/resume have registered-handler evidence, streaming updates have local-host evidence, and none establishes a new Azure replacement run.
 - **Merged PR #1141**: Added standalone parallel-Send parity tests. Shared aggregate-certifier integration remains separate; no Core Tools or Azure execution is claimed.
 - **Merged PRs #1136, #1139 and #1142**: Installed-wheel parity gates, tutorial cleanup and Python 3.15 probe documentation are current repository state, not active reservations. Contributor claims below are a dated snapshot and must be rechecked before any later move or deletion.
@@ -49,7 +49,6 @@ The inventory classifies each directory under one of five decisions:
 | `production_auth` | keep | Per-graph host authorization levels | Smoke test |
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
 | `run_observer` | keep | RunObserver hook lifecycle | OTel and smoke tests |
-| `run_observer_offline_proof` | move-to-tests | Telemetry payload redaction proof | Offline proof mutation tests |
 | `run_observer_otel` | keep | OpenTelemetry span export | Smoke and observer tests |
 | `service_bus_agent` | keep | Queue-triggered agent | Startup and smoke tests |
 | `service_bus_sessions` | keep | Session-to-thread queue routing | Session and topology tests |
@@ -291,7 +290,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_observability_example_transcript.py`
   - Docs: `docs/adapter-reference.md`, `docs/production-guide.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/observability_app_insights/README.md`, `examples/run_observer_offline_proof/README.md`
+  - Canonical README: `examples/README.md`, `examples/observability_app_insights/README.md`
   - Scripts and Tools: None
   - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
   - Makefile: None
@@ -461,7 +460,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_examples_smoke.py`
   - Docs: `docs/adapter-reference.md`, `docs/production-guide.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/run_observer/README.md`, `examples/observability_app_insights/README.md`, `examples/run_observer_offline_proof/README.md`
+  - Canonical README: `examples/README.md`, `examples/run_observer/README.md`, `examples/observability_app_insights/README.md`
   - Scripts and Tools: None
   - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
   - Makefile: None
@@ -470,27 +469,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
 - **Decision**: keep.
 - **Reason**: Canonical developer documentation for the library's observability extension points.
-
-### run_observer_offline_proof
-
-- **Directory**: `examples/run_observer_offline_proof`
-- **Unique Learning Purpose**: Offline harness checking payload redaction in built-in `LoggingRunObserver` records. It does not establish redaction of all application or host logs: the host error log can contain the canary and traceback.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_run_observer_offline_proof_example.py`
-  - Docs: None
-  - Canonical README: `examples/README.md`, `examples/run_observer_offline_proof/README.md`
-  - Scripts and Tools: `examples/run_observer_offline_proof/proof.py`
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/compliance/`
-- **Verification Tier**: Comprehensive offline mutation tests in `tests/test_run_observer_offline_proof_example.py`.
-- **Open PRs and Contributor Claims**: None.
-- **Decision**: move-to-tests.
-- **Reason**: It is a security and privacy proof harness, not a user-facing tutorial application. Issue #1122 specifically identifies it as a candidate for test fixture migration.
-- **Evidence Required Before Deletion or Move**:
-  - Migrate `proof.py` into `tests/fixtures/` or directly into `tests/test_run_observer_offline_proof_example.py`.
-  - Assertions preserved: canary string flows through responses but is absent from logs, raw exception messages with canaries are suppressed while exception class names are preserved, mutation tests fail when observer leaks payload via message, `exc_info` (traceback), or `extra` dict attributes (`_LeakyObserver`, `_ExcInfoLeakyObserver`, `_ExtraLeakyObserver`), and correlation fields (`run_id`, `thread_id`, `graph_name`, `endpoint`, `status`, `reason`) remain intact.
-  - Update test imports and canonical `examples/README.md` references.
 
 ### run_observer_otel
 
