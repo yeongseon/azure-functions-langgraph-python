@@ -38,7 +38,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable
 import dataclasses
 from dataclasses import dataclass, field
 import json
@@ -52,12 +52,14 @@ from pydantic import ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
+    Rejection,
     admit_request_structure,
     decode_invoke_input,
     extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
+    prepare_context_async,
     validate_optional_model,
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
@@ -168,6 +170,9 @@ class _StreamRegistration:
     response_model: type[Any] | None = None
     allowed_configurable_keys: frozenset[str] = frozenset()
     native_json: bool = False
+    context_factory: Callable[[StreamingAuthorizationContext], object] | None = field(
+        default=None, repr=False
+    )
 
 
 def _validate_optional_model(model: type[Any] | None, label: str) -> None:
@@ -287,9 +292,10 @@ async def _aiter_graph_events(
     input_: dict[str, Any],
     config: dict[str, Any],
     stream_mode: str,
-    version_kwargs: dict[str, str],
+    version_kwargs: dict[str, Any],
     *,
     async_mode: bool,
+    execution_method: Any = None,
 ) -> AsyncGenerator[Any, None]:
     """Yield graph stream events incrementally for sync or async graphs.
 
@@ -299,7 +305,8 @@ async def _aiter_graph_events(
     event loop between chunks (preserving incremental delivery).
     """
     if async_mode and isinstance(graph, AsyncStreamableGraph):
-        iterator = graph.astream(input_, config=config, stream_mode=stream_mode, **version_kwargs)
+        method = execution_method if execution_method is not None else graph.astream
+        iterator = method(input_, config=config, stream_mode=stream_mode, **version_kwargs)
         try:
             async for event in iterator:
                 yield event
@@ -309,7 +316,8 @@ async def _aiter_graph_events(
                 await close()
         return
 
-    iterator = graph.stream(input_, config=config, stream_mode=stream_mode, **version_kwargs)
+    method = execution_method if execution_method is not None else graph.stream
+    iterator = method(input_, config=config, stream_mode=stream_mode, **version_kwargs)
     sentinel = object()
     try:
         while True:
@@ -341,7 +349,7 @@ async def _sse_event_stream(
     input_: dict[str, Any],
     config: dict[str, Any],
     stream_mode: str,
-    version_kwargs: dict[str, str],
+    version_kwargs: dict[str, Any],
     thread_id: str | None,
     lock_token: str | None,
     thread_lock: ThreadLock,
@@ -351,6 +359,7 @@ async def _sse_event_stream(
     async_mode: bool = False,
     prime: bool = False,
     guard: OwnershipGuard | None = None,
+    execution_method: Any = None,
 ) -> AsyncIterator[str]:
     """Produce a true-streaming SSE body, one frame at a time.
 
@@ -386,6 +395,7 @@ async def _sse_event_stream(
         stream_mode,
         version_kwargs,
         async_mode=async_mode,
+        execution_method=execution_method,
     )
     try:
         if prime:
@@ -547,10 +557,14 @@ class StreamingLangGraphApp:
         async_mode: bool = False,
         allowed_configurable_keys: Iterable[str] = frozenset(),
         native_json: bool = False,
+        context_factory: Callable[[StreamingAuthorizationContext], object] | None = None,
     ) -> None:
         """Register a compiled LangGraph graph (mirrors ``LangGraphApp.register``).
 
         Args:
+            context_factory: Server-owned runtime context resolved once after RUN
+                authorization, before locks. All ASGI routes await awaitable results,
+                including when the selected graph method is synchronous.
             graph: Any object satisfying the graph protocol (invoke/stream).
             name: Unique name for this graph (used in URL routes).
             description: Optional human-readable description.
@@ -599,6 +613,7 @@ class StreamingLangGraphApp:
             response_model=response_model,
             allowed_configurable_keys=frozenset(allowed_configurable_keys),
             native_json=native_json,
+            context_factory=context_factory,
         )
         self._function_app = None
 
@@ -816,10 +831,10 @@ class StreamingLangGraphApp:
             return self._reject(
                 JSONResponse, observer, ctx, "invalid_config", _JsonError(400, plan_err)
             )
-        status = await _authorization_status(
-            self.authorize,
-            StreamingAuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req),
+        authorization = StreamingAuthorizationContext(
+            AuthorizationAction.RUN, reg.name, thread_id, req
         )
+        status = await _authorization_status(self.authorize, authorization)
         if status is not None:
             return self._reject(
                 JSONResponse,
@@ -833,6 +848,11 @@ class StreamingLangGraphApp:
         version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
         if isinstance(version_kwargs, _JsonError):
             return self._reject(JSONResponse, observer, ctx, "unsupported_version", version_kwargs)
+        context_kwargs = await prepare_context_async(method, reg.context_factory, authorization)
+        if isinstance(context_kwargs, Rejection):
+            return self._reject(
+                JSONResponse, observer, ctx, "runtime_context_failed", _JsonError(*context_kwargs)
+            )
 
         lock_thread_id = thread_id if has_cp else None
         started = False
@@ -857,13 +877,19 @@ class StreamingLangGraphApp:
                         thread_lock, reg.name, lock_thread_id, lock_token, config
                     )
                     if is_async:
-                        result = await reg.graph.ainvoke(
-                            decode_invoke_input(request), config=run_config, **version_kwargs
+                        result = await method(
+                            decode_invoke_input(request),
+                            config=run_config,
+                            **version_kwargs,
+                            **context_kwargs,
                         )
                     else:
                         result = await run_sync_retaining_ownership(
-                            lambda: reg.graph.invoke(
-                                decode_invoke_input(request), config=run_config, **version_kwargs
+                            lambda: method(
+                                decode_invoke_input(request),
+                                config=run_config,
+                                **version_kwargs,
+                                **context_kwargs,
                             )
                         )
                     check_ownership_guard(guard)
@@ -956,10 +982,10 @@ class StreamingLangGraphApp:
             return self._reject(
                 JSONResponse, observer, ctx, "invalid_config", _JsonError(400, plan_err)
             )
-        status = await _authorization_status(
-            self.authorize,
-            StreamingAuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req),
+        authorization = StreamingAuthorizationContext(
+            AuthorizationAction.RUN, reg.name, thread_id, req
         )
+        status = await _authorization_status(self.authorize, authorization)
         if status is not None:
             return self._reject(
                 JSONResponse,
@@ -973,6 +999,11 @@ class StreamingLangGraphApp:
         version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
         if isinstance(version_kwargs, _JsonError):
             return self._reject(JSONResponse, observer, ctx, "unsupported_version", version_kwargs)
+        context_kwargs = await prepare_context_async(method, reg.context_factory, authorization)
+        if isinstance(context_kwargs, Rejection):
+            return self._reject(
+                JSONResponse, observer, ctx, "runtime_context_failed", _JsonError(*context_kwargs)
+            )
 
         from azure_functions_langgraph._stream_response import DeferredStreamingResponse
 
@@ -984,12 +1015,13 @@ class StreamingLangGraphApp:
                 thread_id,
                 has_cp,
                 is_async,
-                version_kwargs,
+                {**version_kwargs, **context_kwargs},
                 JSONResponse,
                 StreamingResponse,
                 observer,
                 thread_lock,
                 ctx,
+                execution_method=method,
             )
 
         return DeferredStreamingResponse(prepare, ctx.run_id)
@@ -1002,12 +1034,14 @@ class StreamingLangGraphApp:
         thread_id: str | None,
         has_cp: bool,
         is_async: bool,
-        version_kwargs: dict[str, str],
+        version_kwargs: dict[str, Any],
         JSONResponse: Any,
         StreamingResponse: Any,
         observer: RunObserver,
         thread_lock: ThreadLock,
         ctx: RunContext,
+        *,
+        execution_method: Any = None,
     ) -> Any:
         lock_thread_id = thread_id if has_cp else None
         lock_token: str | None = None
@@ -1043,6 +1077,7 @@ class StreamingLangGraphApp:
                 async_mode=is_async,
                 prime=True,
                 guard=guard,
+                execution_method=execution_method,
             )
             response = StreamingResponse(
                 generator,

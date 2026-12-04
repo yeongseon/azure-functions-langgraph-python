@@ -20,12 +20,15 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
+    Rejection,
     admit_request_structure,
     decode_invoke_input,
     extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
+    prepare_context,
+    prepare_context_async,
 )
 from azure_functions_langgraph._json import dumps, dumps_native_invoke, encode_interrupts
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest, NativeJsonStateResponse
@@ -351,14 +354,17 @@ def handle_invoke(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id)
-    status = native_authorization_status(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = native_authorization_status(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.invoke, request.version, reg.name)
+    method = reg.graph.invoke
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = prepare_context(method, getattr(reg, "context_factory", None), authorization)
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_token: str | None = None
     if has_cp and thread_id:
         try:
@@ -378,7 +384,9 @@ def handle_invoke(
     release_error: Exception | None = None
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
-        result = reg.graph.invoke(decode_invoke_input(request), config=run_config, **version_kwargs)
+        result = method(
+            decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
+        )
         check_ownership_guard(guard)
         output = (
             result
@@ -479,14 +487,17 @@ def handle_stream(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
-    status = native_authorization_status(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = native_authorization_status(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.stream, request.version, reg.name)
+    method = reg.graph.stream
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = prepare_context(method, getattr(reg, "context_factory", None), authorization)
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_token: str | None = None
     if has_cp and thread_id:
         try:
@@ -530,11 +541,12 @@ def handle_stream(
     safe_observer_call(observer, "on_run_started", ctx)
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
-        for event in reg.graph.stream(
+        for event in method(
             request.input,
             config=run_config,
             stream_mode=request.stream_mode,
             **version_kwargs,
+            **context_kwargs,
         ):
             serialized = dumps(event, allow_nan=False)
             if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
@@ -625,14 +637,19 @@ async def handle_invoke_async(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id)
-    status = await native_authorization_status_async(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = await native_authorization_status_async(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.ainvoke, request.version, reg.name)
+    method = reg.graph.ainvoke
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = await prepare_context_async(
+        method, getattr(reg, "context_factory", None), authorization
+    )
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
     async with AsyncExitStack() as lock_stack:
@@ -661,8 +678,8 @@ async def handle_invoke_async(
             run_config, guard = guard_run_config(
                 thread_lock, reg.name, lock_thread_id, lock_token, config
             )
-            result = await reg.graph.ainvoke(
-                decode_invoke_input(request), config=run_config, **version_kwargs
+            result = await method(
+                decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
             )
             check_ownership_guard(guard)
             output = (
@@ -759,14 +776,19 @@ async def handle_stream_async(
     if cfg_err:
         return _reject(observer, ctx, "invalid_config", _error_response(400, cfg_err))
     ctx = dataclasses.replace(ctx, thread_id=thread_id, stream_mode=request.stream_mode)
-    status = await native_authorization_status_async(
-        authorize, AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
-    )
+    authorization = AuthorizationContext(AuthorizationAction.RUN, reg.name, thread_id, req)
+    status = await native_authorization_status_async(authorize, authorization)
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
-    version_kwargs = _resolve_version_kwarg(reg.graph.astream, request.version, reg.name)
+    method = reg.graph.astream
+    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
     if isinstance(version_kwargs, func.HttpResponse):
         return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    context_kwargs = await prepare_context_async(
+        method, getattr(reg, "context_factory", None), authorization
+    )
+    if isinstance(context_kwargs, Rejection):
+        return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
     async with AsyncExitStack() as lock_stack:
@@ -821,11 +843,12 @@ async def handle_stream_async(
                 run_config, guard = guard_run_config(
                     thread_lock, reg.name, lock_thread_id, lock_token, config
                 )
-                agen = reg.graph.astream(
+                agen = method(
                     request.input,
                     config=run_config,
                     stream_mode=request.stream_mode,
                     **version_kwargs,
+                    **context_kwargs,
                 )
                 async for event in agen:
                     serialized = dumps(event, allow_nan=False)
