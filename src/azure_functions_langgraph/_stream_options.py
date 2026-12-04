@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import inspect
 from types import UnionType
-from typing import Annotated, Any, Literal, NamedTuple, Union, get_args, get_origin
+from typing import Annotated, Any, ForwardRef, Literal, NamedTuple, Union, get_args, get_origin
 
 from langchain_core.runnables.base import RunnableBindingBase
 from langgraph.pregel import Pregel
@@ -32,6 +32,8 @@ def _scalar_mode_syntax(node: ast.expr) -> bool:
             return name in ("str", "StreamMode", "NoneType")
         case ast.Constant(value=None):
             return True
+        case ast.Constant(value=str() as annotation):
+            return _scalar_mode_annotation(annotation)
         case ast.BinOp(left=left, op=ast.BitOr(), right=right):
             return _scalar_mode_syntax(left) and _scalar_mode_syntax(right)
         case ast.Subscript(value=value, slice=items):
@@ -53,6 +55,8 @@ def _scalar_mode_syntax(node: ast.expr) -> bool:
 
 
 def _scalar_mode_annotation(annotation: object) -> bool:
+    if isinstance(annotation, ForwardRef):
+        return _scalar_mode_annotation(annotation.__forward_arg__)
     if isinstance(annotation, str):
         try:
             return _scalar_mode_syntax(ast.parse(annotation, mode="eval").body)
