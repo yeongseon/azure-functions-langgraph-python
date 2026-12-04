@@ -69,7 +69,7 @@ make build || exit 1
 set -- dist/azure_functions_langgraph-*-py3-none-any.whl
 [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
 WHEEL="$1"
-OUTPUT_ROOT=$(mktemp -d /tmp/opencode/parity-1114-rerun.XXXXXX) || exit 1
+OUTPUT_ROOT=$(mktemp -d /tmp/parity-1114-rerun.XXXXXX) || exit 1
 make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS="--parity --dependencies current --examples official_langgraph_interrupt official_langgraph_functional --local-host --host-port 17714 --storage-port 18140 --output-dir $OUTPUT_ROOT/current"
 make certify-examples-candidate WHEEL="$WHEEL" \
@@ -159,7 +159,7 @@ make build || exit 1
 set -- dist/azure_functions_langgraph-*-py3-none-any.whl
 [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
 WHEEL="$1"
-OUTPUT_ROOT=$(mktemp -d /tmp/opencode/functional-rerun.XXXXXX) || exit 1
+OUTPUT_ROOT=$(mktemp -d /tmp/functional-rerun.XXXXXX) || exit 1
 make certify-examples-published \
   CERTIFY_ARGS="--parity --examples official_langgraph_functional --local-host --host-port 7775 --storage-port 17750 --output-dir $OUTPUT_ROOT/published"
 make certify-examples-candidate WHEEL="$WHEEL" \
