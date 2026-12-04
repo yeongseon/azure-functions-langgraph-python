@@ -40,8 +40,8 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 
 | Contract | Current Native HTTP scope |
 | --- | --- |
-| Invoke and async invoke | Dictionary input by default; opt-in JSON scalar/list/null via `native_json=True`; explicit resume command; v1/v2 on capable upstream versions. |
-| Classic / true stream | Dictionary input, one string stream mode, v1/v2; classic buffers SSE, ASGI can deliver incrementally. No stream resume or native JSON stream input yet. |
+| Invoke and async invoke | Dictionary input by default; opt-in JSON scalar/list/null via `native_json=True`; explicit resume command; output version 1 or 2 on capable upstream versions. |
+| Classic / true stream | Dictionary input, one string stream mode, output version 1 or 2; classic buffers SSE, ASGI can deliver incrementally. No stream resume or native JSON stream input yet. |
 | Multiple stream modes / subgraph event option | Not exposed by native request models. |
 | Runtime context | Native routes do not forward invocation context; the optional Platform surface has a separate context contract. |
 | State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
