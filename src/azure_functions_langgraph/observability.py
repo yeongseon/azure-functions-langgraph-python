@@ -39,6 +39,7 @@ RunRejectedReason = Literal[
     "invalid_request",
     "invalid_config",
     "unsupported_version",
+    "runtime_context_failed",
     "streaming_unsupported",
     "lock_contention",
     "authorization_denied",
