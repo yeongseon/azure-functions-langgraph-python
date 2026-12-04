@@ -48,7 +48,7 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 | Contract | Current Native HTTP scope |
 | --- | --- |
 | Invoke and async invoke | Dictionary input by default; opt-in JSON scalar/list/null via `native_json=True`; explicit resume command; output version 1 or 2 on capable upstream versions. |
-| Classic / true stream | Dictionary input, string or nonempty list of stream modes, optional `subgraphs`, output version 1 or 2 on capable upstream; classic buffers SSE, ASGI delivers incrementally. No stream resume or native JSON stream input yet. |
+| Classic / true stream | Invoke-equivalent input: dictionary or explicit command.resume; opt-in native_json accepts any finite JSON including null. String/list modes, optional subgraphs and version negotiation compose with resume. Classic buffers SSE; ASGI delivers incrementally. See verified stream-input evidence below. |
 | Multiple stream modes / subgraph event option | Handler parity on LangGraph 1.0.0 (implicit v1) and 1.2.25 (implicit/explicit v1 and v2): updates+custom and nested deterministic fake-model messages preserve namespaces and ordering. Local installed-wheel Core Tools also verified on 1.2.25; not Azure/provider certification. |
 | Runtime context | Optional per-registration server-owned `context_factory` forwards the typed object on native invoke/stream; explicit selected-method capability required. HTTP top-level `context` is rejected. See [wiring and migration](usage.md#server-owned-runtime-context). Platform retains its separate contract. |
 | State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
@@ -69,6 +69,45 @@ Reproduce after `make build` with
 `make certify-examples-candidate WHEEL=/path/to/candidate.whl CERTIFY_ARGS='--parity --examples official_langgraph_basic --dependencies minimum'`
 and repeat with `--dependencies current`. Results are under
 `diagnostics.runtime_context` in the runner's `parity.json`.
+
+### Stream input and resume evidence
+
+The existing Functional API and approval scenarios now include separate
+`diagnostics.streams` comparisons without changing their original driver evidence
+or the shared CI roster/policy. Direct upstream iterators are compared with parsed
+hosted SSE data plus terminal frames, not described as native SSE.
+
+Verified on Python **3.11.15**:
+
+- Minimum **LangGraph 1.0.0**, **langchain-core 0.3.67**, **Pydantic 2.7.4**,
+  **azure-functions 1.21.0**, no optional extras: classic sync/async handlers,
+  explicit v1 and pre-execution rejection of unsupported v2.
+- Current **LangGraph 1.2.25**, **Pydantic 2.14.4**: classic and true-streaming
+  sync/async handlers, output versions 1 and 2, scalar Functional API input and completed same-thread
+  null continuation; structured approval prompts and ID-map resume to approval
+  and rejection on the same checkpoint thread. Malformed commands, denied
+  ownership, context-factory ordering and multi-mode/subgraph composition have
+  registered-route regressions. Corrupting values, prompt, ID, decision or terminal
+  frames fails the comparison.
+- Installed candidate wheel **0.16.0**, built from this change on base `f72c5de`:
+  local buffered Core Tools **4.8.0** / Azurite **3.35.0** passed both scenarios
+  on **LangGraph 1.2.25**, **langchain-core 1.9.1**, **Pydantic 2.14.4**,
+  **azure-functions 1.26.0**. The harness stopped its owned process groups and
+  removed temporary keys/logs/storage. This run does not establish true-streaming
+  Core Tools input/resume delivery or cloud behavior.
+
+Reproduce after `make build`:
+
+```bash
+make certify-examples-candidate WHEEL=/path/to/candidate.whl \
+  CERTIFY_ARGS='--parity --examples official_langgraph_functional official_langgraph_interrupt --dependencies current --local-host --host-port 17581 --storage-port 18610 --output-dir /path/to/evidence'
+```
+
+Choose free ports. Minimum v3 remains blocked; successful v1 stream diagnostics
+do not substitute for v3 or promote the roster. Interrupt IDs are checked against
+each run's checkpoint, not equated across independent executions. No historical
+replay, exactly-once effects, restart persistence, new published-wheel evidence or
+Azure certification is claimed. See [wire migration](usage.md#stream-input-and-resume-migration).
 
 ## Representative Scenario Matrix
 
@@ -413,8 +452,9 @@ The harness stopped its owned process groups and removed temporary keys/logs/sto
 The original v2 baseline remains blocked on 1.0.0; supplemental implicit-v1
 success does not replace that blocker or change the parity gate roster/policy.
 `tools` is admitted on 1.2.25 and rejected on 1.0.0; no exhaustive semantic trace
-claim is made for tools/debug/checkpoints/tasks. No cloud, stream resume,
-arbitrary stream JSON input, or event-stream v3 support is added. See
+claim is made for tools/debug/checkpoints/tasks. That multi-mode extension alone
+added no cloud, stream resume, arbitrary stream JSON input, or event-stream v3
+support; stream input/resume is verified separately above. See
 [wire migration](usage.md#stream-migration).
 
 ---
