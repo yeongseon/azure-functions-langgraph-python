@@ -1,5 +1,88 @@
 # Testing
 
+## LangChain create-agent no-context adoption probe
+
+This is a deterministic **substituted-partial** adoption probe, not original-provider
+or Azure certification. The official basic weather agent is pinned to the Python
+OpenAI fence in [Quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx),
+revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`, with the MIT notice retained.
+Only model initialization is substituted and the demo invoke/print moved into the
+probe. `get_weather`, `create_agent`, its tools and system prompt are unchanged.
+The selected source has no middleware or structured-output schema.
+
+Recorded on 2026-12-04, Python `3.11.15`, candidate adapter `0.16.0` built at base
+`e9b9aea`; wheel SHA256
+`3331ad1e2a5db8faae7d3c48cc19f5451e0678fe4b206e3ef9b96d9300e64da2`.
+Both installed-wheel handler and authenticated local Core Tools host comparisons
+passed on each of these **isolated** lanes:
+
+| Lane | LangChain | LangGraph | core | prebuilt | SDK | checkpoint |
+| --- | --- | --- | --- | --- | --- | --- |
+| Current optional agent | 1.5.2 | 1.2.25 | 1.8.4 | 1.1.3 | 0.4.14 | 4.3.2 |
+| Minimum LangGraph, older optional agent | 1.0.0 | 1.0.0 | 1.0.0 | 1.0.8 | 0.2.15 | 2.1.2 |
+
+Common resolved versions: Azure Functions `1.26.0`, Pydantic `2.14.4`,
+LangSmith `0.16.8`; Core Tools `4.8.0`, Azurite `3.35.0`. No provider integration
+is installed or called. `uv pip install --dry-run 'langchain==1.5.2'
+'langgraph==1.0.0'` rejects the combination: LangChain requires
+`langgraph>=1.2.12,<1.3.0`. The older-agent lane is **not** the all-package
+minimum-dependencies lane; core `0.3.67` cannot supply LangChain 1.x. Do not raise
+the adapter floors to accommodate this optional ecosystem probe.
+
+The source hash is
+`4d04f46439ad756548e1de1643cefed755541a6e71470b8db0d0ade49aa7c193`.
+Every recorded handler/host report has equal native/hosted fingerprint
+`b62790a4bcef6be559242eaae8d0d6e8990bc523c2b52676113ab425083cce8d`.
+Reports contain actual normalized native/hosted invoke messages and values SSE,
+six comparison verdicts, complete installed versions, and (for host) worker-version
+matching for every package present in the native environment (worker-only packages
+are not rejected) and owned-process cleanup evidence. Weather state contains the original
+human turn, `get_weather(city="San Francisco")` call, matching `ToolMessage` with
+`It's always sunny in San Francisco!`, and a final response copied from the tool
+result. `Say hello.` is a separate no-tool/no-context control on the same agent.
+Both calls omit runtime context. Corruption tests alter real hosted arguments,
+tool result, call linkage, control or terminal SSE and require failure.
+
+Reproduce from a checkout; use an absolute wheel path and private environment.
+`make build` builds the candidate. Replace `current` with `minimum` for the older
+optional-agent lane. These requirements never modify the base environment:
+
+```bash
+make build
+ROOT="$PWD"
+uv venv --python 3.11 .venv/adoption-current
+uv pip install --python .venv/adoption-current/bin/python \
+  "$ROOT/dist/azure_functions_langgraph-0.16.0-py3-none-any.whl" \
+  -r scripts/upstream_baselines/langchain-current.txt \
+  pytest pytest-cov pytest-asyncio
+PYTHON="$ROOT/.venv/adoption-current/bin/python"
+uv pip check --python "$PYTHON"
+# Invoke from another cwd, with no source-tree PYTHONPATH.
+(cd .venv && env -u PYTHONPATH "$PYTHON" "$ROOT/scripts/certify_upstream_examples.py" \
+  official_langchain_agent --parity --evidence "$ROOT/.venv/current-handler.json")
+(cd .venv && "$PYTHON" -m pytest -c "$ROOT/tools/wheel-tests.ini" \
+  --import-mode=importlib -p no:cacheprovider "$ROOT/tests/test_parity_langchain_agent.py")
+# Select free host/storage ports; storage uses three consecutive ports.
+PATH="$(dirname "$PYTHON"):$PATH" VIRTUAL_ENV="$(dirname "$(dirname "$PYTHON")")" \
+  "$PYTHON" scripts/certify_upstream_host.py official_langchain_agent --parity \
+  --host-port 23165 --storage-port 23265 --evidence .venv/current-host.json
+```
+
+The runner refuses occupied ports and stops only its own hosts/emulators, removing
+temporary keys/logs/storage. Recorded minimum ports were `23365` and `23465`;
+current ports were `23165` and `23265`. Host requests use generated function keys
+and compare worker/native inventories; this is not authenticated user ownership.
+Manifest `adoption_cases` keeps this probe separate from the seven-case aggregate;
+it is not a new `certify_primary_examples --examples` option or CI roster member.
+`pytest.importorskip("langchain.agents")` keeps base lanes without LangChain usable.
+The old tool-calling example/OpenAPI bridge coverage is retained without deletion.
+Provider-integration version selection and original-provider acceptance remain
+pending; the offline pins intentionally do not install `langchain-openai`.
+
+Limits: buffered single-mode values SSE only, no incremental delivery guarantee,
+original-provider execution, Azure, context injection (#1162), multi-mode streams
+(#1163), stream resume (#1164), structured output, middleware or persistence claim.
+
 ## Running tests
 
 After completing [Development Setup](development.md#setup):
