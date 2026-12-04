@@ -33,6 +33,21 @@ def test_dataclass_prompt_conversion_preserves_container_cycles() -> None:
         dumps_native_invoke(Interrupt(value=prompt, id="cycle"), dataclass_prompts=True)
 
 
+def test_dataclass_prompt_conversion_keeps_distinct_nested_values() -> None:
+    @dataclass(frozen=True, slots=True)
+    class Prompt:
+        labels: list[int]
+
+    prompt = [Prompt([index]) for index in range(6)]
+
+    encoded = dumps_native_invoke(Interrupt(value=prompt, id="labels"), dataclass_prompts=True)
+
+    assert json.loads(encoded) == {
+        "value": [{"labels": [index]} for index in range(6)],
+        "id": "labels",
+    }
+
+
 @pytest.mark.parametrize("async_mode", [False, True])
 @pytest.mark.parametrize("private", ["private-secret", Lock()], ids=["hidden", "uncopyable"])
 @pytest.mark.parametrize("interrupted", [False, True], ids=["ordinary", "paused"])

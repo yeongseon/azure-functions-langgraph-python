@@ -39,13 +39,13 @@ def dumps_native_invoke(
 
 def _dataclass_prompt(value: Any) -> Any:
     root = [value]
-    copies: dict[int, Any] = {}
+    copies: dict[int, tuple[Any, Any]] = {}
     pending: list[tuple[Any, Any, Any]] = [(root, 0, value)]
     while pending:
         parent, key, item = pending.pop()
         identity = id(item)
         if identity in copies:
-            parent[key] = copies[identity]
+            parent[key] = copies[identity][1]
             continue
         if isinstance(item, Interrupt):
             item = {"value": item.value, "id": item.id}
@@ -53,12 +53,12 @@ def _dataclass_prompt(value: Any) -> Any:
             item = dataclasses.asdict(item)
         if isinstance(item, dict):
             copied = dict(item)
-            copies[identity] = copied
+            copies[identity] = (item, copied)
             parent[key] = copied
             pending.extend((copied, name, child) for name, child in item.items())
         elif isinstance(item, (list, tuple)):
             sequence = list(item)
-            copies[identity] = sequence
+            copies[identity] = (item, sequence)
             parent[key] = sequence
             pending.extend((sequence, index, child) for index, child in enumerate(item))
         else:
