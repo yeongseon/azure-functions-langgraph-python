@@ -276,6 +276,7 @@ Credit rules:
 - Credit API-verified external human contributors with `by @username`, even when their PR was squash-merged by the owner. Authorship evidence comes only from API commit authors and merged PR authors. Co-author trailers, including GitHub noreply addresses, are claimed identities and are not used as evidence.
 - Exclude bots and configured non-human accounts from human credits.
 - Show **New Contributors** only when prior-commit lookup and a complete, well-formed merged-PR search verify no prior contribution from an external human; uncertain/API-error results omit the claim. Omit the section for owner-only releases.
+- Routine bot or dependency updates do not belong in Highlights. Keep Highlights focused on user-facing capabilities or critical migration instructions.
 
 Compare-only reconstructed commit subjects have HTML tags removed, Markdown brackets escaped and
 unsolicited `@mentions` rendered as code spans. Existing Notes, Highlights and Upgrade blocks keep
@@ -309,6 +310,14 @@ shortcut, never reference/phrase verification. `apply --dry-run` prints the cand
 unstandardized body; for an already standardized body it reports that it would be skipped and exits
 zero. Use `render` for an unconditional read-only preview (including standardized releases).
 
+When `--force --source-file FILE` replaces a live body, an additional write guard checks the
+candidate against that live body, not just the source file. It rejects lost change items,
+PR/commit references, breaking-change demotions and missing or changed Upgrade instructions.
+Upgrade lines must remain intact, including code indentation (trailing whitespace is ignored). Notes annotations may be
+replaced intentionally; configured protected phrases still cannot be removed. Preview with
+`--dry-run` before applying. This guard does not change Release Please ownership or the existing
+non-atomic concurrent-edit check.
+
 `--backup DIRECTORY` exclusively creates a per-tag JSON snapshot before editing; an existing file
 causes an error and no release write. It contains `tagName`, the original `body`, `publishedAt` and
 the release `id`; `preview --backup DIRECTORY --out DIRECTORY` keeps that publication date in the
@@ -341,6 +350,38 @@ python3 -m tools.release_notes apply v0.13.0 --force --backup ./release-backup
 ```
 
 Editing a historical Release never republishes a package and never touches the tag.
+
+### Offline release notes checker and template
+
+You can draft and validate release notes offline without network or GitHub API access.
+
+Generate a standard release notes skeleton:
+
+```bash
+# Generate a template for a patch release with bug fixes
+python3 -m tools.release_notes template --tag v0.14.3 --prev-tag v0.14.2 --sections fixes
+
+# Generate a template with features, breaking changes, and contributor credit
+python3 -m tools.release_notes template --tag v0.15.0 --prev-tag v0.14.3 --sections breaking,features,fixes,contributors
+```
+
+Validate a drafted release notes document against layout and attribution rules:
+
+```bash
+# Check a draft file
+python3 -m tools.release_notes check --file draft.md
+
+# Check piped content from stdin
+cat draft.md | python3 -m tools.release_notes check
+```
+
+The offline checker enforces:
+- Canonical section order (Notes, Highlights, Breaking Changes, Features, Bug Fixes, Performance, Reverts, New Contributors, Details, Full Changelog).
+- Rejection of empty section headers or sections containing only comments or blank bullets.
+- Rejection of unedited template placeholders.
+- Attribution policy enforcement: disallows maintainer bylines (`by @yeongseon`), rejects bot credits, and ensures New Contributors follow the standard format.
+
+A curated reference draft reconciling the v0.13.0 release presentation while preserving the three breaking changes and the Blob marker lease fencing limitation is provided in `docs/release-notes-v0.13.0.md`. Maintainers can apply this draft online using `python3 -m tools.release_notes apply v0.13.0 --force --source-file docs/release-notes-v0.13.0.md`.
 
 ---
 
