@@ -58,14 +58,22 @@ from installed site-packages. Keyless/wrong-key `/stream` calls were refused;
 this auth probe does not test invoke/state refusal. The existing
 runner stopped its owned process groups and removed temporary keys/logs/storage.
 
-Reproduce the two-case run with the actual wheel and free loopback ports:
+Reproduce the two-case run with the actual wheel and free loopback ports.
+Use a fresh output root: the certifier deletes existing parity reports before
+execution, so reusing the original evidence directories can erase their reports.
+The wheel selection below requires exactly one candidate wheel in `dist/`;
+move any older wheels elsewhere first.
 
 ```bash
 make build
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_interrupt official_langgraph_functional --local-host --host-port 17714 --storage-port 18140 --output-dir /tmp/opencode/parity-1114-current'
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.16.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --dependencies minimum --examples official_langgraph_functional official_langgraph_interrupt --local-host --host-port 17724 --storage-port 18150 --output-dir /tmp/opencode/parity-1114-minimum'
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/opencode/parity-1114-rerun.XXXXXX)
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --dependencies current --examples official_langgraph_interrupt official_langgraph_functional --local-host --host-port 17714 --storage-port 18140 --output-dir $OUTPUT_ROOT/current"
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --dependencies minimum --examples official_langgraph_functional official_langgraph_interrupt --local-host --host-port 17724 --storage-port 18150 --output-dir $OUTPUT_ROOT/minimum"
 ```
 
 Current exited zero. Minimum exited nonzero **because interrupt/resume is blocked**,
@@ -78,7 +86,9 @@ both cases first pass both lanes. Functional API itself passed both lanes;
 independent roster expansion remains possible under
 [#1120](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1120).
 
-Reports remain locally in each output directory under
+The original reports remain locally in `/tmp/opencode/parity-1114-current/` and
+`/tmp/opencode/parity-1114-minimum/`, separate from the fresh rerun directories.
+Each stores reports under
 `official_langgraph_functional/{parity.json,local-host.json,wheel-identity.json,installed-versions.txt}`,
 with `parity-summary.json` at the output root. These temporary paths are not
 immutable hosted artifacts; this checked-in record preserves the scoped outcome
@@ -146,13 +156,19 @@ scalar input, task, entrypoint or adapter implementation was rewritten to pass.
 
 ```bash
 make build
+set -- dist/azure_functions_langgraph-*-py3-none-any.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+WHEEL="$1"
+OUTPUT_ROOT=$(mktemp -d /tmp/opencode/functional-rerun.XXXXXX)
 make certify-examples-published \
-  CERTIFY_ARGS='--parity --examples official_langgraph_functional --local-host --host-port 7775 --storage-port 17750 --output-dir /tmp/opencode/functional-published'
-make certify-examples-candidate WHEEL=dist/azure_functions_langgraph-0.15.0-py3-none-any.whl \
-  CERTIFY_ARGS='--parity --examples official_langgraph_functional --local-host --host-port 7775 --storage-port 17750 --output-dir /tmp/opencode/functional-candidate'
+  CERTIFY_ARGS="--parity --examples official_langgraph_functional --local-host --host-port 7775 --storage-port 17750 --output-dir $OUTPUT_ROOT/published"
+make certify-examples-candidate WHEEL="$WHEEL" \
+  CERTIFY_ARGS="--parity --examples official_langgraph_functional --local-host --host-port 7775 --storage-port 17750 --output-dir $OUTPUT_ROOT/candidate"
 ```
 
-Use the actual wheel from `make build`. Omit `--local-host` for the cheaper
+Use the sole wheel from `make build` as above; move older wheels out of `dist/`
+first. These fresh output directories preserve the historical evidence below.
+Omit `--local-host` for the cheaper
 native/registered-handler comparison. Published wheels lacking `native_json` use
 their legacy registration and record blocked evidence rather than aborting on an
 unsupported keyword; historical reports below retain their original findings.
