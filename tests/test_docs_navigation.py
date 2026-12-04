@@ -15,7 +15,12 @@ DOCS = ROOT / "docs"
 
 # Pages deliberately not in the nav. Keep this empty unless a page has a reason
 # to stay hidden; every entry needs a comment.
-UNLISTED: frozenset[str] = frozenset()
+UNLISTED: frozenset[str] = frozenset(
+    {
+        # Maintainer inventory kept unlisted from nav to stay disjoint from open PR #828 (#1122).
+        "examples-inventory.md",
+    }
+)
 
 # Maintainer-only pages must stay in the "Maintainers" section, never the newcomer path.
 MAINTAINER_PAGES = {
