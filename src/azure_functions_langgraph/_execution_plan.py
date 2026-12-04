@@ -272,6 +272,8 @@ def prepare_context(
             elif isinstance(context, asyncio.Future):
                 _dispose_future(context)
             return Rejection(500, "Runtime context factory must be synchronous on this route")
+    except asyncio.CancelledError:
+        raise asyncio.CancelledError from None
     except Exception:
         # This callback boundary must never log/retain application exception secrets.
         return Rejection(500, "Runtime context factory failed")

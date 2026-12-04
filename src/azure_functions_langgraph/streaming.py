@@ -465,7 +465,7 @@ async def _sse_event_stream(
                     if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
                         if primary_error is None:
                             stream_error = exc
-                        raise
+                        raise cleanup_error from None
                 if primary_error is None:
                     stream_error = cleanup_error
                     if not isinstance(exc, Exception):
@@ -481,8 +481,12 @@ async def _sse_event_stream(
                                 primary_error, (asyncio.CancelledError, GeneratorExit)
                             )
                         ):
-                            stream_error = exc if stream_error is None else stream_error
-                            raise
+                            stream_error = (
+                                safe_execution_error(exc, version_kwargs)
+                                if stream_error is None
+                                else stream_error
+                            )
+                            raise safe_execution_error(exc, version_kwargs) from None
                         if primary_error is None and stream_error is None:
                             stream_error = safe_execution_error(exc, version_kwargs)
                             raise stream_error from None
@@ -1143,14 +1147,26 @@ class StreamingLangGraphApp:
             await anext(generator)
             return response
         except BaseException as exc:
+            error = safe_execution_error(exc, version_kwargs)
             try:
                 if lock_token is not None and thread_id is not None:
                     await release_thread_lock(thread_lock, reg.name, thread_id, lock_token)
-            except BaseException:
-                logger.exception("Graph %s stream response cleanup failed", reg.name)
+            except BaseException as release_exc:
+                release_error = safe_execution_error(release_exc, version_kwargs)
+                logger.error(
+                    "Graph %s stream response cleanup failed",
+                    reg.name,
+                    exc_info=(type(release_error), release_error, release_error.__traceback__),
+                )
             finally:
-                safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
-            raise
+                safe_observer_call(
+                    observer,
+                    "on_run_failed",
+                    finish_context(ctx),
+                    error,
+                    redact_errors="context" in version_kwargs,
+                )
+            raise error from None
 
     # ------------------------------------------------------------------
     # Response helpers

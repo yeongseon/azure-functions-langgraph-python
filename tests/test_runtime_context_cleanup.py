@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 import sys
@@ -156,6 +156,11 @@ async def test_stream_worker_failure_preserves_caller_cancellation() -> None:
 async def test_disconnect_during_data_cannot_leak_context_through_cleanup(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    pytest.importorskip("starlette")
+    from starlette.requests import ClientDisconnect
+    from starlette.responses import StreamingResponse
+
+    from azure_functions_langgraph._stream_response import DeferredStreamingResponse
     from azure_functions_langgraph.locks import InProcessThreadLock
     from azure_functions_langgraph.observability import new_run_context
     from azure_functions_langgraph.streaming import _sse_event_stream
@@ -194,11 +199,23 @@ async def test_disconnect_during_data_cannot_leak_context_through_cleanup(
         max_stream_events=10,
     )
     caplog.set_level(logging.DEBUG)
-    assert (await anext(stream)).startswith("event: data")
-    assert cleanup == []
-    assert lock.acquire("agent", "owned") is None
-    assert isinstance(stream, AsyncGenerator)
-    await stream.aclose()
+
+    async def prepare() -> StreamingResponse:
+        return StreamingResponse(stream)
+
+    async def receive() -> Any:
+        return {"type": "http.disconnect"}
+
+    async def send(message: Any) -> None:
+        if message["type"] == "http.response.body":
+            assert message["body"].startswith(b"event: data")
+            assert cleanup == []
+            assert lock.acquire("agent", "owned") is None
+            raise OSError("client disconnected")
+
+    response = DeferredStreamingResponse(prepare, "disconnect-test")
+    with pytest.raises(ClientDisconnect):
+        await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
     assert cleanup == ["close", "release"]
     assert "disconnect-context-canary" not in caplog.text
     assert "disconnect-release-canary" not in caplog.text
@@ -206,7 +223,9 @@ async def test_disconnect_during_data_cannot_leak_context_through_cleanup(
     assert isinstance(observer.failures[0], GeneratorExit)
 
 
+@pytest.mark.parametrize("during_cleanup", [False, True])
 async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
+    during_cleanup: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     from azure_functions_langgraph.locks import InProcessThreadLock
@@ -220,10 +239,14 @@ async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
     class Graph:
         async def astream(self, input: Any, *, context: Any, **kwargs: Any) -> Any:
             try:
-                raise RuntimeError("cancel-observer-canary")
-            except RuntimeError as exc:
-                raise asyncio.CancelledError from exc
-            yield {}
+                if during_cleanup:
+                    yield {}
+                    yield {}
+            finally:
+                try:
+                    raise RuntimeError("cancel-observer-canary")
+                except RuntimeError as exc:
+                    raise asyncio.CancelledError from exc
 
     stream = _sse_event_stream(
         graph=Graph(),
@@ -237,52 +260,96 @@ async def test_cancelling_stream_with_raising_observer_hides_exception_chain(
         thread_lock=InProcessThreadLock(),
         observer=Observer(),
         ctx=new_run_context("agent", "stream"),
-        max_stream_events=10,
+        max_stream_events=1,
         async_mode=True,
     )
     caplog.set_level(logging.DEBUG)
     with pytest.raises(asyncio.CancelledError) as raised:
-        await anext(stream)
+        async for _ in stream:
+            pass
     assert "cancel-observer-canary" not in caplog.text + "".join(
         traceback.format_exception(raised.value)
     )
 
 
-@pytest.mark.parametrize("source", ["factory", "graph"])
-async def test_asgi_invoke_cancellation_hides_application_exception_chain(source: str) -> None:
-    scenario = Scenario("asgi", "invoke", True)
+@pytest.mark.parametrize(
+    ("source", "surface", "async_mode"),
+    [("factory", "classic", False), ("factory", "asgi", True), ("graph", "asgi", True)],
+)
+async def test_factory_and_asgi_cancellation_hide_application_exception_chain(
+    source: str, surface: str, async_mode: bool
+) -> None:
+    scenario = Scenario(surface, "invoke", async_mode)
 
-    async def cancelled(*args: Any, context: Any = None, **kwargs: Any) -> Any:
+    def cancelled(*args: Any, context: Any = None, **kwargs: Any) -> Any:
         try:
             raise RuntimeError("invoke-cancel-context-canary")
         except RuntimeError as exc:
             raise asyncio.CancelledError("cancellation-context-canary") from exc
 
+    async def acancelled(*args: Any, context: Any = None, **kwargs: Any) -> Any:
+        return cancelled(*args, context=context, **kwargs)
+
     if source == "graph":
-        scenario.graph.ainvoke = cancelled
+        scenario.graph.ainvoke = acancelled
     factory = cancelled if source == "factory" else lambda ctx: Dependencies(lambda value: value)
     with pytest.raises(asyncio.CancelledError) as raised:
         await scenario.run(factory)
     assert "context-canary" not in "".join(traceback.format_exception(raised.value))
 
 
+@pytest.mark.parametrize(
+    ("error_type", "setup_fails"),
+    [(RuntimeError, False), (asyncio.CancelledError, False), (RuntimeError, True)],
+)
 async def test_asgi_stream_release_failure_after_exhaustion_is_sanitized(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    error_type: type[BaseException],
+    setup_fails: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     scenario = Scenario("asgi", "stream", True)
     release = scenario.lock.release
 
     def fail_release(graph_name: str, thread_id: str, token: str) -> None:
         release(graph_name, thread_id, token)
-        raise RuntimeError("exhausted-release-context-canary")
+        raise error_type("exhausted-release-context-canary")
 
+    def fail_guard(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("guard-context-canary")
+
+    if setup_fails:
+        monkeypatch.setattr("azure_functions_langgraph.streaming.guard_run_config", fail_guard)
     monkeypatch.setattr(scenario.lock, "release", fail_release)
-    with pytest.raises(RuntimeError) as raised:
+    with pytest.raises(error_type) as raised:
         await scenario.run(lambda ctx: Dependencies(lambda value: value))
-    assert "exhausted-release-context-canary" not in caplog.text + "".join(
+    assert "context-canary" not in caplog.text + "".join(
         traceback.format_exception(raised.value)
-    )
+    ) + repr(scenario.observer.failures)
     assert scenario.observer.failures
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_classic_lock_acquisition_failure_hides_factory_output(
+    async_mode: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    scenario = Scenario("classic", "invoke", async_mode)
+    dependency = Dependencies(lambda value: value)
+
+    class Observer(RecordingObserver):
+        def on_run_started(self, ctx: RunContext) -> None:
+            raise RuntimeError("observer failed")
+
+    scenario.observer = Observer()
+
+    def acquire(*args: Any, **kwargs: Any) -> str:
+        raise RuntimeError(dependency.secret)
+
+    monkeypatch.setattr(scenario.lock, "acquire", acquire)
+    status, body = await scenario.run(lambda ctx: dependency)
+    assert status == 500
+    assert scenario.observer.failures
+    assert dependency.secret not in body.decode() + caplog.text + repr(scenario.observer.failures)
 
 
 @pytest.mark.parametrize("endpoint", ["invoke", "stream"])

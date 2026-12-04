@@ -116,12 +116,24 @@ _LOCK_ACQUIRE_FAILED_DETAIL = "Thread lock could not be acquired"
 
 
 def _lock_acquire_failed(
-    observer: RunObserver, ctx: RunContext, graph_name: str, exc: Exception
+    observer: RunObserver,
+    ctx: RunContext,
+    graph_name: str,
+    exc: Exception,
+    *,
+    redact_errors: bool = False,
 ) -> func.HttpResponse:
     """Report a raising lock backend as a started-then-failed run with the standard 500."""
-    logger.exception("Graph %s thread lock acquisition failed", graph_name)
-    safe_observer_call(observer, "on_run_started", ctx)
-    safe_observer_call(observer, "on_run_failed", finish_context(ctx), exc)
+    error = RuntimeError(_LOCK_ACQUIRE_FAILED_DETAIL) if redact_errors else exc
+    logger.error(
+        "Graph %s thread lock acquisition failed",
+        graph_name,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    safe_observer_call(observer, "on_run_started", ctx, redact_errors=redact_errors)
+    safe_observer_call(
+        observer, "on_run_failed", finish_context(ctx), error, redact_errors=redact_errors
+    )
     return _error_response(500, _LOCK_ACQUIRE_FAILED_DETAIL, ctx.run_id)
 
 
@@ -383,7 +395,9 @@ def handle_invoke(
         try:
             lock_token = thread_lock.acquire(reg.name, thread_id)
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if not lock_token:
             return _reject(
                 observer,
@@ -528,7 +542,9 @@ def handle_stream(
         try:
             lock_token = thread_lock.acquire(reg.name, thread_id)
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if not lock_token:
             return _reject(
                 observer,
@@ -720,7 +736,9 @@ async def handle_invoke_async(
                 )
             )
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if lock_thread_id is not None and lock_token is None:
             return _reject(
                 observer,
@@ -868,7 +886,9 @@ async def handle_stream_async(
                 )
             )
         except Exception as exc:
-            return _lock_acquire_failed(observer, ctx, reg.name, exc)
+            return _lock_acquire_failed(
+                observer, ctx, reg.name, exc, redact_errors="context" in context_kwargs
+            )
         if lock_thread_id is not None and lock_token is None:
             return _reject(
                 observer,
