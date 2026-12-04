@@ -254,6 +254,11 @@ def run(example: str, call: Transport | None = None) -> Evidence:
     case_id: Literal["basic-stategraph", "calculator-tools"] = (
         "basic-stategraph" if example == "official_langgraph_basic" else "calculator-tools"
     )
+    diagnostics: dict[str, JsonValue] = {}
+    if case_id == "basic-stategraph" and call is None:
+        from parity_cases.runtime_context import run as context_diagnostic
+
+        diagnostics["runtime_context"] = context_diagnostic()
     return Evidence(
         case_id=case_id,
         level="local-host" if call else "registered-handler",
@@ -271,6 +276,7 @@ def run(example: str, call: Transport | None = None) -> Evidence:
         if case_id == "basic-stategraph"
         else "CalculatorModel fake; no original-provider parity",
         inputs=payloads(example),
+        diagnostics=diagnostics,
     )
 
 
