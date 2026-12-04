@@ -32,7 +32,7 @@ payloads. The former standalone offline observer proof now runs as the existing
 internal regression from the repository root:
 
 ```bash
-pytest tests/test_run_observer_offline_proof_example.py
+pytest tests/test_run_observer_offline_proof_example.py --no-cov
 ```
 
 It checks success, failure and rejection, including exception messages, formatted
