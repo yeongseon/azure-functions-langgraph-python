@@ -40,6 +40,8 @@ azure-functions-langgraph/
 └── .pre-commit-config.yaml          # Pre-commit hooks
 ```
 
+For the full catalog of example applications, references, and lifecycle decisions, see the [Examples inventory](examples-inventory.md).
+
 ## Makefile commands
 
 | Command | Description |
