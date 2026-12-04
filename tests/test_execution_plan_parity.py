@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
 from functools import partial
+import inspect
 import json
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import anyio
 import azure.functions as func
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel
 import pytest
 from starlette.requests import Request
@@ -113,7 +116,7 @@ def _body(payload: dict[str, Any]) -> bytes:
 
 
 async def _run_native(
-    graph: _Graph,
+    graph: _Graph | CompiledStateGraph[Any, Any, Any, Any],
     payload: dict[str, Any],
     endpoint: Endpoint,
     async_mode: bool,
@@ -136,7 +139,7 @@ async def _run_native(
 
 
 async def _run_streaming(
-    graph: _Graph,
+    graph: _Graph | CompiledStateGraph[Any, Any, Any, Any],
     payload: dict[str, Any],
     endpoint: Endpoint,
     async_mode: bool,
@@ -220,6 +223,60 @@ async def test_version_forwarded_when_supported(
     )
     assert status == 200
     assert graph.calls[0]["version"] == "v2"
+
+
+@_TRANSPORTS
+@_MODES
+async def test_upstream_stream_version_matches_capability(transport: str, async_mode: bool) -> None:
+    class State(TypedDict):
+        v: int
+
+    calls: list[int] = []
+
+    def increment(state: State) -> State:
+        calls.append(state["v"])
+        return {"v": state["v"] + 1}
+
+    builder = StateGraph(State)
+    builder.add_node("increment", increment)
+    builder.add_edge(START, "increment")
+    builder.add_edge("increment", END)
+    graph = builder.compile()
+    method = graph.astream if async_mode else graph.stream
+    supports_v2 = "version" in inspect.signature(method).parameters
+    payload = {"input": {"v": 1}, "stream_mode": "updates"}
+
+    status, body = await _RUNNERS[transport](
+        graph, {**payload, "version": "v2"}, "stream", async_mode
+    )
+    if supports_v2:
+        assert status == 200
+        frames = [
+            json.loads(line.removeprefix("data: "))
+            for line in body.decode().splitlines()
+            if line.startswith("data: ")
+        ]
+        assert any(
+            frame.get("type") == "updates" and frame.get("data") == {"increment": {"v": 2}}
+            for frame in frames
+        )
+        assert calls == [1]
+    else:
+        assert status == 422
+        assert calls == []
+
+    # Explicit v1 retains the legacy/default shape on both dependency lanes.
+    status, body = await _RUNNERS[transport](
+        graph, {**payload, "version": "v1"}, "stream", async_mode
+    )
+    assert status == 200
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in body.decode().splitlines()
+        if line.startswith("data: ")
+    ]
+    assert {"increment": {"v": 2}} in frames
+    assert calls == ([1, 1] if supports_v2 else [1])
 
 
 @_TRANSPORTS
