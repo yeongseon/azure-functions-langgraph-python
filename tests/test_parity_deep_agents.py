@@ -62,6 +62,37 @@ def test_malformed_hosted_file_time_cannot_pass(
         deep.run(corrupt)
 
 
+@pytest.mark.parametrize("field", ["created_at", "modified_at"])
+@pytest.mark.parametrize(
+    "malformed_offset",
+    [
+        "2026-12-05T12:00:00+00:99",
+        "2026-12-05T12:00:00+24:00",
+        "2026-12-05T12:00:00-00:60",
+        "2026-12-05T12:00:00+12:99",
+    ],
+)
+def test_malformed_utc_offset_cannot_pass(
+    deep: ModuleType, field: str, malformed_offset: str
+) -> None:
+    # Given real handlers with one corrupted UTC offset in the hosted file timestamp.
+    # Offset values like +00:99 (minutes out of range) or +24:00 (hours out of range)
+    # must be rejected strictly, not normalized identically to valid values.
+    original = deep.handler_transport(deep.graph())
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = original(operation, payload)
+        if operation == "invoke":
+            result = json.loads(body)
+            result["output"]["files"][deep.FILE][field] = malformed_offset
+            body = json.dumps(result)
+        return status, body
+
+    # When collecting parity, then invalid offset syntax is rejected with explicit error.
+    with pytest.raises(ValueError, match="invalid UTC offset syntax"):
+        deep.run(corrupt)
+
+
 @pytest.mark.parametrize(
     "mutation", ["arguments", "linkage", "state", "readback", "end", "delimiter"]
 )

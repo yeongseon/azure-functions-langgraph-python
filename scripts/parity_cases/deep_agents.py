@@ -97,6 +97,28 @@ def payloads() -> list[dict[str, JsonValue]]:
     ]
 
 
+def _validate_utc_offset_syntax(timestamp: str) -> None:
+    """Validate UTC offset syntax strictly: Z or ±HH:MM with hours 00-23, minutes 00-59."""
+    # Must end with Z or ±HH:MM pattern
+    if timestamp.endswith("Z"):
+        return
+    # Check for ±HH:MM at the end
+    if len(timestamp) >= 6 and timestamp[-6] in {"+", "-"}:
+        try:
+            offset_str = timestamp[-5:]  # HH:MM
+            hours_str, minutes_str = offset_str.split(":")
+            hours = int(hours_str)
+            minutes = int(minutes_str)
+            if not (0 <= hours <= 23):
+                raise ValueError(f"offset hours out of range: {hours}")
+            if not (0 <= minutes <= 59):
+                raise ValueError(f"offset minutes out of range: {minutes}")
+            return
+        except (ValueError, IndexError) as e:
+            raise ValueError(f"invalid UTC offset syntax: {e}") from e
+    raise ValueError("timestamp must end with Z or ±HH:MM")
+
+
 def normalize(value: JsonValue) -> JsonValue:
     value = normalize_messages(value)
     if isinstance(value, dict):
@@ -111,6 +133,13 @@ def normalize(value: JsonValue) -> JsonValue:
                                 raise ValueError(
                                     f"{field} must be a timezone-bearing datetime string"
                                 )
+                            # Strict offset syntax validation before fromisoformat
+                            try:
+                                _validate_utc_offset_syntax(timestamp)
+                            except ValueError as e:
+                                raise ValueError(
+                                    f"{field} has invalid UTC offset syntax: {e}"
+                                ) from e
                             if datetime.fromisoformat(timestamp).utcoffset() is None:
                                 raise ValueError(
                                     f"{field} must be a timezone-bearing datetime string"
