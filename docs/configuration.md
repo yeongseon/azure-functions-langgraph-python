@@ -34,8 +34,8 @@ same lock or assume exclusive thread ownership.
 | Condition | Native response before execution |
 | --- | --- |
 | Selected `invoke`, `ainvoke`, `stream` or `astream` lacks an explicit keyword-capable `context` parameter, or its signature is unavailable | 422; factory not called |
-| Factory invocation or awaited result raises | 500 with static `Runtime context factory failed`; no exception text, traceback, or callback result sent to logs/observers |
-| Awaitable factory on classic sync route | 500; no new event loop or await; returned coroutine is closed; a returned asyncio Future/Task is cancelled and its exception consumed (on its owning loop for pending work) |
+| Factory invocation or awaited result raises an ordinary exception | 500 with static `Runtime context factory failed`; no exception text, traceback, or callback result sent to adapter logs/observers |
+| Awaitable factory on classic sync route | 500; no new event loop or await; returned native or generator-based coroutine is closed; a returned asyncio Future/Task is cancelled and its exception consumed (on its owning loop for pending work) |
 
 `**kwargs` alone is not evidence that context is supported: wrappers must declare
 `context` explicitly and actually forward it. LangGraph **1.0.0** and **1.2.25**
@@ -59,6 +59,26 @@ return Tasks from synchronous factories, particularly from stopped loops.
 A pending Future/Task bound to a different loop is also rejected on async
 routes with the static factory-failure response; cancellation/consumption is
 scheduled on its owning loop, with the same lifecycle limitation.
+
+### Runtime context diagnostic boundary
+
+The adapter does not emit factory output in its logs, observer events, HTTP
+metadata or error bodies, or automatically add it to persisted checkpoints.
+Factory failures and context-bearing graph failures are replaced with static
+adapter diagnostics. Cancellation remains cancellation, not an HTTP 500:
+factory and ASGI graph cancellation are re-raised without the original message
+and with exception-chain rendering suppressed. Lock-release failure warnings
+during cancellation omit the backend exception; a release failure after normal
+ASGI stream exhaustion is sanitized before propagating to the host.
+
+This is an **adapter-output guarantee**, not an in-process secrecy boundary.
+Python's suppressed `__context__` remains inspectable. The adapter cannot redact
+exception text or logs emitted independently by third-party graph nodes, lock
+backends, callbacks, checkpointers, serializers or host instrumentation (including
+tools that inspect exception objects or traceback locals). It does not redact
+successful graph outputs or application state. Keep credentials out of factory
+output, use trusted dependencies, and configure application/host diagnostics
+accordingly. Upstream saver visibility is a separate limitation below.
 
 ### Runtime context and checkpoints
 

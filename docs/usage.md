@@ -86,7 +86,15 @@ Once graph execution starts, upstream errors on context-enabled registrations
 (including Pydantic `context_schema` errors before the first node) are reported
 to adapter logs and `on_run_failed` as a new static `RuntimeError`, without the
 original message, values, traceback or exception chain. HTTP/SSE failure shapes
-are unchanged. This does not sanitize logs emitted by application/upstream code.
+are unchanged. Cancellation preserves its control-flow meaning; factory and
+ASGI graph cancellation suppress the original message and rendered chain.
+This protects adapter-emitted logs, observer events and failure bodies, not
+third-party exception text or independently emitted application/upstream/host
+logs. Suppressed exception context is still inspectable by instrumentation.
+Successful graph outputs are not redacted. Runtime context is not automatically
+persisted, but upstream passes it to checkpointers in runtime config as described
+above; application code can explicitly copy it into persisted state.
+See the [diagnostic boundary and limits](configuration.md#runtime-context-diagnostic-boundary).
 
 ## Existing-app composition (Experimental)
 
