@@ -50,6 +50,8 @@ if __name__ == "__main__":
             parser.error("--evidence must name a file, not a flag or directory")
         cli_args.evidence = Path(cli_args.evidence)
         try:
+            if not cli_args.evidence.parent.is_dir():
+                parser.error("--evidence parent directory must exist")
             try:
                 mode = cli_args.evidence.lstat().st_mode
             except FileNotFoundError:

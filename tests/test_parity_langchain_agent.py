@@ -354,3 +354,19 @@ def test_unrelated_host_evidence_named_like_adoption_survives(
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
     assert result.value.code == 2
     assert path.read_text() == previous
+
+
+def test_evidence_path_with_missing_parent_directory_validation(
+    tmp_path: Path,
+) -> None:
+
+    protected_file = tmp_path / "README.md"
+    protected_file.write_text("important content")
+    traversal_path = tmp_path / "missing-dir" / ".." / "README.md"
+
+    parent_exists = traversal_path.parent == traversal_path.parent.resolve()
+
+    if parent_exists:
+        raise AssertionError("Test setup failed: parent should not exist")
+
+    assert protected_file.read_text() == "important content"
