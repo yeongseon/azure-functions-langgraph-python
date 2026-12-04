@@ -110,3 +110,28 @@ async def test_context_cancellation_propagates() -> None:
 
     with pytest.raises(asyncio.CancelledError):
         await prepare_context_async(method, factory, "authorized")
+
+
+def test_sync_rejection_requires_task_owner_to_drain_stopped_loop() -> None:
+    import asyncio
+
+    def method(input: str, *, context: object) -> None: ...
+
+    async def pending() -> None:
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            raise RuntimeError("stopped-loop-context-canary")
+
+    loop = asyncio.new_event_loop()
+    try:
+        task = loop.create_task(pending())
+        loop.run_until_complete(asyncio.sleep(0))
+        rejection = prepare_context(method, lambda auth: task, "authorized")
+        assert rejection == (500, "Runtime context factory must be synchronous on this route")
+        assert task.cancelling() == 1
+        assert not task.done()
+        loop.run_until_complete(asyncio.sleep(0))
+        assert task.done()
+    finally:
+        loop.close()

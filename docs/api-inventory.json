@@ -2838,7 +2838,7 @@
           "kind": "function",
           "methods": [],
           "name": "safe_observer_call",
-          "signature": "(observer: RunObserver, method: str, *args: object) -> None"
+          "signature": "(observer: RunObserver, method: str, *args: object, redact_errors: bool=False) -> None"
         }
       ],
       "tier": "Beta",

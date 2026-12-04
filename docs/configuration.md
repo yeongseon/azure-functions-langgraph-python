@@ -51,6 +51,11 @@ resources or provide rollback for side effects. Do not mutate checkpoints or
 provision per-run resources before lock admission. Async cancellation propagates.
 Cancelling an already-running task is best effort, not rollback; factories must
 not spawn detached work. Custom awaitables have no general cleanup protocol.
+An already-failed Future/Task is consumed immediately. A pending Task on a
+stopped or closed owning loop cannot be finalized without driving that loop;
+the adapter does not do so. The application must resume/drain its owning loop
+before closing it, or Python can still report a destroyed pending Task. Do not
+return Tasks from synchronous factories, particularly from stopped loops.
 
 ### Runtime context and checkpoints
 
