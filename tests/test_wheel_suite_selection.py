@@ -26,6 +26,7 @@ def test_wheel_config_collects_runtime_but_not_repository_tooling(tmp_path: Path
         "test_bandit_scope.py",
         "test_release_notes.py",
         "test_release_notes_api.py",
+        "test_release_notes_credits.py",
         "test_release_notes_references.py",
         "test_release_notes_safety.py",
         "test_release_notes_workflow.py",

@@ -51,7 +51,7 @@ import re
 import sys
 from time import monotonic
 from typing import Protocol, TypedDict
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 Json = str | int | float | bool | None | list["Json"] | dict[str, "Json"]
 MARKER = "<!-- release-notes-format: v1 -->"
@@ -151,6 +151,7 @@ class Item:
     authors: list[str] = field(default_factory=list)
     extra: list[str] = field(default_factory=list)
     key: str = ""
+    desc_key: str = ""
 
     def line(self) -> str:
         refs = [f"#{n}" for n in dict.fromkeys(self.prs)] + [
@@ -438,7 +439,8 @@ def parse_item(text: str, section: str | None, cfg: Config | None = None) -> Ite
         text = _OUR_TAIL.sub("", before.rstrip()).rstrip()
     text = " ".join(text.split())
     title, ctype, bang = _clean_title(text)
-    key = re.sub(r"^\*\*[^*]+:\*\*\s+", "", title).strip().lower()
+    key = title.strip().lower()
+    desc_key = re.sub(r"^\*\*[^*]+:\*\*\s+", "", title).strip().lower()
     resolved = section
     if bang:
         resolved = "Breaking Changes"
@@ -450,21 +452,222 @@ def parse_item(text: str, section: str | None, cfg: Config | None = None) -> Ite
         prs=list(dict.fromkeys(prs)),
         shas=list(dict.fromkeys(shas)),
         key=key,
+        desc_key=desc_key,
     )
+
+
+def _update_fence(
+    line: str, in_fence: bool, fence_char: str, fence_len: int
+) -> tuple[bool, str, int]:
+    if in_fence:
+        if re.match(rf"^ {{0,3}}{fence_char}{{{fence_len},}}\s*$", line):
+            return False, "", 0
+        return True, fence_char, fence_len
+    m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
+    if m:
+        seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
+        return True, seq[0], len(seq)
+    return False, "", 0
+
+
+def _find_multiline_code_closer(lines: list[str], start_idx: int, bt_len: int) -> bool:
+    closer = "`" * bt_len
+    for next_line in lines[start_idx + 1 :]:
+        n_str = next_line.strip()
+        if not n_str or re.match(r"^ {0,3}#{1,6}(?:[ \t]+.*)?$", next_line.rstrip("\r\n")):
+            break
+        search_pos = 0
+        while True:
+            n_idx = next_line.find(closer, search_pos)
+            if n_idx < 0:
+                break
+            n_cm = re.match(r"`+", next_line[n_idx:])
+            run_len = len(n_cm.group(0)) if n_cm else bt_len
+            if run_len == bt_len:
+                return True
+            search_pos = n_idx + run_len
+    return False
+
+
+def drop_html_comments(text: str) -> str:
+    """Drop HTML comments that occur outside fenced code blocks and inline code spans."""
+    if "<!--" not in text:
+        return text
+
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    in_comment = False
+    in_code_span = False
+    code_span_len = 0
+
+    line_offset = 0
+    next_closer_idx: int | None = None
+    no_more_closers = False
+
+    for idx, line in enumerate(lines):
+        line_start = line_offset
+        line_offset += len(line)
+
+        if not in_fence and not in_comment and not in_code_span:
+            m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
+            if m:
+                in_fence = True
+                seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
+                fence_char = seq[0]
+                fence_len = len(seq)
+                out.append(line)
+                continue
+
+        if in_fence:
+            out.append(line)
+            pat = r"^ {0,3}" + re.escape(fence_char) + "{" + str(fence_len) + ",}\\s*$"
+            if re.match(pat, line):
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            continue
+
+        stripped = line.strip()
+        if not stripped or re.match(r"^ {0,3}#{1,6}(?:[ \t]+.*)?$", line.rstrip("\r\n")):
+            in_code_span = False
+
+        pos = 0
+        line_out: list[str] = []
+        while pos < len(line):
+            if in_comment:
+                end_idx = line.find("-->", pos)
+                if end_idx >= 0:
+                    in_comment = False
+                    pos = end_idx + 3
+                else:
+                    break
+            elif in_code_span:
+                closer = "`" * code_span_len
+                c_idx = line.find(closer, pos)
+                if c_idx >= 0:
+                    cm = re.match(r"`+", line[c_idx:])
+                    if cm and len(cm.group(0)) == code_span_len:
+                        span_end = c_idx + code_span_len
+                        line_out.append(line[pos:span_end])
+                        pos = span_end
+                        in_code_span = False
+                    else:
+                        run_len = len(cm.group(0)) if cm else 1
+                        line_out.append(line[pos : c_idx + run_len])
+                        pos = c_idx + run_len
+                else:
+                    line_out.append(line[pos:])
+                    break
+            else:
+                bt_idx = line.find("`", pos)
+                cm_idx = line.find("<!--", pos)
+
+                if bt_idx >= 0 and (cm_idx < 0 or bt_idx < cm_idx):
+                    m = re.match(r"`+", line[bt_idx:])
+                    bt_len = len(m.group(0))  # type: ignore[union-attr]
+                    closer = "`" * bt_len
+
+                    search_pos = bt_idx + bt_len
+                    same_line_found = False
+                    while True:
+                        c_idx = line.find(closer, search_pos)
+                        if c_idx < 0:
+                            break
+                        cm = re.match(r"`+", line[c_idx:])
+                        run_len = len(cm.group(0)) if cm else bt_len
+                        if run_len == bt_len:
+                            span_end = c_idx + bt_len
+                            line_out.append(line[pos:span_end])
+                            pos = span_end
+                            same_line_found = True
+                            break
+                        search_pos = c_idx + run_len
+
+                    if same_line_found:
+                        continue
+
+                    if _find_multiline_code_closer(lines, idx, bt_len):
+                        line_out.append(line[pos : bt_idx + bt_len])
+                        pos = bt_idx + bt_len
+                        in_code_span = True
+                        code_span_len = bt_len
+                    else:
+                        line_out.append(line[pos : bt_idx + bt_len])
+                        pos = bt_idx + bt_len
+                elif cm_idx >= 0:
+                    search_from = line_start + cm_idx + 4
+                    if no_more_closers:
+                        closer_idx = -1
+                    else:
+                        if next_closer_idx is not None and next_closer_idx >= search_from:
+                            closer_idx = next_closer_idx
+                        else:
+                            closer_idx = text.find("-->", search_from)
+                            if closer_idx >= 0:
+                                next_closer_idx = closer_idx
+                            else:
+                                no_more_closers = True
+
+                    if closer_idx >= 0:
+                        line_out.append(line[pos:cm_idx])
+                        pos = cm_idx + 4
+                        in_comment = True
+                    else:
+                        line_out.append(line[pos : cm_idx + 4])
+                        pos = cm_idx + 4
+                else:
+                    line_out.append(line[pos:])
+                    break
+
+        out.append("".join(line_out))
+
+    return "".join(out)
+
+
+def _drop_comments_outside_fences(body: str) -> str:
+    return drop_html_comments(body)
+
+
+def _parse_release_date(level: int, text: str) -> str | None:
+    if level != 2:
+        return None
+    rp = re.match(
+        r"^\[?v?(\d+\.\d+\.\d+(?:[^\]\s()\d][^\]\s()]*)?)\]?"
+        r"(?:\([^)]*\))?\s*(?:\((\d{4}-\d{2}-\d{2})\))?$",
+        text,
+    )
+    return rp[2] if rp else None
 
 
 def parse_body(body: str, cfg: Config | None = None) -> Parsed:
     """Split an existing release body into verbatim blocks and structured items."""
     _check_size(body)
     parsed = Parsed()
-    body = _drop_spans(body, "<!--", "-->")
+    body = _drop_comments_outside_fences(body)
     mode, section = "items", None
     verbatim_level = 0
     last: Item | None = None
     blank_before = False
+    fence_char = ""
+    fence_len = 0
+    in_fence = False
     for line in body.splitlines():
         stripped = line.rstrip()
         after_blank, blank_before = blank_before, not stripped
+
+        was_fence = in_fence
+        in_fence, fence_char, fence_len = _update_fence(line, in_fence, fence_char, fence_len)
+        if was_fence or in_fence:
+            if mode in {"highlights", "notes", "upgrade"}:
+                getattr(parsed, mode).append(stripped)
+            elif last is not None:
+                last.extra.append(stripped)
+            else:
+                parsed.notes.append(stripped)
+            continue
         if not stripped:
             if mode in {"highlights", "notes", "upgrade"}:
                 getattr(parsed, mode).append("")
@@ -487,13 +690,9 @@ def parse_body(body: str, cfg: Config | None = None) -> Parsed:
                 target.append(stripped)
                 continue
             text = heading["text"]
-            rp = re.match(
-                r"^\[?v?(\d+\.\d+\.\d+(?:[^\]\s()\d][^\]\s()]*)?)\]?"
-                r"(?:\([^)]*\))?\s*(?:\((\d{4}-\d{2}-\d{2})\))?$",
-                text,
-            )
-            if level == 2 and rp:
-                parsed.date = rp[2]
+            r_date = _parse_release_date(level, text)
+            if r_date is not None:
+                parsed.date = r_date
                 mode, section = "items", None
                 last = None
                 continue
@@ -572,7 +771,43 @@ def attribute(
         or any(re.search(rf"\(#{pr}\)\s*$", c.subject) for pr in item.prs)
     ]
     if not item.prs and not item.shas and item.key:
-        matched += [c for c in commits if _commit_key(c.subject) == item.key]
+        item_scope = _extract_scope(item.title)
+        exact_matches = [
+            c for c in commits if _clean_title(c.subject)[0].strip().lower() == item.key
+        ]
+        if exact_matches:
+            exact_logins = {
+                c.login.lower()
+                for c in exact_matches
+                if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
+            }
+            if len(exact_logins) == 1:
+                eligible = [
+                    c
+                    for c in exact_matches
+                    if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
+                ]
+                matched += eligible[:1]
+        else:
+            fallback_matches = []
+            for c in commits:
+                c_scope = _extract_scope(_clean_title(c.subject)[0])
+                if item_scope and c_scope and c_scope != item_scope:
+                    continue
+                if _commit_key(c.subject) == item.desc_key:
+                    fallback_matches.append(c)
+            fallback_logins = {
+                c.login.lower()
+                for c in fallback_matches
+                if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
+            }
+            if len(fallback_logins) == 1:
+                eligible = [
+                    c
+                    for c in fallback_matches
+                    if c.login and _is_external_human(c.login, c.login_is_bot, cfg)
+                ]
+                matched += eligible[:1]
     for commit in matched[:1]:
         if not item.prs or not people:
             add(commit.login, commit.login_is_bot)
@@ -809,7 +1044,7 @@ def verify(original: str, new: str, tag: str, cfg: Config) -> list[str]:
     _check_size(original)
     _check_size(new)
     problems: list[str] = []
-    stripped = _drop_spans(original, "<!--", "-->")
+    stripped = drop_html_comments(original)
     # Unverified "New Contributors" claims are intentionally replaced, not preserved.
     stripped = re.sub(
         r"^#{2,4}[^\n]*New Contributors[^\n]*\n(?:(?!#{2,4} |\*{0,2}Full Changelog).*\n?)*",
@@ -1114,6 +1349,393 @@ def cmd_render(args: argparse.Namespace, cfg: Config, gh: GitHub) -> int:
     return 0
 
 
+def _are_similar_changes(t1: str, t2: str, threshold: float = 0.75) -> bool:
+    k1 = t1.lower().strip()
+    k2 = t2.lower().strip()
+    if k1 == k2:
+        return True
+    return difflib.SequenceMatcher(None, k1, k2).ratio() >= threshold
+
+
+def _extract_scope(title: str) -> str | None:
+    m = re.match(r"^\*\*([^*]+):\*\*", title)
+    return m.group(1).lower() if m else None
+
+
+def _desc(title: str) -> str:
+    return re.sub(r"^\*\*[^*]+:\*\*\s+", "", title).strip().lower()
+
+
+ALLOW_WORDS = {
+    "allow",
+    "allows",
+    "allowed",
+    "allowing",
+    "permit",
+    "permits",
+    "permitted",
+    "permitting",
+    "enable",
+    "enables",
+    "enabled",
+    "enabling",
+}
+FORBID_WORDS = {
+    "forbid",
+    "forbids",
+    "forbidden",
+    "forbidding",
+    "prohibit",
+    "prohibits",
+    "prohibited",
+    "prohibiting",
+    "disallow",
+    "disallows",
+    "disallowed",
+    "disallowing",
+    "restrict",
+    "restricts",
+    "restricted",
+    "restricting",
+    "disable",
+    "disables",
+    "disabled",
+    "disabling",
+    "prevent",
+    "prevents",
+    "prevented",
+    "preventing",
+}
+ACCEPT_WORDS = {"accept", "accepts", "accepted", "accepting"}
+REJECT_WORDS = {"reject", "rejects", "rejected", "rejecting"}
+INCLUDE_WORDS = {"include", "includes", "included", "including", "add", "adds", "added", "adding"}
+EXCLUDE_WORDS = {
+    "exclude",
+    "excludes",
+    "excluded",
+    "excluding",
+    "remove",
+    "removes",
+    "removed",
+    "removing",
+    "omit",
+    "omits",
+    "omitted",
+    "omitting",
+}
+START_WORDS = {
+    "start",
+    "starts",
+    "started",
+    "starting",
+    "begin",
+    "begins",
+    "beginning",
+    "renew",
+    "renews",
+    "renewed",
+    "renewing",
+    "renewal",
+    "renewals",
+    "refresh",
+    "refreshes",
+    "refreshed",
+    "refreshing",
+    "acquire",
+    "acquires",
+    "acquired",
+    "acquiring",
+}
+STOP_WORDS = {
+    "stop",
+    "stops",
+    "stopped",
+    "stopping",
+    "end",
+    "ends",
+    "ended",
+    "ending",
+    "terminate",
+    "terminates",
+    "terminated",
+    "terminating",
+    "release",
+    "releases",
+    "released",
+    "releasing",
+}
+RETAIN_WORDS = {
+    "retain",
+    "retains",
+    "retained",
+    "retaining",
+    "keep",
+    "keeps",
+    "kept",
+    "keeping",
+    "preserve",
+    "preserves",
+    "preserved",
+    "preserving",
+}
+DROP_WORDS = {
+    "drop",
+    "drops",
+    "dropped",
+    "dropping",
+    "discard",
+    "discards",
+    "discarded",
+    "discarding",
+}
+BEFORE_WORDS = {"before", "prior"}
+AFTER_WORDS = {"after", "upon", "subsequent"}
+CANCEL_WORDS = {
+    "cancel",
+    "cancels",
+    "cancelled",
+    "canceling",
+    "cancelling",
+    "cancellation",
+    "abort",
+    "aborts",
+    "aborted",
+    "aborting",
+}
+COMPLETE_WORDS = {
+    "complete",
+    "completes",
+    "completed",
+    "completing",
+    "completion",
+    "finish",
+    "finishes",
+    "finished",
+    "finishing",
+    "success",
+}
+RETRY_WORDS = {"retry", "retries", "retried", "retrying"}
+
+OPPOSITE_WORD_GROUPS = [
+    (ALLOW_WORDS, FORBID_WORDS),
+    (ACCEPT_WORDS, REJECT_WORDS),
+    (INCLUDE_WORDS, EXCLUDE_WORDS),
+    (START_WORDS, STOP_WORDS),
+    (RETAIN_WORDS, DROP_WORDS),
+    (BEFORE_WORDS, AFTER_WORDS),
+    (CANCEL_WORDS, COMPLETE_WORDS),
+    (CANCEL_WORDS, RETRY_WORDS),
+]
+
+NEGATION_PATTERNS = [
+    r"\bnot\b",
+    r"\bno\b",
+    r"\bnever\b",
+    r"\bdo not\b",
+    r"\bdoes not\b",
+    r"\bdid not\b",
+    r"\bdon't\b",
+    r"\bdoesn't\b",
+    r"\bdidn't\b",
+    r"\bcannot\b",
+    r"\bcan't\b",
+    r"\bwithout\b",
+]
+
+
+def _has_negation(text: str) -> bool:
+    return any(re.search(pat, text, re.IGNORECASE) for pat in NEGATION_PATTERNS)
+
+
+def _are_contradictory(t1: str, t2: str) -> bool:
+    w1 = set(re.findall(r"[a-z0-9_-]+", t1.lower()))
+    w2 = set(re.findall(r"[a-z0-9_-]+", t2.lower()))
+    for g1, g2 in OPPOSITE_WORD_GROUPS:
+        if (w1 & g1 and w2 & g2) or (w1 & g2 and w2 & g1):
+            return True
+    if _has_negation(t1) != _has_negation(t2):
+        return True
+    neg1 = set(re.findall(r"\bnot\s+([a-z]+)\b", t1.lower()))
+    neg2 = set(re.findall(r"\bnot\s+([a-z]+)\b", t2.lower()))
+    if neg1 and neg2 and neg1 != neg2:
+        return True
+    return False
+
+
+def _evidence_match(t1: str, t2: str) -> bool:
+    d1 = _desc(t1)
+    d2 = _desc(t2)
+    if _are_contradictory(d1, d2):
+        return False
+    ratio = difflib.SequenceMatcher(None, d1, d2).ratio()
+    if ratio >= 0.68:
+        return True
+    w1 = set(re.findall(r"\w{4,}", d1))
+    w2 = set(re.findall(r"\w{4,}", d2))
+    return len(w1 & w2) >= 3 and ratio >= 0.60
+
+
+def _is_valid_consolidation(
+    n_idx: int,
+    orig: Item,
+    o_idx: int,
+    all_orig_shas: set[str],
+    exact_claimed_new: dict[int, str],
+    exact_matched_orig: set[int],
+    orig_items: list[Item],
+    unmatched_orig: list[tuple[int, Item, set[int], set[str], str | None]],
+    claimed_consolidation: set[int],
+) -> bool:
+    if n_idx not in exact_claimed_new and n_idx not in claimed_consolidation:
+        claimed_consolidation.add(n_idx)
+        return True
+    if n_idx in exact_claimed_new:
+        exact_key = exact_claimed_new[n_idx]
+        exact_origs = [orig_items[i] for i in exact_matched_orig if orig_items[i].key == exact_key]
+        exact_shas: set[str] = set()
+        for eo in exact_origs:
+            exact_shas.update(eo.shas)
+        if not all_orig_shas.issubset(exact_shas) and n_idx not in claimed_consolidation:
+            claimed_consolidation.add(n_idx)
+            return True
+        if any(
+            all_orig_shas and all_orig_shas == set(eo.shas) and bool(orig.prs) != bool(eo.prs)
+            for eo in exact_origs
+        ):
+            return True
+    if n_idx in claimed_consolidation and any(
+        orig_items[prev_i].key == orig.key
+        for prev_i, _, _, _, _ in unmatched_orig
+        if prev_i < o_idx
+    ):
+        return True
+    return False
+
+
+def _has_extra_preservation(orig: Item, item: Item) -> bool:
+    orig_extra = [line.strip() for line in orig.extra if line.strip()]
+    item_extra = [line.strip() for line in item.extra if line.strip()]
+    if orig_extra and not item_extra:
+        return False
+    item_text = " ".join(item_extra).lower()
+    for line in orig_extra:
+        for it_line in item_extra:
+            if _are_contradictory(line, it_line):
+                return False
+        words = set(re.findall(r"\w{4,}", line.lower()))
+        item_words = set(re.findall(r"\w{4,}", item_text))
+        if words and len(words & item_words) < len(words) * 0.5:
+            return False
+    return True
+
+
+def _check_source_preservation(original: str, new: str, tag: str, cfg: Config) -> list[str]:
+    orig_items = parse_body(original, cfg).items
+    new_items = parse_body(new, cfg).items
+    orig_prs: set[int] = set()
+    orig_shas: set[str] = set()
+    for item in orig_items:
+        orig_prs.update(item.prs)
+        orig_shas.update(sha[:7].lower() for sha in item.shas)
+        full_text = item.title + "\n" + "\n".join(item.extra)
+        p, s = _references(full_text, cfg)
+        orig_prs.update(p)
+        orig_shas.update(s)
+
+    new_prs: set[int] = set()
+    new_shas: set[str] = set()
+    for item in new_items:
+        new_prs.update(item.prs)
+        new_shas.update(sha[:7].lower() for sha in item.shas)
+        full_text = item.title + "\n" + "\n".join(item.extra)
+        p, s = _references(full_text, cfg)
+        new_prs.update(p)
+        new_shas.update(s)
+
+    change_problems: list[str] = []
+    for pr in sorted(orig_prs - new_prs):
+        change_problems.append(f"lost change PR reference #{pr}")
+    for sha in sorted(orig_shas - new_shas):
+        change_problems.append(f"lost change commit reference {sha}")
+
+    exact_matched_orig: set[int] = set()
+    exact_claimed_new: dict[int, str] = {}
+    for o_idx, orig in enumerate(orig_items):
+        if not orig.key:
+            continue
+        o_prs, o_shas = _references(orig.title + "\n" + "\n".join(orig.extra), cfg)
+        all_orig_prs = set(orig.prs) | o_prs
+        all_orig_shas = set(orig.shas) | o_shas
+        for n_idx, item in enumerate(new_items):
+            if n_idx in exact_claimed_new and exact_claimed_new[n_idx] != orig.key:
+                continue
+            if orig.key == item.key:
+                if orig.section == "Breaking Changes" and item.section != "Breaking Changes":
+                    continue
+                i_prs, i_shas = _references(item.title + "\n" + "\n".join(item.extra), cfg)
+                all_item_prs = set(item.prs) | i_prs
+                all_item_shas = set(item.shas) | i_shas
+                if (
+                    all_orig_prs.issubset(all_item_prs)
+                    and all_orig_shas.issubset(all_item_shas)
+                    and _has_extra_preservation(orig, item)
+                ):
+                    exact_matched_orig.add(o_idx)
+                    exact_claimed_new[n_idx] = orig.key
+                    break
+
+    unmatched_orig: list[tuple[int, Item, set[int], set[str], str | None]] = []
+    for o_idx, orig in enumerate(orig_items):
+        if not orig.key:
+            continue
+        if o_idx in exact_matched_orig:
+            continue
+        orig_scope = _extract_scope(orig.title)
+        o_prs, o_shas = _references(orig.title + "\n" + "\n".join(orig.extra), cfg)
+        all_orig_prs = set(orig.prs) | o_prs
+        all_orig_shas = set(orig.shas) | o_shas
+        unmatched_orig.append((o_idx, orig, all_orig_prs, all_orig_shas, orig_scope))
+
+    claimed_consolidation: set[int] = set()
+    for o_idx, orig, all_orig_prs, all_orig_shas, orig_scope in unmatched_orig:
+        matched = False
+        for n_idx, item in enumerate(new_items):
+            item_scope = _extract_scope(item.title)
+            i_prs, i_shas = _references(item.title + "\n" + "\n".join(item.extra), cfg)
+            all_item_prs = set(item.prs) | i_prs
+            all_item_shas = set(item.shas) | i_shas
+
+            if (
+                orig.section != "Breaking Changes"
+                and all_orig_shas
+                and all_orig_shas.issubset(all_item_shas)
+                and orig_scope == item_scope
+                and all_orig_prs.issubset(all_item_prs)
+                and _evidence_match(orig.title, item.title)
+                and _has_extra_preservation(orig, item)
+                and _is_valid_consolidation(
+                    n_idx,
+                    orig,
+                    o_idx,
+                    all_orig_shas,
+                    exact_claimed_new,
+                    exact_matched_orig,
+                    orig_items,
+                    unmatched_orig,
+                    claimed_consolidation,
+                )
+            ):
+                matched = True
+                break
+        if not matched:
+            change_problems.append(f"lost change item {orig.title!r}")
+
+    for phrase in cfg.protected.get(tag, []):
+        if phrase not in new:
+            change_problems.append(f"protected phrase missing: {phrase!r}")
+    return change_problems
+
+
 def cmd_apply(args: argparse.Namespace, cfg: Config, gh: GitHub) -> int:
     original = gh.release_body(args.tag)
     source_file = getattr(args, "source_file", None)
@@ -1131,6 +1753,13 @@ def cmd_apply(args: argparse.Namespace, cfg: Config, gh: GitHub) -> int:
         # against the live body, which is what set_body() compares.
         source = Path(source_file).read_text(encoding="utf-8")
     new = build_notes(args.tag, source, gh, cfg, published)
+    if source_file:
+        change_problems = _check_source_preservation(original, new, args.tag, cfg)
+        if change_problems:
+            raise ValueError(
+                f"{args.tag}: candidate drops change references present in live release: "
+                + "; ".join(change_problems)
+            )
     if args.dry_run:
         sys.stdout.write(new)
         return 0
@@ -1143,6 +1772,605 @@ def cmd_apply(args: argparse.Namespace, cfg: Config, gh: GitHub) -> int:
             json.dump(metadata, backup, indent=2)
     gh.set_body(args.tag, new, original)
     print(f"{args.tag}: release notes updated")
+    return 0
+
+
+_CANONICAL_RANKS: dict[str, int] = {
+    "notes": 10,
+    "highlights": 20,
+    "breaking changes": 30,
+    "features": 40,
+    "bug fixes": 50,
+    "performance": 60,
+    "reverts": 70,
+    "new contributors": 80,
+    "changes": 90,
+    "other changes": 90,
+}
+
+_SECTION_ALIASES: dict[str, str] = {
+    "breaking": "breaking changes",
+    "breaking change": "breaking changes",
+    "added": "features",
+    "feat": "features",
+    "feature": "features",
+    "fixes": "bug fixes",
+    "fix": "bug fixes",
+    "fixed": "bug fixes",
+    "perf": "performance",
+    "revert": "reverts",
+}
+
+_BYLINE_SPAN = re.compile(
+    r"(?:^|(?<![a-zA-Z0-9]))(?:by|\*+by\*+|_+by_+)\s+([^\n]+?)(?=\s*(?:\([#0-9a-fA-F`,\s/.-]+\)|<!--|$))",
+    re.IGNORECASE,
+)
+_USER_HANDLE = re.compile(r"@([A-Za-z0-9_/-]+(?:\[[a-zA-Z0-9_-]+\])?)", re.IGNORECASE)
+_NEW_CONTRIBUTOR_PATTERN = re.compile(
+    r"^[-*]\s+@(?P<login>[A-Za-z0-9_/\[\]-]+)\s+made their first contribution in\s+"
+    r"(?P<ref>#\d+|`[0-9a-fA-F]{7,40}`|[0-9a-fA-F]{7,40}|"
+    r"https?://github\.com/[^/\s]+/[^/\s]+/(?:pull/\d+|commit/[0-9a-fA-F]{7,40}))\s*$"
+)
+_PLACEHOLDER_PATTERN = re.compile(
+    r"(?:<!--\s*(?:describe\b|add\b|list\b|insert\b|TODO\b|username\b|contributor\b|placeholder\b|PR\s+number\b).*?-->|"
+    r"\bTODO\b|<placeholder>)",
+    re.IGNORECASE,
+)
+
+
+def _matches_release_version(head_tag: str, release_version: str | None) -> bool:
+    if release_version is None:
+        return True
+    clean_ver = release_version[1:] if release_version.startswith("v") else release_version
+    allowed = {release_version, clean_ver, f"v{clean_ver}"}
+    return head_tag in allowed
+
+
+def _clean_heading(heading: str) -> str:
+    cleaned = drop_html_comments(heading).strip()
+    cleaned = re.sub(r"[\u2600-\u27bf\U0001f300-\U0001f9ff\ufe00-\ufe0f]", "", cleaned)
+    return cleaned.strip()
+
+
+def _classify_offline_heading(
+    line: str,
+    idx: int,
+    cfg: Config,
+    problems: list[str],
+    release_version: str | None = None,
+) -> tuple[int, str] | None:
+    stripped = drop_html_comments(line).strip()
+    if not stripped:
+        return None
+    if stripped.startswith("### "):
+        title = _clean_heading(stripped[4:])
+        normalized = title.lower()
+        canonical = _SECTION_ALIASES.get(normalized, normalized)
+        rank = _CANONICAL_RANKS.get(canonical, -1)
+        return rank, title
+    if stripped.startswith("<details"):
+        return 90, "Documentation, maintenance and other changes"
+    full_cg = re.match(r"^\*{0,2}Full Changelog:?\*{0,2}:?\s*(.*)$", stripped, re.IGNORECASE)
+    if full_cg:
+        target = full_cg.group(1).strip()
+        has_compare = False
+        link_m = re.match(r"^\[.*?\]\(\s*(?:<([^>]+)>|(\S+?))(?:\s+[\"'(].*?[\"')])?\s*\)$", target)
+        if link_m:
+            target = (link_m.group(1) or link_m.group(2)).strip()
+        if target.startswith("http://") or target.startswith("https://"):
+            try:
+                parsed_url = urlsplit(target)
+            except ValueError:
+                parsed_url = None
+            if (
+                parsed_url is not None
+                and parsed_url.netloc in ("github.com", "www.github.com")
+                and not parsed_url.query
+                and not parsed_url.fragment
+            ):
+                path = parsed_url.path.strip("/")
+                parts = path.split("/")
+                if len(parts) == 4 and parts[2] == "compare":
+                    repo = f"{parts[0]}/{parts[1]}"
+                    if repo == cfg.repo or repo in cfg.legacy_repos:
+                        compare_str = parts[3]
+                        endpoints = compare_str.split("...")
+                        if len(endpoints) == 2:
+                            t1, t2 = endpoints[0], endpoints[1]
+                            if (
+                                t1
+                                and t2
+                                and ".." not in t1
+                                and ".." not in t2
+                                and not t1.startswith(".")
+                                and not t1.endswith(".")
+                                and not t2.startswith(".")
+                                and not t2.endswith(".")
+                                and re.match(r"^[a-zA-Z0-9_.-]+$", t1)
+                                and re.match(r"^[a-zA-Z0-9_.-]+$", t2)
+                                and re.search(r"[a-zA-Z0-9]", t1)
+                                and re.search(r"[a-zA-Z0-9]", t2)
+                            ):
+                                if not _matches_release_version(t2, release_version):
+                                    problems.append(
+                                        f"line {idx}: Full Changelog head tag '{t2}' "
+                                        f"does not match release heading '{release_version}'"
+                                    )
+                                    return 100, "Full Changelog"
+                                has_compare = True
+        elif target:
+            endpoints = target.split("...")
+            if len(endpoints) == 2:
+                t1, t2 = endpoints[0], endpoints[1]
+                if (
+                    t1
+                    and t2
+                    and ".." not in t1
+                    and ".." not in t2
+                    and not t1.startswith(".")
+                    and not t1.endswith(".")
+                    and not t2.startswith(".")
+                    and not t2.endswith(".")
+                    and re.match(r"^[a-zA-Z0-9_.-]+$", t1)
+                    and re.match(r"^[a-zA-Z0-9_.-]+$", t2)
+                    and re.search(r"[a-zA-Z0-9]", t1)
+                    and re.search(r"[a-zA-Z0-9]", t2)
+                ):
+                    if not _matches_release_version(t2, release_version):
+                        problems.append(
+                            f"line {idx}: Full Changelog head tag '{t2}' "
+                            f"does not match release heading '{release_version}'"
+                        )
+                        return 100, "Full Changelog"
+                    has_compare = True
+        if not has_compare:
+            problems.append(f"line {idx}: empty or malformed Full Changelog link")
+        return 100, "Full Changelog"
+    return None
+
+
+def _is_empty_section_content(lines: list[tuple[int, str]]) -> bool:
+    full_text = "\n".join(line for _, line in lines)
+    cleaned = drop_html_comments(full_text)
+    fence_char = ""
+    fence_len = 0
+    in_fence = False
+    for line in cleaned.splitlines():
+        if not in_fence:
+            m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
+            if m:
+                in_fence = True
+                seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
+                fence_char = seq[0]
+                fence_len = len(seq)
+                continue
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if stripped in ("-", "*", "- [ ]", "* [ ]", "</details>"):
+                continue
+            if stripped.startswith("<summary>") and stripped.endswith("</summary>"):
+                continue
+            return False
+        else:
+            pat = r"^ {0,3}" + re.escape(fence_char) + "{" + str(fence_len) + ",}\\s*$"
+            if re.match(pat, line):
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+                continue
+            if line.strip():
+                return False
+    return True
+
+
+def _check_bylines(line: str, idx: int, cfg: Config, problems: list[str]) -> None:
+    non_human_lower = {b.lower() for b in cfg.non_human_logins}
+    owner_lower = (cfg.owner_login or "").lower()
+    for match in _BYLINE_SPAN.finditer(line):
+        span_text = match.group(1)
+        if not span_text:
+            continue
+        for raw_login in _USER_HANDLE.findall(span_text):
+            login = raw_login.rstrip("_*`")
+            login_lower = login.lower()
+            if owner_lower and login_lower == owner_lower:
+                problems.append(
+                    f"line {idx}: maintainer byline '@{login}' "
+                    "(owner should not be credited with byline)"
+                )
+            elif (
+                login_lower in non_human_lower
+                or login_lower.startswith("app/")
+                or login_lower.endswith("[bot]")
+            ):
+                problems.append(
+                    f"line {idx}: bot credit '@{login}' (non-human accounts must not be credited)"
+                )
+
+
+def _check_new_contributors(
+    content: list[tuple[int, str]], line_no: int, cfg: Config, problems: list[str]
+) -> None:
+    non_human_lower = {b.lower() for b in cfg.non_human_logins}
+    owner_lower = (cfg.owner_login or "").lower()
+    full_text = "\n".join(c_line for _, c_line in content)
+    cleaned_text = drop_html_comments(full_text)
+    for c_idx, c_line in enumerate(cleaned_text.splitlines(), start=line_no + 1):
+        stripped = c_line.strip()
+        if not stripped:
+            continue
+        match = _NEW_CONTRIBUTOR_PATTERN.match(stripped)
+        if not match:
+            problems.append(
+                f"line {c_idx}: malformed New Contributors entry "
+                "(expected '- @login made their first contribution in #PR or `SHA`')"
+            )
+        else:
+            c_login = match.group("login")
+            c_lower = c_login.lower()
+            if owner_lower and c_lower == owner_lower:
+                problems.append(
+                    f"line {c_idx}: maintainer '@{c_login}' in New Contributors "
+                    "(owner must not appear in New Contributors)"
+                )
+            elif (
+                c_lower in non_human_lower
+                or c_lower.startswith("app/")
+                or c_lower.endswith("[bot]")
+            ):
+                problems.append(
+                    f"line {c_idx}: bot credit '@{c_login}' in New Contributors "
+                    "(non-human accounts must not appear in New Contributors)"
+                )
+            ref = match.group("ref")
+            if ref.startswith("http://") or ref.startswith("https://"):
+                try:
+                    parsed_ref = urlsplit(ref)
+                except ValueError:
+                    parsed_ref = None
+                if parsed_ref is not None:
+                    path = parsed_ref.path.strip("/")
+                    parts = path.split("/")
+                    repo = f"{parts[0]}/{parts[1]}" if len(parts) >= 2 else ""
+                    if repo != cfg.repo and repo not in cfg.legacy_repos:
+                        problems.append(
+                            f"line {c_idx}: foreign repository reference in "
+                            f"New Contributors: {ref!r}"
+                        )
+
+
+def _check_subsections(content: list[tuple[int, str]], problems: list[str]) -> None:
+    full_text = "\n".join(c_line for _, c_line in content)
+    cleaned_text = drop_html_comments(full_text)
+    sub_title: str | None = None
+    sub_idx: int = 0
+    has_content = False
+    fence_char = ""
+    fence_len = 0
+    in_fence = False
+
+    for c_idx, c_line in enumerate(cleaned_text.splitlines(), start=1):
+        if not in_fence:
+            m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", c_line)
+            if m:
+                in_fence = True
+                seq = re.match(r"^ {0,3}(`+|~+)", c_line).group(1)  # type: ignore[union-attr]
+                fence_char = seq[0]
+                fence_len = len(seq)
+                continue
+
+            c_stripped = c_line.strip()
+            if c_stripped.startswith("#### "):
+                if sub_title is not None and not has_content:
+                    problems.append(f"line {sub_idx}: empty subsection: {sub_title!r}")
+                sub_title = c_stripped[5:].strip()
+                sub_idx = c_idx
+                has_content = False
+                continue
+
+            if (
+                sub_title is not None
+                and c_stripped
+                and c_stripped not in ("-", "*", "- [ ]", "* [ ]")
+            ):
+                has_content = True
+        else:
+            pat = r"^ {0,3}" + re.escape(fence_char) + "{" + str(fence_len) + ",}\\s*$"
+            if re.match(pat, c_line):
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+                continue
+            if sub_title is not None and c_line.strip():
+                has_content = True
+
+    if sub_title is not None and not has_content:
+        problems.append(f"line {sub_idx}: empty subsection: {sub_title!r}")
+
+
+def _validate_sections(
+    sections: list[tuple[str, int, int, list[tuple[int, str]]]],
+    cfg: Config,
+    problems: list[str],
+) -> None:
+    seen_ranks: dict[int, int] = {}
+    highest_rank = 0
+    for title, rank, line_no, content in sections:
+        if rank == -1:
+            problems.append(f"line {line_no}: unknown section header: {title!r}")
+            continue
+        if rank in seen_ranks:
+            problems.append(f"line {line_no}: duplicate section: {title!r}")
+        elif rank < highest_rank:
+            problems.append(f"line {line_no}: out-of-order section: {title!r}")
+        seen_ranks[rank] = line_no
+        highest_rank = max(highest_rank, rank)
+
+        if title != "Full Changelog" and _is_empty_section_content(content):
+            problems.append(f"line {line_no}: empty section: {title!r}")
+
+        _check_subsections(content, problems)
+
+        normalized_title = _clean_heading(title).lower()
+        if normalized_title == "new contributors":
+            _check_new_contributors(content, line_no, cfg, problems)
+
+
+def check_notes(body: str, cfg: Config) -> list[str]:
+    _check_size(body)
+    if not body.strip():
+        return ["empty release notes body"]
+    problems: list[str] = []
+
+    for idx, line in enumerate(body.splitlines(), start=1):
+        placeholder = _PLACEHOLDER_PATTERN.search(line)
+        if placeholder:
+            problems.append(f"line {idx}: unedited placeholder: {placeholder.group()!r}")
+
+    cleaned_body = drop_html_comments(body)
+    lines = cleaned_body.splitlines()
+    sections: list[tuple[str, int, int, list[tuple[int, str]]]] = []
+    current_title: str | None = None
+    current_rank: int = -1
+    current_line_no: int = 0
+    current_content: list[tuple[int, str]] = []
+
+    def flush_section() -> None:
+        if current_title is not None:
+            sections.append((current_title, current_rank, current_line_no, list(current_content)))
+
+    has_version_heading: bool = False
+    release_version: str | None = None
+    fence_char: str = ""
+    fence_len: int = 0
+    in_fence: bool = False
+
+    for idx, line in enumerate(lines, start=1):
+        if not in_fence:
+            m = re.match(r"^ {0,3}(`{3,}[^`\n]*|~{3,}[^\n]*)$", line)
+            if m:
+                in_fence = True
+                seq = re.match(r"^ {0,3}(`+|~+)", line).group(1)  # type: ignore[union-attr]
+                fence_char = seq[0]
+                fence_len = len(seq)
+                if current_title is not None:
+                    current_content.append((idx, line))
+                continue
+        else:
+            if current_title is not None:
+                current_content.append((idx, line))
+            pat = r"^ {0,3}" + re.escape(fence_char) + "{" + str(fence_len) + ",}\\s*$"
+            if re.match(pat, line):
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            continue
+
+        stripped = line.strip()
+        if not stripped:
+            if current_title is not None:
+                current_content.append((idx, line))
+            continue
+
+        if re.match(r"^ {0,3}##\s+", line):
+            m = re.match(
+                r"^ {0,3}##\s+\[?(v?\d+\.\d+\.\d+(?:[a-zA-Z0-9_.-]+)?)\]?"
+                r"(?:\([^)]*\))?\s*(?:\([^)]*\))?\s*$",
+                line,
+            )
+            if m:
+                has_version_heading = True
+                release_version = m.group(1)
+            flush_section()
+            current_title = None
+            current_rank = -1
+            current_line_no = idx
+            current_content = []
+            continue
+
+        if not re.match(r"^ {4,}", line):
+            classified = _classify_offline_heading(line, idx, cfg, problems, release_version)
+            if classified is not None:
+                flush_section()
+                rank, title = classified
+                current_title = title
+                current_rank = rank
+                current_line_no = idx
+                current_content = []
+                continue
+
+        if current_title is not None:
+            current_content.append((idx, line))
+
+        _check_bylines(line, idx, cfg, problems)
+
+    flush_section()
+
+    content_sections = [s for s in sections if s[0] != "Full Changelog"]
+    if not has_version_heading:
+        problems.append("missing release version heading (e.g. '## v1.0.0')")
+    if not content_sections:
+        problems.append("missing release content sections")
+
+    _validate_sections(sections, cfg, problems)
+
+    def _problem_sort_key(item: str) -> tuple[int, str]:
+        m = re.match(r"^line\s+(\d+):", item)
+        return (int(m.group(1)) if m else 0, item)
+
+    return sorted(set(problems), key=_problem_sort_key)
+
+
+def generate_template(
+    tag: str,
+    cfg: Config,
+    prev_tag: str | None = None,
+    date: str | None = None,
+    sections: list[str] | None = None,
+) -> str:
+    requested = [s.strip().lower() for s in sections] if sections else ["features", "fixes"]
+    section_map = {
+        "notes": 10,
+        "highlights": 20,
+        "breaking": 30,
+        "breaking changes": 30,
+        "features": 40,
+        "bug fixes": 50,
+        "fixes": 50,
+        "performance": 60,
+        "perf": 60,
+        "reverts": 70,
+        "new contributors": 80,
+        "contributors": 80,
+    }
+    ordered_keys = sorted(
+        {s for s in requested if s in section_map},
+        key=lambda s: section_map[s],
+    )
+    seen_ranks: set[int] = set()
+    deduped_keys: list[str] = []
+    for k in ordered_keys:
+        r = section_map[k]
+        if r not in seen_ranks:
+            seen_ranks.add(r)
+            deduped_keys.append(k)
+
+    lines: list[str] = [f"## {tag}" + (f" ({date})" if date else ""), ""]
+
+    for k in deduped_keys:
+        r = section_map[k]
+        if r == 10:
+            lines += [
+                "### Notes",
+                "",
+                "<!-- add status annotations or operational notes here -->",
+                "",
+            ]
+        elif r == 20:
+            lines += [
+                "### Highlights",
+                "",
+                "<!-- describe brief user-facing summary, only if warranted -->",
+                "",
+            ]
+        elif r == 30:
+            lines += [
+                "### \u26a0\ufe0f Breaking Changes",
+                "",
+                "- <!-- describe breaking change and affected users --> (#<!-- PR number -->)",
+                "",
+                "#### Upgrade notes",
+                "",
+                "<!-- describe migration instructions here -->",
+                "",
+            ]
+        elif r == 40:
+            lines += [
+                "### Features",
+                "",
+                "- **scope:** <!-- describe new feature --> (#<!-- PR number -->)",
+                "",
+            ]
+        elif r == 50:
+            lines += [
+                "### Bug Fixes",
+                "",
+                "- **scope:** <!-- describe bug fix --> (#<!-- PR number -->)",
+                "",
+            ]
+        elif r == 60:
+            lines += [
+                "### Performance",
+                "",
+                "- **scope:** <!-- describe performance improvement --> (#<!-- PR number -->)",
+                "",
+            ]
+        elif r == 70:
+            lines += [
+                "### Reverts",
+                "",
+                "- **scope:** <!-- describe reverted change --> (#<!-- PR number -->)",
+                "",
+            ]
+        elif r == 80:
+            lines += [
+                "### New Contributors",
+                "",
+                "- @<!-- username --> made their first contribution in #<!-- PR number -->",
+                "",
+            ]
+
+    if prev_tag:
+        lines += [
+            f"**Full Changelog**: https://github.com/{cfg.repo}/compare/{prev_tag}...{tag}",
+            "",
+        ]
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def cmd_check(args: argparse.Namespace, cfg: Config) -> int:
+    if getattr(args, "file", None):
+        body = Path(args.file).read_text(encoding="utf-8")
+    else:
+        body = sys.stdin.read()
+    problems = check_notes(body, cfg)
+    if problems:
+        for p in problems:
+            print(f"release notes: {p}", file=sys.stderr)
+        return 1
+    print("release notes: OK")
+    return 0
+
+
+def cmd_template(args: argparse.Namespace, cfg: Config) -> int:
+    sections: list[str] = []
+    if getattr(args, "sections", None):
+        sections.extend(s.strip().lower() for s in args.sections.split(",") if s.strip())
+    if getattr(args, "highlights", False):
+        sections.append("highlights")
+    if getattr(args, "breaking", False):
+        sections.append("breaking")
+    if getattr(args, "features", False):
+        sections.append("features")
+    if getattr(args, "fixes", False):
+        sections.append("fixes")
+    if getattr(args, "perf", False):
+        sections.append("perf")
+    if getattr(args, "contributors", False):
+        sections.append("contributors")
+    if getattr(args, "notes", False):
+        sections.append("notes")
+
+    template = generate_template(
+        tag=args.tag,
+        cfg=cfg,
+        prev_tag=getattr(args, "prev_tag", None),
+        date=getattr(args, "date", None),
+        sections=sections or None,
+    )
+    sys.stdout.write(template)
     return 0
 
 
@@ -1165,8 +2393,37 @@ def main(argv: list[str] | None = None) -> int:
         help="re-render from this original body (use with --force) instead of the live body",
     )
     p_apply.add_argument("--backup", help="dir to save the previous body before editing")
+
+    p_check = sub.add_parser("check", help="validate release notes markdown offline")
+    p_check.add_argument(
+        "--file", help="path to release notes markdown file (reads stdin if omitted)"
+    )
+
+    p_template = sub.add_parser("template", help="generate release notes template offline")
+    p_template.add_argument("--tag", required=True, help="release tag, e.g. v0.14.3")
+    p_template.add_argument("--prev-tag", help="previous release tag for compare link")
+    p_template.add_argument("--date", help="release date (YYYY-MM-DD)")
+    p_template.add_argument(
+        "--sections", help="comma-separated list of sections (e.g. features,fixes)"
+    )
+    p_template.add_argument("--highlights", action="store_true", help="include Highlights section")
+    p_template.add_argument(
+        "--breaking", action="store_true", help="include Breaking Changes section"
+    )
+    p_template.add_argument("--features", action="store_true", help="include Features section")
+    p_template.add_argument("--fixes", action="store_true", help="include Bug Fixes section")
+    p_template.add_argument("--perf", action="store_true", help="include Performance section")
+    p_template.add_argument(
+        "--contributors", action="store_true", help="include New Contributors section"
+    )
+    p_template.add_argument("--notes", action="store_true", help="include Notes section")
+
     args = parser.parse_args(argv)
     cfg = Config.load(Path(args.config))
+    if args.command == "check":
+        return cmd_check(args, cfg)
+    if args.command == "template":
+        return cmd_template(args, cfg)
     gh = GitHubApi(cfg.repo)
     handler = {"preview": cmd_preview, "render": cmd_render, "apply": cmd_apply}[args.command]
     try:

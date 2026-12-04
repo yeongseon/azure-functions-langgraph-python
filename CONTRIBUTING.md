@@ -391,6 +391,10 @@ the maintainer records the reason in the Release PR.
 See [release cadence and emergency exceptions](docs/release_process.md#release-cadence)
 and `AGENTS.md` for the maintainer-only procedure.
 
+### Contributor recognition in releases
+
+External human contributions are credited in published GitHub Release notes with `by @username`. First-time contributors are celebrated in a dedicated New Contributors section once verified. Maintainer-only changes omit repetitive bylines to keep notes readable. Automated bots and unverified co-author claims are never credited. See [Release notes layout and credits](docs/release_process.md#release-notes-layout-and-credits) for the full attribution policy and offline checking tools.
+
 ## Code of Conduct
 
 Be respectful and inclusive. See our [Code of Conduct](CODE_OF_CONDUCT.md) for details.
