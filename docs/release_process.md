@@ -313,7 +313,7 @@ zero. Use `render` for an unconditional read-only preview (including standardize
 When `--force --source-file FILE` replaces a live body, an additional write guard checks the
 candidate against that live body, not just the source file. It rejects lost change items,
 PR/commit references, breaking-change demotions and missing or changed Upgrade instructions.
-Upgrade text must remain intact (whitespace differences are allowed). Notes annotations may be
+Upgrade lines must remain intact, including code indentation (trailing whitespace is ignored). Notes annotations may be
 replaced intentionally; configured protected phrases still cannot be removed. Preview with
 `--dry-run` before applying. This guard does not change Release Please ownership or the existing
 non-atomic concurrent-edit check.
