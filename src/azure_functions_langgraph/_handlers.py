@@ -388,7 +388,7 @@ def handle_invoke(
         body = dumps_native_invoke(
             {"output": output},
             allow_nan=False,
-            dataclass_values=getattr(reg, "native_json", False),
+            dataclass_prompts=getattr(reg, "native_json", False),
         )
     except Exception as exc:
         logger.exception("Graph %s invoke failed", reg.name)
@@ -673,7 +673,7 @@ async def handle_invoke_async(
             body = dumps_native_invoke(
                 {"output": output},
                 allow_nan=False,
-                dataclass_values=getattr(reg, "native_json", False),
+                dataclass_prompts=getattr(reg, "native_json", False),
             )
         except Exception as exc:
             logger.exception("Graph %s ainvoke failed", reg.name)

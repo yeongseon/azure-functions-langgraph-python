@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from _thread import LockType
+from dataclasses import dataclass, field
 import json
 import subprocess
 import sys
+from threading import Lock
 from types import SimpleNamespace
 
 import azure.functions as func
@@ -20,6 +22,47 @@ from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.conftest import assert_schema_reference
 from tests.test_native_json import JsonGraph
 from tests.test_native_resume import approval_graph, invoke
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("private", ["private-secret", Lock()], ids=["hidden", "uncopyable"])
+@pytest.mark.parametrize("interrupted", [False, True], ids=["ordinary", "paused"])
+async def test_native_nested_dataclass_keeps_ordinary_wire_bytes(
+    async_mode: bool, private: str | LockType, interrupted: bool
+) -> None:
+    # Given ordinary output with a hidden field, optionally beside an interrupt.
+    @dataclass(frozen=True, slots=True)
+    class Item:
+        value: int
+        private: str | LockType = field(repr=False)
+
+    item = Item(7, private)
+    output: dict[str, list[Item] | tuple[Interrupt, ...]] = {"items": [item]}
+    expected: dict[str, JsonValue] = {"items": [str(item)]}
+    if interrupted:
+        output["__interrupt__"] = (Interrupt(value={"answer": False}, id="approval"),)
+        expected["__interrupt__"] = [{"value": {"answer": False}, "id": "approval"}]
+
+    class Graph:
+        def invoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> dict[str, list[Item] | tuple[Interrupt, ...]]:
+            return output
+
+        async def ainvoke(
+            self, input: JsonValue, config: dict[str, JsonValue] | None = None
+        ) -> dict[str, list[Item] | tuple[Interrupt, ...]]:
+            return output
+
+    app = LangGraphApp()
+    app.register(Graph(), "approval", native_json=True, async_mode=async_mode)
+
+    # When the registered HTTP handler serializes the graph result.
+    response = await invoke(app, {"input": {}}, async_mode)
+
+    # Then neither private-field expansion nor deep-copying changes the prior response.
+    assert response.status_code == 200
+    assert response.get_body() == json.dumps({"output": expected}).encode()
 
 
 @pytest.mark.parametrize(

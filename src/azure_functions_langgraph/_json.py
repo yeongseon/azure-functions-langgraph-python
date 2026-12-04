@@ -14,9 +14,20 @@ def dumps(value: Any, *, allow_nan: bool = True) -> str:
 
 
 def dumps_native_invoke(
-    value: Any, *, allow_nan: bool = True, dataclass_values: bool = False
+    value: Any,
+    *,
+    allow_nan: bool = True,
+    dataclass_values: bool = False,
+    dataclass_prompts: bool = False,
 ) -> str:
     def encode(item: Any) -> Any:
+        if dataclass_prompts and isinstance(item, Interrupt):
+            return {
+                "value": json.loads(
+                    dumps_native_invoke(item.value, allow_nan=allow_nan, dataclass_values=True)
+                ),
+                "id": item.id,
+            }
         if (
             dataclass_values
             and dataclasses.is_dataclass(item)
