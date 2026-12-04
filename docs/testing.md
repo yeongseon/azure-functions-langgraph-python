@@ -288,7 +288,7 @@ make build || exit 1
 set -- dist/azure_functions_langgraph-*-py3-none-any.whl
 [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
 WHEEL="$1"
-OUTPUT_ROOT=$(mktemp -d /tmp/opencode/interrupt-host-rerun.XXXXXX) || exit 1
+OUTPUT_ROOT=$(mktemp -d /tmp/interrupt-host-rerun.XXXXXX) || exit 1
 make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS="--parity --dependencies current --examples official_langgraph_interrupt --local-host --host-port 17714 --storage-port 18140 --output-dir $OUTPUT_ROOT"
 ```

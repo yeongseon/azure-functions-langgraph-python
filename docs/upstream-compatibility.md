@@ -242,7 +242,7 @@ make build || exit 1
 set -- dist/azure_functions_langgraph-*-py3-none-any.whl
 [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
 WHEEL="$1"
-OUTPUT_ROOT=$(mktemp -d /tmp/opencode/interrupt-handler-rerun.XXXXXX) || exit 1
+OUTPUT_ROOT=$(mktemp -d /tmp/interrupt-handler-rerun.XXXXXX) || exit 1
 make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS="--parity --examples official_langgraph_interrupt --output-dir $OUTPUT_ROOT"
 ```
@@ -280,7 +280,7 @@ make build || exit 1
 set -- dist/azure_functions_langgraph-*-py3-none-any.whl
 [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
 WHEEL="$1"
-OUTPUT_ROOT=$(mktemp -d /tmp/opencode/functional-handler-rerun.XXXXXX) || exit 1
+OUTPUT_ROOT=$(mktemp -d /tmp/functional-handler-rerun.XXXXXX) || exit 1
 make certify-examples-candidate WHEEL="$WHEEL" \
   CERTIFY_ARGS="--parity --examples official_langgraph_functional --output-dir $OUTPUT_ROOT"
 ```
