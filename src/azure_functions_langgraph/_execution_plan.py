@@ -12,8 +12,9 @@ Everything here is private; nothing is exported from the package.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import inspect
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
@@ -178,6 +179,67 @@ class Rejection(NamedTuple):
 
     status: int
     detail: str
+
+
+_AuthorizationT = TypeVar("_AuthorizationT")
+
+
+def method_accepts_context(method: Any) -> bool:
+    """Require an explicit context keyword; a catch-all may silently discard it."""
+    try:
+        signature = inspect.signature(method, follow_wrapped=False)
+        parameter = signature.parameters.get("context")
+        signature.bind_partial(None, context=None)
+    except (TypeError, ValueError):
+        return False
+    return parameter is not None and parameter.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
+
+
+def prepare_context(
+    method: Any,
+    factory: Callable[[_AuthorizationT], object] | None,
+    authorization: _AuthorizationT,
+) -> dict[str, Any] | Rejection:
+    """Resolve server-owned context once, without driving an async runtime."""
+    if factory is None:
+        return {}
+    if not method_accepts_context(method):
+        return Rejection(422, "Selected graph method does not support runtime context")
+    try:
+        if inspect.iscoroutinefunction(factory) or inspect.iscoroutinefunction(
+            getattr(factory, "__call__", None)
+        ):
+            return Rejection(500, "Runtime context factory must be synchronous on this route")
+        context = factory(authorization)
+        if inspect.isawaitable(context):
+            if inspect.iscoroutine(context):
+                context.close()
+            return Rejection(500, "Runtime context factory must be synchronous on this route")
+    except Exception:
+        # This callback boundary must never log/retain application exception secrets.
+        return Rejection(500, "Runtime context factory failed")
+    return {"context": context}
+
+
+async def prepare_context_async(
+    method: Any,
+    factory: Callable[[_AuthorizationT], object] | None,
+    authorization: _AuthorizationT,
+) -> dict[str, Any] | Rejection:
+    """Resolve/await once before locks; cancellation is not a factory error."""
+    if factory is None:
+        return {}
+    if not method_accepts_context(method):
+        return Rejection(422, "Selected graph method does not support runtime context")
+    try:
+        result = factory(authorization)
+        context = await result if inspect.isawaitable(result) else result
+    except Exception:
+        return Rejection(500, "Runtime context factory failed")
+    return {"context": context}
 
 
 def admit_request_structure(

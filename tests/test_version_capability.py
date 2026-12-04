@@ -1,8 +1,14 @@
+from functools import wraps
 import inspect
 
 import pytest
 
-from azure_functions_langgraph._execution_plan import method_accepts_version
+from azure_functions_langgraph._execution_plan import (
+    method_accepts_context,
+    method_accepts_version,
+    prepare_context,
+    prepare_context_async,
+)
 
 
 def test_method_accepts_explicit_version_param() -> None:
@@ -66,3 +72,41 @@ def test_uninspectable_method_rejected(error_type: type[Exception]) -> None:
 
     # Then failed introspection must not advertise version support.
     assert accepts_version is False
+    assert method_accepts_context(method) is False
+
+
+async def test_context_preserves_explicit_none_and_accepts_sync_factory_on_async_route() -> None:
+    def method(input: str, *, context: object) -> None: ...
+
+    assert prepare_context(method, lambda auth: None, "authorized") == {"context": None}
+    assert await prepare_context_async(method, lambda auth: None, "authorized") == {"context": None}
+
+
+def test_context_rejects_positional_only_parameter() -> None:
+    def method(context: object, /) -> None: ...
+
+    assert method_accepts_context(method) is False
+
+
+def test_context_does_not_trust_wrapped_signature_or_input_parameter_name() -> None:
+    def upstream(input: str, *, context: object) -> None: ...
+
+    @wraps(upstream)
+    def wrapper(input: str, **kwargs: object) -> None: ...
+
+    def context_named_input(context: object) -> None: ...
+
+    assert method_accepts_context(wrapper) is False
+    assert method_accepts_context(context_named_input) is False
+
+
+async def test_context_cancellation_propagates() -> None:
+    import asyncio
+
+    def method(input: str, *, context: object) -> None: ...
+
+    async def factory(auth: str) -> object:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await prepare_context_async(method, factory, "authorized")
