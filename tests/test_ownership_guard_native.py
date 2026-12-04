@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 import json
-from typing import Final, Literal, assert_never
+from typing import Any, Final, Literal, assert_never
 
 import azure.functions as func
 import pytest
@@ -97,6 +97,31 @@ class Scenario:
                 assert_never(unreachable)
         assert json.loads(request.get_body()) == original
         return response
+
+
+async def test_async_stream_detects_ownership_loss_during_iterator_close() -> None:
+    lock = GuardableLock()
+
+    class Iterator:
+        def __aiter__(self) -> AsyncIterator[dict[str, Any]]:
+            return self
+
+        async def __anext__(self) -> dict[str, Any]:
+            raise StopAsyncIteration
+
+        async def aclose(self) -> None:
+            lock.guards[-1].trip()
+
+    class Graph(ProbeGraph):
+        def astream(
+            self, input: Any, config: Any = None, stream_mode: Any = "values", **kwargs: Any
+        ) -> AsyncIterator[dict[str, Any]]:
+            return Iterator()
+
+    scenario = Scenario(lock, Graph())
+    response = await scenario.run(Boundary("stream", True))
+    assert_failure(response, "stream", data_count=0)
+    assert scenario.observer.events == ["started", "failed"]
 
 
 def frames(response: func.HttpResponse) -> list[tuple[str, object]]:

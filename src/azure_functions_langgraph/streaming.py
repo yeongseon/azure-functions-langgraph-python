@@ -331,18 +331,18 @@ async def _aiter_graph_events(
         primary_error = exc
         raise
     finally:
-        close = getattr(iterator, "aclose" if use_async else "close", None)
-        if close is not None:
-            try:
+        try:
+            close = getattr(iterator, "aclose" if use_async else "close", None)
+            if close is not None:
                 if use_async:
                     await close()
                 else:
                     worker = asyncio.create_task(asyncio.to_thread(close))
                     await _await_sync_worker(worker)
-            except Exception:
-                if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
-                    raise
-                logger.error("Graph iterator cleanup failed during cancellation")
+        except Exception:
+            if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                raise
+            logger.error("Graph iterator cleanup failed during cancellation")
 
 
 def _format_data_event(event: Any) -> str:

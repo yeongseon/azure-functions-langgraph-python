@@ -584,14 +584,14 @@ def handle_stream(
             primary_error = exc
             raise
         finally:
-            close = getattr(iterator, "close", None)
-            if close is not None:
-                try:
+            try:
+                close = getattr(iterator, "close", None)
+                if close is not None:
                     close()
-                except Exception:
-                    if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
-                        raise
-                    logger.error("Graph iterator cleanup failed during cancellation")
+            except Exception:
+                if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                    raise
+                logger.error("Graph iterator cleanup failed during cancellation")
         if stream_error is None:
             check_ownership_guard(guard)
     except Exception as exc:
@@ -922,8 +922,6 @@ async def handle_stream_async(
                     if not _append_chunk(f"event: data\ndata: {serialized}\n\n"):
                         stream_error = RuntimeError("stream response exceeded max buffered size")
                         break
-                if stream_error is None:
-                    check_ownership_guard(guard)
             except BaseException as exc:
                 primary_error = exc
                 raise
@@ -935,6 +933,8 @@ async def handle_stream_async(
                         if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
                             raise
                         logger.error("Graph iterator cleanup failed during cancellation")
+            if stream_error is None:
+                check_ownership_guard(guard)
         except Exception as exc:
             error = safe_execution_error(exc, context_kwargs)
             logger.error(

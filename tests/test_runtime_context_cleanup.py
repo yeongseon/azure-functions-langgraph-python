@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 import logging
 import sys
@@ -270,9 +270,11 @@ async def test_classic_cancelled_graph_and_release_failure_do_not_leak_context(
 
 @pytest.mark.parametrize("surface", ["classic", "asgi"])
 @pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("lookup_raises", [False, True])
 async def test_iterator_close_error_cannot_replace_cancellation(
     surface: str,
     async_mode: bool,
+    lookup_raises: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     class Iterator:
@@ -288,11 +290,23 @@ async def test_iterator_close_error_cannot_replace_cancellation(
         async def __anext__(self) -> Any:
             raise asyncio.CancelledError
 
-        def close(self) -> None:
+        @property
+        def close(self) -> Callable[[], None]:
+            if lookup_raises:
+                raise RuntimeError("close-cancel-context-canary")
+            return self._close
+
+        @property
+        def aclose(self) -> Callable[[], Any]:
+            if lookup_raises:
+                raise RuntimeError("close-cancel-context-canary")
+            return self._aclose
+
+        def _close(self) -> None:
             raise RuntimeError("close-cancel-context-canary")
 
-        async def aclose(self) -> None:
-            self.close()
+        async def _aclose(self) -> None:
+            self._close()
 
     def stream(input: Any, *, context: Any, **kwargs: Any) -> Any:
         return Iterator()
