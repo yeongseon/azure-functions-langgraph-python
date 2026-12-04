@@ -80,6 +80,7 @@ nav:
       - Python 3.15 Candidate Probe: python-315-probe.md
       - API Contract Gate: api-contract-gate.md
       - Release Process: release_process.md
+      - Release Notes (v0.13.0 Reference): release-notes-v0.13.0.md
       - Review Evidence Policy: review-evidence-policy.md
       - Hardening Status: hardening-status.md
       - Deferred Edge Triage: deferred-edge-triage.md
