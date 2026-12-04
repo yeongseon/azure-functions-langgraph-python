@@ -140,9 +140,9 @@ def method_accepts_kwarg(method: Any, name: str) -> bool:
 
 def _legacy_langgraph_method(method: Any) -> bool:
     """Identify upstream Pregel methods predating the explicit output-version API."""
-    if not inspect.ismethod(method) or method.__name__ not in (
-        "invoke", "ainvoke", "stream", "astream"
-    ):
+    if not inspect.ismethod(method):
+        return False
+    if method.__name__ not in ("invoke", "ainvoke", "stream", "astream"):
         return False
     # Check the actual implementation, not the graph's class or package version.
     # Custom graph overrides and legitimate **kwargs wrappers keep their contract.
