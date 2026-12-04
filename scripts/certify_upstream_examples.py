@@ -11,6 +11,13 @@ import sys
 from types import ModuleType
 from typing import Any
 
+if (
+    __name__ == "__main__"
+    and sys.argv[1:2] == ["official_langchain_agent"]
+    and "--evidence" in sys.argv
+):
+    Path(sys.argv[sys.argv.index("--evidence") + 1]).unlink(missing_ok=True)
+
 import azure.functions as func
 from langchain_core.load import dumpd
 from langgraph.checkpoint.memory import InMemorySaver

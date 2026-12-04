@@ -17,9 +17,41 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["official_langchain_agent"]:
+        evidence_parser = argparse.ArgumentParser(add_help=False)
+        evidence_parser.add_argument("--evidence", type=Path)
+        evidence_args, _ = evidence_parser.parse_known_args(
+            [argument for argument in sys.argv[2:] if argument not in {"-h", "--help"}]
+        )
+        if evidence_args.evidence is not None:
+            evidence_args.evidence.unlink(missing_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "example",
+        choices=(
+            "official_langchain_agent",
+            "official_langgraph_basic",
+            "official_langgraph_conversation",
+            "official_langgraph_calculator",
+            "official_langgraph_functional",
+            "official_langgraph_interrupt",
+            "official_langgraph_streaming",
+        ),
+    )
+    parser.add_argument("--host-port", type=int, default=7571)
+    parser.add_argument("--storage-port", type=int, default=15000)
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--parity", action="store_true")
+    parser.add_argument("--true-streaming", action="store_true")
+    cli_args = parser.parse_args()
+    if cli_args.example == "official_langchain_agent":
+        cli_args.evidence.unlink(missing_ok=True)
 
 from certify_primary_examples import _run
 from certify_upstream_examples import message_contents
@@ -196,6 +228,11 @@ def validate_adoption_options(args: argparse.Namespace) -> None:
         raise ValueError("LangChain adoption requires --parity and buffered streaming only")
 
 
+def invalidate_adoption_evidence(args: argparse.Namespace) -> None:
+    if args.example == "official_langchain_agent":
+        args.evidence.unlink(missing_ok=True)
+
+
 def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> None:
     if args.example == "official_langchain_agent":
         result["level"] = "local-host"
@@ -204,8 +241,8 @@ def write_host_evidence(args: argparse.Namespace, result: dict[str, Any]) -> Non
 
 
 def run(args: argparse.Namespace) -> None:
+    invalidate_adoption_evidence(args)
     validate_adoption_options(args)
-    args.evidence.unlink(missing_ok=True)
     func = executable("func")
     azurite_executable = executable("azurite")
     for port in (args.host_port, *range(args.storage_port, args.storage_port + 3)):
@@ -403,23 +440,5 @@ def run(args: argparse.Namespace) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "example",
-        choices=(
-            "official_langchain_agent",
-            "official_langgraph_basic",
-            "official_langgraph_conversation",
-            "official_langgraph_calculator",
-            "official_langgraph_functional",
-            "official_langgraph_interrupt",
-            "official_langgraph_streaming",
-        ),
-    )
-    parser.add_argument("--host-port", type=int, default=7571)
-    parser.add_argument("--storage-port", type=int, default=15000)
-    parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--parity", action="store_true")
-    parser.add_argument("--true-streaming", action="store_true")
     install_termination_handlers()
-    run(parser.parse_args())
+    run(cli_args)
