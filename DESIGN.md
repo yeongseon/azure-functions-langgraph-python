@@ -110,7 +110,15 @@ own transport, lock and cancellation lifecycle.
    is responsible for trusted identity, tenant validation and typed dependencies;
    do not serialize its result or permit arbitrary client context or kwargs.
    Omit the context keyword if no factory is registered. Fail safely before graph
-   execution on unsupported capability or factory failure.
+    execution on unsupported capability or factory failure.
+    Pre-lock resolution means a later lock-contention rejection can follow a
+    successful factory call; “never for rejected requests” applies to admission
+    before the factory, not later lock/transport failures. Factories must be
+    side-effect-free with respect to checkpoint state and must not assume lock
+    ownership. Upstream LangGraph places context in its internal runtime config
+    received by checkpointers. Preserve that upstream behavior, trust supplied
+    savers, and distinguish in-process visibility from serialized checkpoint data;
+    see the [verified persistence boundary](docs/configuration.md#runtime-context-and-checkpoints).
 3. Pass validated input or upstream `Command(resume=...)`, allowed config, and
    only explicitly supported optional kwargs to the selected graph method.
    For stream, the default remains a single mode; an explicit nonempty list and
