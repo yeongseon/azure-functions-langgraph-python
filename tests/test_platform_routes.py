@@ -386,6 +386,22 @@ class TestAssistantsSearch:
         assert data[0]["assistant_id"] == "agent"
         assert data[0]["graph_id"] == "agent"
 
+    @pytest.mark.parametrize("offset", [0, 3])
+    def test_search_with_limit(self, offset: int) -> None:
+        # Given: enough assistants for full first and later pages.
+        app = _build_platform_app(graphs={f"g{i}": FakeCompiledGraph() for i in range(6)})
+        fn = _get_fn(app.function_app, "aflg_platform_assistants_search")
+
+        # When: a page requests more than one result.
+        resp = fn(_post_request("/api/assistants/search", {"limit": 2, "offset": offset}))
+
+        # Then: neither page is truncated and the requested limit is honored.
+        assert resp.status_code == 200
+        assert [a["assistant_id"] for a in json.loads(resp.get_body())] == [
+            f"g{offset}",
+            f"g{offset + 1}",
+        ]
+
     def test_search_empty_body(self, graph: FakeCompiledGraph, store: InMemoryThreadStore) -> None:
         """POST with no body should still work (defaults)."""
         app = _build_platform_app(graphs={"agent": graph}, store=store)
