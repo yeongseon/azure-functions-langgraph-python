@@ -269,6 +269,63 @@ def test_offline_checker_rejects_shared_baseline_and_handler_regression(
         proof.run("official_langgraph_conversation")
 
 
+@pytest.mark.parametrize(
+    "host_port,storage_port,should_error",
+    [
+        (7571, 15000, False),  # No overlap: host=7571, storage=[15000, 15001, 15002]
+        (15000, 15000, True),  # host overlaps storage_port
+        (15001, 15000, True),  # host overlaps storage_port + 1
+        (15002, 15000, True),  # host overlaps storage_port + 2
+        (15003, 15000, False),  # No overlap: host > all storage ports
+        (14999, 15000, False),  # No overlap: host < all storage ports
+        (15000, 7560, False),  # No overlap: storage=[7560, 7561, 7562]
+        (7560, 7560, True),  # host overlaps storage_port
+        (7562, 7560, True),  # host overlaps storage_port + 2
+    ],
+)
+def test_host_rejects_port_overlap_with_azurite(
+    host_port: int, storage_port: int, should_error: bool, tmp_path: Path
+) -> None:
+    # Given a temporary evidence file and overlapping/non-overlapping port configurations.
+    import subprocess
+
+    evidence_file = tmp_path / "evidence.json"
+    evidence_file.parent.mkdir(parents=True, exist_ok=True)
+
+    # When running the script with these port arguments.
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/certify_upstream_host.py"),
+            "official_langgraph_basic",
+            "--host-port",
+            str(host_port),
+            "--storage-port",
+            str(storage_port),
+            "--evidence",
+            str(evidence_file),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    if should_error:
+        # Port overlap triggers exit 2 (usage error) before evidence deletion.
+        assert result.returncode == 2, (
+            f"Expected exit 2 for overlap, got {result.returncode}. stderr: {result.stderr}"
+        )
+        assert "port" in result.stderr.lower(), (
+            f"Error message should mention ports. stderr: {result.stderr}"
+        )
+    else:
+        # Valid port combinations fail only later (missing executables, etc.),
+        # not during argument validation.
+        if result.returncode == 2:
+            assert "port" not in result.stderr.lower(), (
+                f"Unexpected port error for valid combo. stderr: {result.stderr}"
+            )
+
+
 def test_published_wheel_local_host_opt_in(tmp_path: Path) -> None:
     # Given an offline unit run by default; PyPI and real processes need explicit permission.
     if os.environ.get("RUN_UPSTREAM_WHEEL_CERTIFICATION") != "1":

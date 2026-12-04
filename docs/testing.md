@@ -83,6 +83,8 @@ parsing, an adoption invocation invalidates only its selected evidence output
 before runtime imports or probes; repeated `--evidence` options select the last
 path, leaving overridden paths untouched. A preserved report after a usage error
 is evidence for the earlier run, never for the rejected command.
+The `--evidence` path must be a directory you own; concurrent modification of
+the evidence output directory is not defended against.
 Recorded minimum ports were `23365` and `23465`;
 current ports were `23165` and `23265`. Host requests use generated function keys
 and compare worker/native inventories; this is not authenticated user ownership.
