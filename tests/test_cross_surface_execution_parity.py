@@ -396,6 +396,11 @@ class WaitGraph:
         await asyncio.Event().wait()
         return {}
 
+    async def astream(self, input: Any, config: Any = None, **_: Any) -> Any:
+        self.started.set()
+        await asyncio.Event().wait()
+        yield {}
+
 
 async def _cancel_in_flight(graph: WaitGraph, coro: Any) -> BaseException:
     task = asyncio.ensure_future(coro)
@@ -406,7 +411,7 @@ async def _cancel_in_flight(graph: WaitGraph, coro: Any) -> BaseException:
     return caught.value
 
 
-@pytest.mark.parametrize("surface", ["native", "service_bus", "durable"])
+@pytest.mark.parametrize("surface", ["native", "native_stream", "service_bus", "durable"])
 async def test_cancelled_async_run_is_observed_as_failed_and_releases_the_thread_lock(
     surface: str,
 ) -> None:
@@ -416,17 +421,19 @@ async def test_cancelled_async_run_is_observed_as_failed_and_releases_the_thread
     assert scoped is not None
     coro: Coroutine[Any, Any, Any]
 
-    if surface == "native":
+    if surface in ("native", "native_stream"):
+        endpoint = "invoke" if surface == "native" else "stream"
         app.register(graph=graph, name="worker", async_mode=True)
         request = func.HttpRequest(
             method="POST",
-            url="https://example.test/api/graphs/worker/invoke",
+            url=f"https://example.test/api/graphs/worker/{endpoint}",
             body=json.dumps(
                 {"input": {"v": 1}, "config": {"configurable": {"thread_id": THREAD_ID}}}
             ).encode(),
             headers={},
         )
-        coro = app._handle_invoke_async(request, app._registrations["worker"])
+        handler = app._handle_invoke_async if surface == "native" else app._handle_stream_async
+        coro = handler(request, app._registrations["worker"])
     elif surface == "service_bus":
         app.register_service_bus(
             graph,
@@ -453,10 +460,9 @@ async def test_cancelled_async_run_is_observed_as_failed_and_releases_the_thread
 
     await _cancel_in_flight(graph, coro)
 
-    # Cancellation is never swallowed into a result. Service Bus and Durable observe it as a
-    # failure; Native catches ``Exception`` only, so a cancelled run emits no terminal event
-    # (a surface difference that is pinned, not changed, by this behavior-preserving work).
-    assert obs.names == (["started"] if surface == "native" else ["started", "failed"])
+    # Cancellation is never swallowed into a result, and every surface pairs the started run
+    # with a terminal failure so observers do not leak an in-flight run.
+    assert obs.names == ["started", "failed"]
     token = scoped.acquire("worker", THREAD_ID)
     assert token is not None  # the lock was released; the thread is not stranded
     scoped.release("worker", THREAD_ID, token)
