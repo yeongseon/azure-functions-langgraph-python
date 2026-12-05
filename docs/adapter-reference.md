@@ -93,7 +93,7 @@ things independently before deployment:
 1. A persistent checkpointer compiled into the graph for conversation state.
 2. A shared Platform `ThreadStore`, assigned to `app.thread_store` **before**
    exporting `app.function_app`, for thread metadata, status and Platform run locks.
-   The [Managed Identity storage variant](../examples/production_persistent_agent/README.md#settings-variants)
+   The [Managed Identity storage variant](../examples/production_persistent_agent/#settings-variants)
    wires Blob checkpoints and Azure Table records explicitly.
 3. A distributed `ThreadLock` for shared checkpoint writers, including mixed
    native/Platform writers. A Table run lock alone is not mixed-surface exclusion.
@@ -1127,7 +1127,7 @@ checkpoints. Azure-hosted apps warn when the final store is still in memory;
 `AZFUNC_LANGGRAPH_LOCK_BACKEND=distributed` makes that configuration fail before
 routes are exported. Set `app.thread_store` before `app.function_app`.
 Local single-process development needs neither setting nor external storage.
-The smoke-tested [Managed Identity storage variant](../examples/production_persistent_agent/README.md#settings-variants)
+The smoke-tested [Managed Identity storage variant](../examples/production_persistent_agent/#settings-variants)
 wires an explicit Azure Table store; a distributed lock alone does not share
 thread records.
 
@@ -1225,7 +1225,7 @@ Required role assignments on the storage account (or narrower scopes):
 
 `DefaultAzureCredential` walks a chain of credentials. In Azure Functions it picks up the Function App's Managed Identity; locally it falls back to `AzureCliCredential` (`az login`) — the same code path works in both environments without conditional wiring.
 
-For a complete runnable example (Managed Identity in prod, Azurite + connection string locally), see the [Managed Identity variant of `production_persistent_agent`](../examples/production_persistent_agent/README.md#settings-variants).
+For a complete runnable example (Managed Identity in prod, Azurite + connection string locally), see the [Managed Identity variant of `production_persistent_agent`](../examples/production_persistent_agent/#settings-variants).
 
 #### Native async checkpoint I/O
 
@@ -1771,7 +1771,7 @@ checkpointer = create_postgres_checkpointer(
 graph = builder.compile(checkpointer=checkpointer)
 ```
 
-The helpers do not hide `builder.compile(checkpointer=...)` and do not reimplement DB checkpoint storage — they centralize connection conventions and emit clear ImportErrors pointing at the right extra. The Postgres and SQLite helpers run `setup()` once at cold start; the deprecated Cosmos DB helper directly instantiates the saver (no `setup()` call, no context manager). See the [settings variants of `production_persistent_agent`](../examples/production_persistent_agent/README.md#settings-variants) (Postgres, SQLite, Cosmos DB) for full Azure-Functions wiring.
+The helpers do not hide `builder.compile(checkpointer=...)` and do not reimplement DB checkpoint storage — they centralize connection conventions and emit clear ImportErrors pointing at the right extra. The Postgres and SQLite helpers run `setup()` once at cold start; the deprecated Cosmos DB helper directly instantiates the saver (no `setup()` call, no context manager). See the [settings variants of `production_persistent_agent`](../examples/production_persistent_agent/#settings-variants) (Postgres, SQLite, Cosmos DB) for full Azure-Functions wiring.
 
 | Backend | Comfortable | Caution zone | Switch backends |
 | --- | --- | --- | --- |

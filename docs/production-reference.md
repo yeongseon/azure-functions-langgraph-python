@@ -289,7 +289,7 @@ principal internally; it is not a separately provisioned credentialed principal.
 No Table role is assigned: host diagnostic Table persistence and Platform/Table
 are not claimed. If you require those diagnostics, Microsoft documents an
 additional Storage Table Data Contributor role; assess it separately rather than
-silently expanding this reference. The optional [MI Blob/Table variant](../examples/production_persistent_agent/README.md#settings-variants)
+silently expanding this reference. The optional [MI Blob/Table variant](../examples/production_persistent_agent/#settings-variants)
 requires both endpoints and rejects partial MI configuration; it is not certified here.
 
 [Microsoft IaC guidance](https://learn.microsoft.com/azure/azure-functions/functions-infrastructure-as-code)

@@ -14,7 +14,7 @@ could not provision the authorized database SKU; it does not overturn that decis
 | Beginner / local demo | [5-minute tutorial](tutorial-5-min.md), [simple agent](examples/simple_agent.md) | Minimal stateless first run; SQLite demonstrations are process/local-disk oriented, not shared production persistence |
 | Production-oriented native golden path | [Flex Blob reference](production-reference.md) | One canonical `infra/flex.bicep`; completed checkpoints plus lease coordination, not fencing or exactly-once execution |
 | Lower-baseline-cost Azure alternative to a database | Blob checkpoints + Blob lease lock, optional Table thread store | Reuses Azure Storage instead of adding continuously provisioned database compute; relative cost is architectural, not a measured tariff or workload benchmark |
-| Advanced / existing Postgres estate | [Postgres variant](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent/README.md#settings-variants), [distributed deployment guide](production-guide.md#distributed-deployment) | Checkpoints only; explicitly wire a compatible distributed lock and, for Platform routes, shared thread metadata before scale-out |
+| Advanced / existing Postgres estate | [Postgres variant](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/production_persistent_agent/README.md#settings-variants), [distributed deployment guide](production-guide.md#distributed-deployment) | Checkpoints only; explicitly wire a compatible distributed lock and, for Platform routes, shared thread metadata before scale-out |
 
 The lower-cost alternative and the selected native golden path deliberately use
 the same Blob topology. There is no second production template. Keep the minimal
@@ -45,7 +45,7 @@ azure-functions `>=1.21,<2` below Python 3.13 (and `<3` on 3.13+). The Postgres
 extra remains `langgraph-checkpoint-postgres>=3,<4` and `psycopg[binary]>=3,<4`.
 Bounds are not resolved pins or proof of every version in the window.
 
-Recent [MI storage evidence](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent/README.md#settings-variants)
+Recent [MI storage evidence](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/production_persistent_agent/README.md#settings-variants)
 also records accepted Flex publish with zero indexed functions. That failure does
 not establish its root cause. Historical MI success is not a promise that every
 identity-only host configuration works. The planned comparison below therefore

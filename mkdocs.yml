@@ -34,7 +34,6 @@ nav:
           - Tool calling agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/tool_calling_agent
       - Production:
           - Persistent production agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent
-          - Backend and identity variants (Blob + Table, Managed Identity, SQLite, Postgres, Cosmos DB): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent/README.md#settings-variants
           - App Insights telemetry: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/observability_app_insights
       - Advanced:
           - True HTTP streaming: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/true_streaming_agent
