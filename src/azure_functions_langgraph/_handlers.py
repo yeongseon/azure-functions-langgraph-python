@@ -443,6 +443,8 @@ def handle_invoke(
     execution_error: BaseException | None = None
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
+        if request.command is not None:
+            check_ownership_guard(guard)
         result = method(
             decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
         )
@@ -804,6 +806,8 @@ async def handle_invoke_async(
             run_config, guard = guard_run_config(
                 thread_lock, reg.name, lock_thread_id, lock_token, config
             )
+            if request.command is not None:
+                check_ownership_guard(guard)
             result = await method(
                 decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
             )
