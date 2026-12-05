@@ -90,7 +90,11 @@ def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) ->
         return status, body
 
     # When comparing those events, then no mutation can pass.
-    assert streaming.run(corrupt).outcome == "fail"
+    if mutation == "delimiter":
+        with pytest.raises(RuntimeError, match="unterminated"):
+            streaming.run(corrupt)
+    else:
+        assert streaming.run(corrupt).outcome == "fail"
 
 
 @pytest.mark.parametrize("transport", ["buffered_transport", "true_transport"])
@@ -211,12 +215,14 @@ def test_missing_transport_evidence_is_blocked(
         if name != "parity.json":
             evidence["level"] = "local-host"
             if evidence["outcome"] == "blocked":
+                evidence["diagnostics"]["http_v2_rejection"] = {"hosted": True}
                 evidence["diagnostics"]["legacy_v1_delivery"] = {
                     "delivery_gate": True,
                     "delivery_complete": True,
                 }
             else:
                 evidence["comparisons"].pop("true_events", None)
+                evidence["comparisons"].pop("unsupported_v3_true_rejected", None)
                 evidence["comparisons"].update(delivery_gate=True, delivery_complete=True)
             evidence["environment"].update(
                 worker_versions=json.dumps(evidence["environment"]),
@@ -244,6 +250,74 @@ def test_sse_field_names_preserve_leading_whitespace(streaming: ModuleType) -> N
     assert streaming.parse_sse(" event: end\ndata: {}\n\n") == [{"event": "message", "data": {}}]
 
 
+@pytest.mark.parametrize("suffix", ["event: data\ndata: {", "event: data\ndata: {}\n"])
+def test_sse_rejects_partial_frame_after_end(streaming: ModuleType, suffix: str) -> None:
+    # Given a valid end followed by an incomplete frame, no consumer may drop the suffix.
+    with pytest.raises(RuntimeError, match="unterminated"):
+        streaming.parse_sse("event: end\ndata: {}\n\n" + suffix)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["empty", "legacy-v2", "mode", "namespace", "tool-chunks", "text-chunks"]
+)
+def test_matching_incomplete_supplemental_traces_fail(
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    modes = importlib.import_module("parity_cases.streaming_modes")
+    payload = next(
+        p
+        for p in modes.payloads()
+        if p.get("version") is None
+        and isinstance(p["stream_mode"], list)
+        and "messages" in p["stream_mode"]
+    )
+    events = modes.native(payload)
+    if mutation == "empty":
+        events = []
+    elif mutation == "legacy-v2":
+        payload = {**payload, "version": "v2"}
+    elif mutation == "mode":
+        events = [event for event in events if event[1] != "custom"]
+    elif mutation == "namespace":
+        events = [[[], *event[1:]] for event in events]
+    elif mutation == "tool-chunks":
+        for event in events:
+            if event[1] == "messages":
+                event[2][0]["data"]["tool_call_chunks"] = []
+    else:
+        events = [
+            event
+            for event in events
+            if event[1] != "messages" or not event[2][0]["data"]["content"]
+        ]
+    monkeypatch.setattr(modes, "payloads", lambda: [payload])
+    monkeypatch.setattr(modes, "native", lambda *args, **kwargs: events)
+    body = (
+        "".join(f"event: data\ndata: {json.dumps(event)}\n\n" for event in events)
+        + "event: end\ndata: {}\n\n"
+    )
+    # When native and HTTP traces share the same regression, scenario expectations still fail.
+    assert not modes.compare_modes(lambda *args: (200, body))
+
+
+@pytest.mark.parametrize("transport", ["buffered_transport", "true_transport"])
+def test_handler_accepting_v3_fails_certification(
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    original = getattr(streaming, transport)()
+
+    def accepts_v3(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
+        return (
+            (200, "event: end\ndata: {}\n\n")
+            if payload.get("version") == "v3"
+            else original(operation, payload)
+        )
+
+    monkeypatch.setattr(streaming, transport, lambda: accepts_v3)
+    assert streaming.run().outcome == "fail"
+
+
 @pytest.mark.parametrize("transport", ["true HTTP streaming", "buffered SSE"])
 def test_buffered_evidence_cannot_impersonate_true_streaming(
     streaming: ModuleType, tmp_path: Path, transport: str
@@ -259,6 +333,7 @@ def test_buffered_evidence_cannot_impersonate_true_streaming(
     (directory / "parity.json").write_text(json.dumps(data))
     data["level"] = "local-host"
     data["comparisons"].pop("true_events", None)
+    data["comparisons"].pop("unsupported_v3_true_rejected", None)
     data["comparisons"].update(delivery_gate=True, delivery_complete=True)
     data["environment"]["transport"] = "buffered SSE"
     data["environment"].update(

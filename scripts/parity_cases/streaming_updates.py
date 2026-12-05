@@ -70,7 +70,10 @@ def stream_v2_blocker() -> str | None:
 def parse_sse(body: str) -> list[JsonValue]:
     """Strictly parse our finite SSE contract; only correlation IDs are discarded."""
     events: list[JsonValue] = []
-    for frame in body.replace("\r\n", "\n").split("\n\n")[:-1]:
+    frames = body.replace("\r\n", "\n").split("\n\n")
+    if frames[-1]:
+        raise RuntimeError("unterminated SSE frame")
+    for frame in frames[:-1]:
         event_line, data_line = frame.splitlines()
         if not data_line.startswith("data: "):
             raise RuntimeError("malformed SSE frame")
@@ -206,6 +209,13 @@ def run(call: Transport | None = None) -> Evidence:
     native_trace = native() if supports_v2 else []
     buffered = hosted(call or buffered_transport()) if supports_v2 else []
     comparisons = compare(native_trace, buffered)
+    v2_rejection: dict[str, JsonValue] = {}
+    if blocker:
+        status, _ = (call or buffered_transport())("stream", payloads()[0])
+        v2_rejection["hosted" if call else "buffered"] = status == 422
+        if call is None:
+            status, _ = true_transport()("stream", payloads()[0])
+            v2_rejection["true"] = status == 422
     supplemental: dict[str, JsonValue] = {}
     candidate = os.environ.get("AFLG_PARITY_LANE", "candidate") == "candidate"
     if candidate:
@@ -215,13 +225,13 @@ def run(call: Transport | None = None) -> Evidence:
             "unsupported_v3_rejected": v3_status == 422,
         }
         if blocker:
-            status, _ = (call or buffered_transport())("stream", payloads()[0])
-            supplemental["unsupported_v2_rejected"] = status == 422
+            supplemental["unsupported_v2_rejected"] = v2_rejection["hosted" if call else "buffered"]
         if call is None:
             supplemental["multi_mode_true_events"] = dict(mode_checks(true_transport()))
+            status, _ = true_transport()("stream", {**payloads()[0], "version": "v3"})
+            supplemental["unsupported_v3_true_rejected"] = status == 422
             if blocker:
-                status, _ = true_transport()("stream", payloads()[0])
-                supplemental["unsupported_v2_true_rejected"] = status == 422
+                supplemental["unsupported_v2_true_rejected"] = v2_rejection["true"]
     supplemental_pass = all(
         bool(value) and all(item is True for item in value.values())
         if isinstance(value, dict)
@@ -232,6 +242,8 @@ def run(call: Transport | None = None) -> Evidence:
         status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
         comparisons["unsupported_v3_rejected"] = status == 422
         if call is None:
+            status, _ = true_transport()("stream", {**payloads()[0], "version": "v3"})
+            comparisons["unsupported_v3_true_rejected"] = status == 422
             comparisons["true_events"] = all(
                 compare(native_trace, hosted(true_transport())).values()
             )
@@ -239,7 +251,7 @@ def run(call: Transport | None = None) -> Evidence:
         case_id="streaming-updates",
         level="local-host" if call else "registered-handler",
         outcome="fail"
-        if not supplemental_pass
+        if not supplemental_pass or not all(v2_rejection.values())
         else "blocked"
         if not supports_v2
         else "pass"
@@ -259,7 +271,11 @@ def run(call: Transport | None = None) -> Evidence:
         diagnostics={
             "supplemental_fake_model": supplemental,
             "event_stream_v3": v3_capability(),
-            **({"stream_v2_probe": stream_v2_probe()} if blocker else {}),
+            **(
+                {"stream_v2_probe": stream_v2_probe(), "http_v2_rejection": v2_rejection}
+                if blocker
+                else {}
+            ),
         },
     )
 

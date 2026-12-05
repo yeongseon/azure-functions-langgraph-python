@@ -78,6 +78,10 @@ def test_changed_hosted_agent_result_fails(agent: ModuleType, mutation: str) -> 
         return status, body
 
     # When compared with the native execution, then corrupted evidence never passes.
+    if mutation == "delimiter":
+        with pytest.raises(RuntimeError, match="unterminated"):
+            agent.run(corrupt)
+        return
     evidence = agent.run(corrupt)
     target = (
         "1:output"
@@ -86,7 +90,7 @@ def test_changed_hosted_agent_result_fails(agent: ModuleType, mutation: str) -> 
         if mutation in {"arguments", "envelope"}
         else "0:events"
     )
-    if mutation in {"delimiter", "prefix"}:
+    if mutation == "prefix":
         target = "0:error"
     assert evidence.comparisons[target] is False
     assert evidence.outcome == "fail"

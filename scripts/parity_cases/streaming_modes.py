@@ -157,6 +157,73 @@ def native(
     return normalize(events)
 
 
+def scenario_complete(events: list[JsonValue], payload: dict[str, JsonValue], bound: bool) -> bool:
+    modes = payload["stream_mode"]
+    expected = {str(mode) for mode in modes} if isinstance(modes, list) else {str(modes)}
+    nested = payload.get("subgraphs", bound)
+    # The custom writer lives in the child; without subgraphs only parent updates are visible.
+    if not nested:
+        expected.discard("custom")
+    observed = set()
+    nested_modes = set()
+    chunks = []
+    text = []
+    for event in events:
+        if payload.get("version") == "v2":
+            if not isinstance(event, dict) or set(event) != {"type", "ns", "data"}:
+                return False
+            mode, ns, data = event["type"], event["ns"], event["data"]
+        else:
+            match event:
+                case [list() as ns, str() as mode, data] if isinstance(modes, list) and nested:
+                    pass
+                case [list() as ns, data] if modes == "messages" and nested:
+                    mode = "messages"
+                case [str() as mode, data] if isinstance(modes, list) and not nested:
+                    ns = []
+                case _:
+                    return False
+        if not isinstance(mode, str) or mode not in expected or not isinstance(ns, list):
+            return False
+        if ns and (
+            not nested
+            or len(ns) != 1
+            or not isinstance(ns[0], str)
+            or not ns[0].startswith("child:")
+        ):
+            return False
+        observed.add(mode)
+        if ns:
+            nested_modes.add(mode)
+        if mode == "messages":
+            match data:
+                case [
+                    {
+                        "type": "AIMessageChunk",
+                        "data": {"content": str() as content, "tool_call_chunks": list() as tools},
+                    },
+                    dict(),
+                ]:
+                    chunks.extend(tools)
+                    text.append(content)
+                case _:
+                    return False
+    if observed != expected or (nested and nested_modes != expected):
+        return False
+    if "messages" in expected:
+        return "".join(text) == "hello" and chunks == [
+            {
+                "name": "weather",
+                "args": '{"city":',
+                "id": "weather-call",
+                "index": 0,
+                "type": "tool_call_chunk",
+            },
+            {"name": None, "args": '"Seoul"}', "id": None, "index": 0, "type": "tool_call_chunk"},
+        ]
+    return True
+
+
 def mode_checks(
     call: Callable[[str, dict[str, JsonValue]], tuple[int, str]],
     *,
@@ -180,6 +247,8 @@ def mode_checks(
         if any(not isinstance(frame, dict) or frame["event"] != "data" for frame in frames[:-1]):
             continue
         actual = [frame["data"] for frame in frames[:-1] if isinstance(frame, dict)]
+        if not scenario_complete(actual, payload, bound):
+            continue
         checks[name] = json.dumps(normalize(actual), sort_keys=True) == json.dumps(
             native(payload, async_mode=async_mode, bound=bound), sort_keys=True
         )
