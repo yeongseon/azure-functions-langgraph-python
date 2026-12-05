@@ -779,11 +779,6 @@ def test_internal_helper_branches(monkeypatch: Any, caplog: Any) -> None:
     store._warn_entity_size(large_entity, "thread-1")
     assert "close to" in caplog.text
 
-    store._not_found_error = None
-    with pytest.raises(RuntimeError, match="not_found_error is not configured"):
-        store._not_found_exception()
-    store._not_found_error = FakeResourceNotFoundError
-
     with_values_and_assistant = store._thread_to_entity(
         "thread-2",
         created_at=datetime.now(UTC),

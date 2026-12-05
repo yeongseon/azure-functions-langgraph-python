@@ -38,6 +38,13 @@ _ENTITY_SIZE_LIMIT_BYTES = 1024 * 1024
 _ENTITY_SIZE_WARN_THRESHOLD = int(_ENTITY_SIZE_LIMIT_BYTES * 0.9)
 
 
+def _etag_of(entity: Any) -> str | None:
+    """Return the row ETag from ``entity.metadata["etag"]`` or ``entity["etag"]``."""
+    metadata = getattr(entity, "metadata", None)
+    etag = metadata.get("etag") if isinstance(metadata, Mapping) else None
+    return cast("str | None", etag if etag is not None else entity.get("etag"))
+
+
 class _TableClientProtocol(Protocol):
     def create_entity(self, entity: dict[str, Any]) -> None: ...
 
@@ -299,13 +306,14 @@ class AzureTableThreadStore(ThreadStore):
                 _ENTITY_SIZE_LIMIT_BYTES,
             )
 
-    def _not_found_exception(self) -> type[BaseException]:
-        if self._not_found_error is None:
-            raise RuntimeError(
-                "not_found_error is not configured; pass not_found_error to __init__ "
-                "or create store with from_connection_string()"
+    def _read_row(self, thread_id: str) -> Any:
+        """Read one thread row, raising ``KeyError`` when it does not exist."""
+        try:
+            return self._table_client.get_entity(
+                partition_key=self._partition_key(), row_key=thread_id
             )
-        return self._not_found_error
+        except self._not_found_error as exc:
+            raise KeyError(thread_id) from exc
 
     def _thread_to_entity(
         self,
@@ -476,13 +484,12 @@ class AzureTableThreadStore(ThreadStore):
         return self._entity_to_thread(entity)
 
     def get(self, thread_id: str) -> Thread | None:
-        not_found_error = self._not_found_exception()
         try:
             entity = self._table_client.get_entity(
                 partition_key=self._partition_key(),
                 row_key=thread_id,
             )
-        except not_found_error:
+        except self._not_found_error:
             return None
         return self._entity_to_thread(entity)
 
@@ -539,14 +546,10 @@ class AzureTableThreadStore(ThreadStore):
         so a change that depends on the current row content is re-derived, never re-applied from
         a stale snapshot.
         """
-        not_found_error = self._not_found_exception()
         for attempt in range(3):
             try:
-                entity = self._table_client.get_entity(
-                    partition_key=self._partition_key(), row_key=thread_id
-                )
-                entity_metadata = getattr(entity, "metadata", {})
-                etag = entity_metadata.get("etag") or entity.get("etag")
+                entity = self._read_row(thread_id)
+                etag = _etag_of(entity)
                 replacement = {
                     key: value for key, value in entity.items() if key not in {"etag", "Timestamp"}
                 }
@@ -564,22 +567,15 @@ class AzureTableThreadStore(ThreadStore):
                 if attempt == 2:
                     raise
                 continue
-            except not_found_error as exc:
+            except self._not_found_error as exc:
                 raise KeyError(thread_id) from exc
             return self._entity_to_thread(replacement)
         raise AssertionError("unreachable update retry exit")
 
     def delete(self, thread_id: str) -> None:
-        not_found_error = self._not_found_exception()
         # TableClient.delete_entity returns without error when the entity is missing, so the
         # ThreadStore contract (KeyError for a missing thread) needs its own read first.
-        try:
-            self._table_client.get_entity(
-                partition_key=self._partition_key(),
-                row_key=thread_id,
-            )
-        except not_found_error as exc:
-            raise KeyError(thread_id) from exc
+        self._read_row(thread_id)
         self._table_client.delete_entity(
             partition_key=self._partition_key(),
             row_key=thread_id,
@@ -603,21 +599,13 @@ class AzureTableThreadStore(ThreadStore):
         :meth:`reset_stale_locks` from a periodic Timer Trigger to
         reclaim such threads.
         """
-        not_found_error = self._not_found_exception()
         modified_error = self._modified_error
         match_conditions = self._match_conditions
 
         max_attempts = 3
         last_exc: BaseException | None = None
         for _attempt in range(max_attempts):
-            try:
-                entity = self._table_client.get_entity(
-                    partition_key=self._partition_key(),
-                    row_key=thread_id,
-                )
-            except not_found_error as exc:
-                raise KeyError(thread_id) from exc
-
+            entity = self._read_row(thread_id)
             thread = self._entity_to_thread(entity)
             if (
                 thread.assistant_id is not None
@@ -631,10 +619,7 @@ class AzureTableThreadStore(ThreadStore):
             if thread.status == "busy":
                 return None
 
-            entity_metadata = getattr(entity, "metadata", None)
-            etag = entity_metadata.get("etag") if isinstance(entity_metadata, Mapping) else None
-            if etag is None:
-                etag = entity.get("etag") if isinstance(entity, dict) else None
+            etag = _etag_of(entity)
 
             now = self._now()
             owner_token = uuid.uuid4().hex
@@ -661,7 +646,7 @@ class AzureTableThreadStore(ThreadStore):
             except modified_error as exc:
                 last_exc = exc
                 continue
-            except not_found_error as exc:
+            except self._not_found_error as exc:
                 raise KeyError(thread_id) from exc
 
             new_data = thread.model_dump()
@@ -721,25 +706,16 @@ class AzureTableThreadStore(ThreadStore):
         """
         if status == "busy":
             raise ValueError("release_run_lock cannot set status to 'busy'")
-        not_found_error = self._not_found_exception()
         last_conflict: BaseException | None = None
         for _attempt in range(3):
-            try:
-                entity = self._table_client.get_entity(
-                    partition_key=self._partition_key(), row_key=thread_id
-                )
-            except not_found_error as exc:
-                raise KeyError(thread_id) from exc
+            entity = self._read_row(thread_id)
             if owner_token is not None and (
                 entity.get("lock_token") != owner_token or entity.get("status") != "busy"
             ):
                 logger.warning("Stale run-lock release ignored for thread %s", thread_id)
                 self._release_signal.record(applied=False)
                 return self._entity_to_thread(entity)
-            metadata = getattr(entity, "metadata", None)
-            etag = metadata.get("etag") if isinstance(metadata, Mapping) else None
-            if etag is None:
-                etag = entity.get("etag")
+            etag = _etag_of(entity)
             replacement = {
                 key: value
                 for key, value in entity.items()
@@ -761,7 +737,7 @@ class AzureTableThreadStore(ThreadStore):
             except self._modified_error as exc:
                 last_conflict = exc
                 continue
-            except not_found_error as exc:
+            except self._not_found_error as exc:
                 raise KeyError(thread_id) from exc
             self._release_signal.record(applied=True)
             return self._entity_to_thread(replacement)
@@ -815,8 +791,7 @@ class AzureTableThreadStore(ThreadStore):
             )
             if entity.get("lock_token") != owner_token or entity.get("status") != "busy":
                 return False
-            metadata = getattr(entity, "metadata", None)
-            etag = metadata.get("etag") if isinstance(metadata, Mapping) else entity.get("etag")
+            etag = _etag_of(entity)
             now = self._now()
             try:
                 self._table_client.update_entity(
@@ -890,7 +865,6 @@ class AzureTableThreadStore(ThreadStore):
 
         cutoff = self._now() - timedelta(seconds=older_than_seconds)
         modified_error = self._modified_error
-        not_found_error = self._not_found_exception()
         match_conditions = self._match_conditions
 
         pk = self._partition_key().replace("'", "''")
@@ -911,7 +885,7 @@ class AzureTableThreadStore(ThreadStore):
                 entity = self._table_client.get_entity(
                     partition_key=self._partition_key(), row_key=row_key
                 )
-            except not_found_error:
+            except self._not_found_error:
                 logger.debug("Skipped stale lock reset for thread %s (deleted)", row_key)
                 continue
             if entity.get("status") != "busy" or not self._is_older_than(
@@ -923,10 +897,7 @@ class AzureTableThreadStore(ThreadStore):
                 )
                 continue
 
-            entity_metadata = getattr(entity, "metadata", None)
-            etag = entity_metadata.get("etag") if isinstance(entity_metadata, Mapping) else None
-            if etag is None:
-                etag = entity.get("etag")
+            etag = _etag_of(entity)
             if etag is None:
                 # Without ETag, CAS update cannot guarantee safety — skip.
                 logger.debug("Skipping stale thread %s: no ETag available", row_key)
@@ -957,7 +928,7 @@ class AzureTableThreadStore(ThreadStore):
                     row_key,
                 )
                 continue
-            except not_found_error:
+            except self._not_found_error:
                 # Thread was deleted between read and update — skip.
                 logger.debug(
                     "Skipped stale lock reset for thread %s (deleted)",
