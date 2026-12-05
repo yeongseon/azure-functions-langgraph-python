@@ -16,7 +16,9 @@ from azure_functions_langgraph import locks
 from azure_functions_langgraph.locks.guard import OWNERSHIP_GUARD_CONFIG_KEY
 
 ROOT = Path(__file__).resolve().parents[1]
+GUIDE = ROOT / "docs" / "production-guide.md"
 DOCS = ROOT / "docs"
+SECTION_HEADING = "Opt-in guard for Blob checkpoint writes (#790)"
 
 
 def _slug(heading: str) -> str:
@@ -35,6 +37,49 @@ def _headings(path: Path) -> set[str]:
 def _plain(text: str) -> str:
     """Drop bold markers so wording checks do not depend on where the emphasis sits."""
     return text.replace("**", "")
+
+
+def _section() -> str:
+    text = GUIDE.read_text()
+    start = text.index(f"#### {SECTION_HEADING}")
+    end = text.index("\n### ", start)
+    return _plain(text[start:end])
+
+
+def test_production_guide_documents_the_contract_and_its_limits() -> None:
+    # Given: the operator-facing section for the guard.
+    section = _section()
+
+    # Then: it names the switches, the error, every reason, and the honest limits.
+    for needle in (
+        "guard_checkpoint_writes=True",
+        "require_ownership_guard=True",
+        "require_ownership_guard=False",
+        "ThreadLeaseLostError",
+        "`lost`",
+        "`released`",
+        "`superseded`",
+        "`missing`",
+        "It is not fencing.",
+        "not proof",
+        'durability="async"',
+        "`session_exclusive=True`",
+        "`delete_thread()`",
+        "Beta",
+    ):
+        assert needle in section, needle
+    # And: it never claims a guarantee the code cannot give.
+    for forbidden in ("guarantee", "prevents stale", "exactly-once"):
+        assert forbidden not in section.lower(), forbidden
+
+
+def test_guide_no_longer_calls_the_shipped_guard_unimplemented() -> None:
+    # Given: the guide as a whole (the decision bullet used to say "not implemented yet").
+    text = GUIDE.read_text()
+
+    # Then: no stale sentence remains, and the decision bullet points at the new section.
+    assert not re.search(r"not\s+implemented\s+yet", text)
+    assert _slug(SECTION_HEADING) in text
 
 
 @pytest.mark.parametrize(
@@ -69,10 +114,14 @@ def test_api_reference_lists_every_public_lock_name() -> None:
         assert f"::: azure_functions_langgraph.locks.{name}" in api, name
 
 
-def test_design_record_names_the_private_key() -> None:
-    # Given: the decision record; Then: it records the exact private key
+def test_design_record_names_the_private_key_and_the_decisions() -> None:
+    # Given: the decision record.
     design = (ROOT / "DESIGN.md").read_text()
-    assert (
-        OWNERSHIP_GUARD_CONFIG_KEY
-        in design[design.index("### 15. Blob stale-writer decision record") :]
-    )
+    section = _plain(design[design.index("### 15. Blob stale-writer decision record") :])
+
+    # Then: it records the exact private key and the non-obvious decisions.
+    assert OWNERSHIP_GUARD_CONFIG_KEY in section
+    assert "does not infer expiry from the clock" in section
+    assert "lock-free" in section
+    assert "scoped binding" in section
+    assert "not fencing" in section.lower() or "not a fence" in section.lower()
