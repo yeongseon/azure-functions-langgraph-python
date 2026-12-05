@@ -284,6 +284,26 @@ class TestAcquireRelease:
         assert lock.acquire("graph", "t1") is None
         lock.release("graph", "t1", token)
 
+    def test_blocking_acquire_waits_for_same_instance_holder(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A positive timeout waits for a holder in this process, not only remote ones."""
+        container = MockContainerClient()
+        lock = _make_lock(container)
+        holder_token = lock.acquire("graph", "t1")
+        assert holder_token
+
+        def _fake_sleep(seconds: float) -> None:
+            lock.release("graph", "t1", holder_token)
+
+        monkeypatch.setattr("azure_functions_langgraph.locks.azure_blob.time.sleep", _fake_sleep)
+
+        waiter_token = lock.acquire("graph", "t1", timeout=1.0)
+        assert waiter_token
+        assert waiter_token != holder_token
+        lock.release("graph", "t1", waiter_token)
+
     def test_non_blocking_returns_false_on_conflict(self) -> None:
         """When another instance holds the lease, non-blocking acquire returns False."""
         container = MockContainerClient()
