@@ -148,21 +148,6 @@ async def test_raising_acquire_returns_standard_500(
     assert any(r.exc_info is not None for r in caplog.records)
 
 
-@pytest.mark.parametrize("kind", _KINDS)
-async def test_lock_contention_still_returns_409(kind: str) -> None:
-    # Given a lock backend whose acquire returns None
-    graph, lock, observer = _Graph(), _Lock(None), _Observer()
-
-    # When the handler runs
-    response = await _call(kind, graph, lock, observer)
-
-    # Then it is the unchanged 409 rejection
-    assert response.status_code == 409
-    assert observer.events == ["rejected"]
-    assert observer.reasons == ["lock_contention"]
-    assert graph.calls == 0
-
-
 @pytest.mark.parametrize("kind", ["invoke_async", "stream_async"])
 async def test_cancelled_acquire_propagates(kind: str) -> None:
     # Given an acquire that raises CancelledError

@@ -202,6 +202,26 @@ def _reject(
     )
 
 
+def _report_cancelled_run(
+    observer: RunObserver,
+    ctx: RunContext,
+    cancellation: BaseException,
+    context_kwargs: dict[str, Any],
+) -> None:
+    """Pair a started run's cancellation with a terminal event, as the other surfaces do.
+
+    The observer gets its own never-raised exception: propagating ``cancellation`` would attach
+    a traceback and context to an object the observer may retain.
+    """
+    safe_observer_call(
+        observer,
+        "on_run_failed",
+        finish_context(ctx),
+        type(cancellation)(),
+        redact_errors="context" in context_kwargs,
+    )
+
+
 def _resolve_version_kwarg(
     method: Any, version: str | None, graph_name: str
 ) -> dict[str, str] | func.HttpResponse:
@@ -810,6 +830,10 @@ async def handle_invoke_async(
                 exc_info=(type(error), error, error.__traceback__),
             )
             execution_error = error
+        except asyncio.CancelledError as exc:
+            cancellation = safe_execution_error(exc, context_kwargs)
+            _report_cancelled_run(observer, ctx, cancellation, context_kwargs)
+            raise cancellation from None
 
     if execution_error is not None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), execution_error)
@@ -1014,9 +1038,11 @@ async def handle_stream_async(
             if stream_error is None:
                 check_ownership_guard(guard)
         except (asyncio.CancelledError, GeneratorExit) as exc:
-            raise safe_execution_error(
+            cancellation = safe_execution_error(
                 exc, context_kwargs, resume=request.command is not None
-            ) from None
+            )
+            _report_cancelled_run(observer, ctx, cancellation, context_kwargs)
+            raise cancellation from None
         except Exception as exc:
             error = safe_execution_error(exc, context_kwargs, resume=request.command is not None)
             logger.error(
