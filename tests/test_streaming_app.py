@@ -1244,3 +1244,38 @@ class TestExtraPaths:
             _lock(app),
         )
         assert resp.status_code == 400
+
+
+class _RaisingAcquireLock:
+    def acquire(self, graph_name: str, thread_id: str, timeout: float = 0.0) -> str | None:
+        raise RuntimeError("secret-sentinel /private/path")
+
+    def release(self, graph_name: str, thread_id: str, token: str) -> None:
+        raise AssertionError("nothing was acquired")
+
+
+@pytest.mark.parametrize("endpoint", ["invoke", "stream"])
+async def test_raising_lock_acquire_returns_standard_500_like_classic(endpoint: str) -> None:
+    # Given a checkpointed graph and a lock backend whose acquire raises with a secret
+    app, reg = _app_with(FakeAsyncGraph(checkpointer=MemorySaver()))
+    observer = RecordingObserver()
+    request = FakeRequest({"input": {}, "config": {"configurable": {"thread_id": "t1"}}})
+
+    # When the true-streaming route runs
+    if endpoint == "invoke":
+        response = await app._handle_invoke(
+            request, reg, True, JSONResponse, observer, _RaisingAcquireLock()
+        )
+    else:
+        deferred = await app._handle_stream(
+            request, reg, True, JSONResponse, StreamingResponse, observer, _RaisingAcquireLock()
+        )
+        response = await deferred._prepare()
+
+    # Then it is the classic standard 500 without the exception text, reported as started+failed
+    assert response.status_code == 500
+    payload = json.loads(response.body)
+    assert payload["detail"] == "Thread lock could not be acquired"
+    assert payload["request_id"] == response.headers["X-Request-ID"]
+    assert b"secret-sentinel" not in response.body
+    assert observer.events == ["started", "failed"]
