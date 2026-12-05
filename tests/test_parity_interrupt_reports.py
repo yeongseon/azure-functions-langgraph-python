@@ -214,3 +214,88 @@ def test_truncated_legacy_http_response_preserves_v3_blocker(
     assert diagnostic["outcome"] == "fail"
     assert diagnostic["comparisons"] == {"complete": False}
     assert diagnostic["error"] == "IncompleteRead"
+
+
+@pytest.mark.parametrize("field", ["values", "next"])
+def test_stream_saved_state_corruption_fails_without_changing_sse(
+    approval: ModuleType, field: str
+) -> None:
+    # Given real SSE with an independently corrupted saved snapshot.
+    call = approval.handler_transport()
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = call(operation, payload)
+        if operation == "state":
+            snapshot = json.loads(body)
+            snapshot[field] = {} if field == "values" else ["wrong-node"]
+            return status, json.dumps(snapshot)
+        return status, body
+
+    # When stream evidence is produced, then SSE alone cannot certify saved state.
+    result = approval.stream_parity(corrupt)
+    assert result["outcome"] == "fail"
+    assert result["comparisons"]["v1:True:pending"] is False
+    assert result["comparisons"]["v1:True:final"] is False
+
+
+def test_stream_id_normalization_does_not_rewrite_prompt_keys(approval: ModuleType) -> None:
+    # Given an interrupt ID that coincides with an unchanged prompt key.
+    call = approval.handler_transport()
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = call(operation, payload)
+        if operation == "stream" and "input" in payload:
+            # The literal "question" is a valid nonempty string ID, but normalizing
+            # it must never rename the prompt's question key as collateral damage.
+            frames = body.split("\n\n")
+            for index, frame in enumerate(frames):
+                if frame.startswith("event: data\ndata: "):
+                    data = json.loads(frame.removeprefix("event: data\ndata: "))
+                    record = data.get("data", data)
+                    for item in record.get("__interrupt__", []):
+                        item["id"] = "question"
+                    frames[index] = "event: data\ndata: " + json.dumps(data)
+            body = "\n\n".join(frames)
+        return status, body
+
+    # When checkpoint inspection is unavailable, only the ID field is normalized.
+    result = approval.stream_parity(corrupt, inspect_checkpoint=False)
+    # Then otherwise identical payloads still compare; this mode does not attest IDs.
+    assert result["comparisons"]["v1:True:pause"] is True
+
+
+@pytest.mark.parametrize("phase", ["resume", "trace"])
+@pytest.mark.parametrize("failure", ["truncated", "invalid-utf8"])
+def test_truncated_stream_response_retains_minimum_v3_blocker(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, phase: str, failure: str
+) -> None:
+    # Given an interrupted response after successful stream resume execution.
+    monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
+    monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
+    call = approval.handler_transport()
+    resumed = False
+
+    def truncate(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        nonlocal resumed
+        status, body = call(operation, payload)
+        if operation == "stream" and status == 200 and "command" in payload:
+            resumed = True
+            if phase == "resume":
+                if failure == "invalid-utf8":
+                    b"private-response\xff".decode()
+                raise IncompleteRead(b"partial", 20)
+        if operation == "trace" and resumed and phase == "trace":
+            if failure == "invalid-utf8":
+                b"private-response\xff".decode()
+            raise IncompleteRead(b"partial", 20)
+        return status, body
+
+    # When the report producer encounters truncation, then the v3 blocker is retained.
+    evidence = approval.run(truncate)
+    assert evidence.outcome == "blocked"
+    assert evidence.blocked_reason == approval.V3_UNSUPPORTED
+    assert evidence.diagnostics["streams"] == {
+        "outcome": "fail",
+        "comparisons": {"complete": False},
+        "error": "IncompleteRead" if failure == "truncated" else "UnicodeDecodeError",
+    }
