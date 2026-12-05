@@ -407,8 +407,8 @@ async def test_cancellation_propagates_without_terminal_check(endpoint: Endpoint
     assert lock.guards[0].checks == 0
     assert len(lock.acquired) == 1
     assert lock.released == lock.acquired
-    assert scenario.observer.events == ["started"]
-    assert scenario.observer.failures == []
+    assert scenario.observer.events == ["started", "failed"]
+    assert [type(error) for error in scenario.observer.failures] == [asyncio.CancelledError]
 
 
 async def test_contention_never_creates_guard(boundary: Boundary) -> None:

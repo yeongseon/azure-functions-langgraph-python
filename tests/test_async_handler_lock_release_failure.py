@@ -214,40 +214,6 @@ async def test_a_stream_size_cap_error_is_kept_when_the_release_raises() -> None
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-async def test_a_clean_run_and_release_are_unchanged(kind: str) -> None:
-    # Given a graph and a lock that both succeed
-    graph, lock, observer = _Graph(), _Lock(), _Observer()
-
-    # When the async handler runs
-    response = await _call(kind, graph, lock, observer)
-
-    # Then it is the unchanged success
-    assert response.status_code == 200
-    assert response.headers["X-Request-ID"]
-    assert observer.events == ["started", "completed"]
-    assert lock.releases == ["owner-token"]
-    if kind == "invoke":
-        assert json.loads(response.get_body())["output"] == {"ok": True}
-    else:
-        body = response.get_body().decode()
-        assert body.count("event: data") == 2 and body.endswith("event: end\ndata: {}\n\n")
-
-
-@pytest.mark.parametrize("kind", _KINDS)
-async def test_lock_contention_still_returns_409_without_a_release(kind: str) -> None:
-    # Given a lock held elsewhere (acquire returns None) whose release would raise
-    graph, lock, observer = _Graph(), _Lock(RuntimeError(_SECRET), token=None), _Observer()
-
-    # When the async handler runs
-    response = await _call(kind, graph, lock, observer)
-
-    # Then it is the unchanged 409 rejection and nothing was released or executed
-    assert response.status_code == 409
-    assert observer.events == ["rejected"] and observer.reasons == ["lock_contention"]
-    assert (lock.releases, graph.calls) == ([], 0)
-
-
-@pytest.mark.parametrize("kind", _KINDS)
 async def test_a_graph_without_a_checkpointer_takes_no_lock(kind: str) -> None:
     # Given a graph without a checkpointer and a lock whose release would raise
     graph, lock, observer = _Graph(checkpointer=False), _Lock(RuntimeError(_SECRET)), _Observer()

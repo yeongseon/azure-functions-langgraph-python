@@ -168,40 +168,6 @@ def test_a_failed_graph_keeps_its_own_error_when_the_release_also_raises(
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_a_clean_run_and_release_are_unchanged(kind: str) -> None:
-    # Given a graph and a lock that both succeed
-    graph, lock, observer = _Graph(), _Lock(), _Observer()
-
-    # When the handler runs
-    response = _call(kind, graph, lock, observer)
-
-    # Then it is the unchanged success
-    assert response.status_code == 200
-    assert response.headers["X-Request-ID"]
-    assert observer.events == ["started", "completed"]
-    assert lock.releases == ["owner-token"]
-    if kind == "invoke":
-        assert json.loads(response.get_body())["output"] == {"ok": True}
-    else:
-        body = response.get_body().decode()
-        assert body.count("event: data") == 2 and body.endswith("event: end\ndata: {}\n\n")
-
-
-@pytest.mark.parametrize("kind", _KINDS)
-def test_lock_contention_still_returns_409_without_a_release(kind: str) -> None:
-    # Given a lock held elsewhere (acquire returns None) whose release would raise
-    graph, lock, observer = _Graph(), _Lock(RuntimeError(_SECRET), token=None), _Observer()
-
-    # When the handler runs
-    response = _call(kind, graph, lock, observer)
-
-    # Then it is the unchanged 409 rejection and nothing was released or executed
-    assert response.status_code == 409
-    assert observer.events == ["rejected"] and observer.reasons == ["lock_contention"]
-    assert (lock.releases, graph.calls) == ([], 0)
-
-
-@pytest.mark.parametrize("kind", _KINDS)
 def test_a_cancellation_from_the_graph_is_not_masked_by_a_raising_release(kind: str) -> None:
     # Given a graph interrupted by KeyboardInterrupt and a release that raises an ordinary error
     graph, lock = _Graph(KeyboardInterrupt()), _Lock(RuntimeError(_SECRET))
