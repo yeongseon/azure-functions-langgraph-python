@@ -103,6 +103,10 @@ def test_matrix_doc_sync_with_manifest_cases(collection: str, heading: str) -> N
         if case.id == "streaming-updates":
             for url in manifest_urls:
                 assert url in cell_urls, f"Expected markdown link {url} in table row for {case.id}"
+            evidence_urls = [
+                url for _, url in re.findall(r"(?<!\\)\[([^\]]+)\]\(([^)]+)\)", cells[4])
+            ]
+            assert case.evidence[0].removeprefix("docs/") in evidence_urls
 
         section_pattern = rf"### [^\n]*\(`{re.escape(case.id)}`\)(.*?)(?=\n### |\n## |\Z)"
         detail_match = re.search(section_pattern, content, re.DOTALL)
