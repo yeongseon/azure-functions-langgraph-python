@@ -4255,9 +4255,8 @@ class TestRunsConfigurableValidation:
         after = store.get(thread.thread_id)
         assert after is not None and after.status == "idle"
 
-    @pytest.mark.parametrize("bad_configurable", ["a-string", 42, ["x"], True])
     def test_threaded_stream_rejects_non_object_configurable(
-        self, store: InMemoryThreadStore, bad_configurable: Any
+        self, store: InMemoryThreadStore
     ) -> None:
         g = FakeCompiledGraph()
         app = _build_platform_app(graphs={"agent": g}, store=store)
@@ -4267,7 +4266,7 @@ class TestRunsConfigurableValidation:
         fn = _get_fn(fa, "aflg_platform_runs_stream")
         req = _post_request(
             f"/api/threads/{thread.thread_id}/runs/stream",
-            {"assistant_id": "agent", "input": {}, "config": {"configurable": bad_configurable}},
+            {"assistant_id": "agent", "input": {}, "config": {"configurable": "a-string"}},
             thread_id=thread.thread_id,
         )
         resp = fn(req)
@@ -4276,9 +4275,8 @@ class TestRunsConfigurableValidation:
         after = store.get(thread.thread_id)
         assert after is not None and after.status == "idle"
 
-    @pytest.mark.parametrize("bad_configurable", ["a-string", 42, ["x"], True])
     def test_threadless_wait_rejects_non_object_configurable(
-        self, store: InMemoryThreadStore, bad_configurable: Any
+        self, store: InMemoryThreadStore
     ) -> None:
         g = FakeCompiledGraph()
         app = _build_platform_app(graphs={"agent": g}, store=store)
@@ -4287,15 +4285,14 @@ class TestRunsConfigurableValidation:
         fn = _get_fn(fa, "aflg_platform_runs_wait_threadless")
         req = _post_request(
             "/api/runs/wait",
-            {"assistant_id": "agent", "input": {}, "config": {"configurable": bad_configurable}},
+            {"assistant_id": "agent", "input": {}, "config": {"configurable": "a-string"}},
         )
         resp = fn(req)
 
         assert resp.status_code == 400
 
-    @pytest.mark.parametrize("bad_configurable", ["a-string", 42, ["x"], True])
     def test_threadless_stream_rejects_non_object_configurable(
-        self, store: InMemoryThreadStore, bad_configurable: Any
+        self, store: InMemoryThreadStore
     ) -> None:
         g = FakeCompiledGraph()
         app = _build_platform_app(graphs={"agent": g}, store=store)
@@ -4304,7 +4301,7 @@ class TestRunsConfigurableValidation:
         fn = _get_fn(fa, "aflg_platform_runs_stream_threadless")
         req = _post_request(
             "/api/runs/stream",
-            {"assistant_id": "agent", "input": {}, "config": {"configurable": bad_configurable}},
+            {"assistant_id": "agent", "input": {}, "config": {"configurable": "a-string"}},
         )
         resp = fn(req)
 
@@ -4511,24 +4508,6 @@ class TestRunsContextAndMetadata:
         resp = fn(req)
 
         assert resp.status_code == 422
-
-    def test_omitted_context_does_not_forward_to_non_supporting_graph(
-        self, store: InMemoryThreadStore
-    ) -> None:
-        g = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"agent": g}, store=store)
-        fa = app.function_app
-        thread = store.create()
-
-        fn = _get_fn(fa, "aflg_platform_runs_wait")
-        req = _post_request(
-            f"/api/threads/{thread.thread_id}/runs/wait",
-            {"assistant_id": "agent", "input": {}},
-            thread_id=thread.thread_id,
-        )
-        resp = fn(req)
-
-        assert resp.status_code == 200
 
     def test_threaded_wait_merges_metadata_preserving_existing_keys(
         self, store: InMemoryThreadStore

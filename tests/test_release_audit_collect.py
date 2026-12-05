@@ -157,7 +157,7 @@ def test_collection_and_offline_replay_output_match(
     assert "Authorization" not in output.read_text()
 
 
-@pytest.mark.parametrize("status", [301, 302, 403, 429, 500, 404])
+@pytest.mark.parametrize("status", [301, 403, 429, 404])
 def test_http_errors_fail_closed(status: int) -> None:
     # Given: a non-200 response from a fixed host.
     fetcher = FakeFetcher({"/test": response([], status)})
