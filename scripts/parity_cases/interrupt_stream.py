@@ -15,7 +15,7 @@ from pydantic import JsonValue
 
 from .interrupt_graph import load_graph
 from .interrupt_native import INITIAL
-from .stream_frames import stream_frames, unsupported_version
+from .stream_frames import rejection_detail, stream_frames, unsupported_version
 
 if TYPE_CHECKING:
     from scripts.parity_report import fingerprint
@@ -61,7 +61,7 @@ def stream_parity(call: Transport, *, inspect_checkpoint: bool = True) -> dict[s
         explicit_version = "version" in signature(graph.stream).parameters
         supported = explicit_version or output_version == "v1"
         kwargs = {"version": output_version} if explicit_version else {}
-        versions[output_version] = "executed" if supported else "unsupported; HTTP 422 required"
+        hosted_checks: list[bool] = []
         thread = f"stream-{output_version}"
         config: dict[str, JsonValue] = {"configurable": {"thread_id": thread}}
         options: dict[str, JsonValue] = {
@@ -73,7 +73,9 @@ def stream_parity(call: Transport, *, inspect_checkpoint: bool = True) -> dict[s
             label = f"{output_version}:{decision}"
             status, body = call("stream", {"input": deepcopy(INITIAL), **options})
             if not supported:
-                comparisons[f"{label}:unsupported-version"] = unsupported_version(status, body)
+                rejected = unsupported_version(status, body)
+                comparisons[f"{label}:unsupported-version"] = rejected
+                hosted_checks.append(rejected)
                 continue
             direct = list(graph.stream(deepcopy(INITIAL), config, stream_mode="updates", **kwargs))
             pending = graph.get_state(config)
@@ -105,12 +107,14 @@ def stream_parity(call: Transport, *, inspect_checkpoint: bool = True) -> dict[s
                 )
             if valid:
                 interrupts[0]["id"] = saved.id
-            comparisons[f"{label}:pause"] = fingerprint(events) == fingerprint(
+            paused = status == 200 and fingerprint(events) == fingerprint(
                 [
                     *[{"event": "data", "data": part} for part in expected],
                     {"event": "end", "data": {}},
                 ]
             )
+            comparisons[f"{label}:pause"] = paused
+            hosted_checks.append(paused)
             if output_version == "v1" and decision is True:
                 invalid: dict[str, dict[str, JsonValue]] = {
                     "missing": {},
@@ -122,8 +126,20 @@ def stream_parity(call: Transport, *, inspect_checkpoint: bool = True) -> dict[s
                     },
                 }
                 for name, envelope in invalid.items():
-                    rejected, _ = call("stream", {**options, **envelope})
-                    comparisons[f"reject:{name}"] = rejected == 422
+                    rejected, detail = call("stream", {**options, **envelope})
+                    expected_error: JsonValue = [
+                        {
+                            "loc": ["input"] if name == "missing" else ["body", "command"],
+                            "type": "missing"
+                            if name in ("missing", "empty-command")
+                            else "value_error"
+                            if name == "null-resume"
+                            else "extra_forbidden",
+                        }
+                    ]
+                    comparisons[f"reject:{name}"] = (
+                        rejected == 422 and rejection_detail(detail) == expected_error
+                    )
                 if inspect_checkpoint:
                     comparisons["rejection_preserves_pending_fields"] = checkpoint_matches(
                         call, thread, [identity]
@@ -137,17 +153,25 @@ def stream_parity(call: Transport, *, inspect_checkpoint: bool = True) -> dict[s
                 )
             )
             actual = stream_frames(body) if status == 200 else []
-            comparisons[f"{label}:resume"] = fingerprint(actual) == fingerprint(
+            completed = status == 200 and fingerprint(actual) == fingerprint(
                 [
                     *[{"event": "data", "data": part} for part in json.loads(json.dumps(resumed))],
                     {"event": "end", "data": {}},
                 ]
             )
+            comparisons[f"{label}:resume"] = completed
+            hosted_checks.append(completed)
             if inspect_checkpoint:
                 final = graph.get_state(config)
                 comparisons[f"{label}:final"] = state_matches(
                     call, thread, {"values": final.values, "next": list(final.next)}
                 ) and checkpoint_matches(call, thread, [])
+        versions[output_version] = {
+            "upstream": "supported" if supported else "unsupported",
+            "hosted": ("executed" if supported else "rejection-confirmed")
+            if all(hosted_checks)
+            else "failed",
+        }
     if inspect_checkpoint:
         status, _ = call(
             "stream",

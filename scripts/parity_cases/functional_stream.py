@@ -26,7 +26,7 @@ def compare_stream(
     for output_version in ("v1", "v2"):
         explicit_version = "version" in signature(graph.stream).parameters
         supported = explicit_version or output_version == "v1"
-        versions[output_version] = "executed" if supported else "unsupported; HTTP 422 required"
+        hosted_checks: list[bool] = []
         kwargs = {"version": output_version} if explicit_version else {}
         config: dict[str, JsonValue] = {
             "configurable": {"thread_id": f"functional-stream-{output_version}"}
@@ -41,16 +41,24 @@ def compare_stream(
             status, body = call("stream", payload)
             key = f"{output_version}:{label}"
             if not supported:
-                comparisons[f"{key}:unsupported-version"] = unsupported_version(status, body)
+                rejected = unsupported_version(status, body)
+                comparisons[f"{key}:unsupported-version"] = rejected
+                hosted_checks.append(rejected)
                 continue
             direct = list(graph.stream(value, config, stream_mode="values", **kwargs))
             expected: list[JsonValue] = [
                 {"event": "data", "data": part} for part in json.loads(json.dumps(direct))
             ]
             expected.append({"event": "end", "data": {}})
-            comparisons[key] = status == 200 and fingerprint(stream_frames(body)) == fingerprint(
-                expected
-            )
+            completed = status == 200 and fingerprint(stream_frames(body)) == fingerprint(expected)
+            comparisons[key] = completed
+            hosted_checks.append(completed)
+        versions[output_version] = {
+            "upstream": "supported" if supported else "unsupported",
+            "hosted": ("executed" if supported else "rejection-confirmed")
+            if all(hosted_checks)
+            else "failed",
+        }
         invalid: dict[str, dict[str, JsonValue]] = {
             "missing": {},
             "both": {"input": None, "command": {"resume": False}, "config": config},

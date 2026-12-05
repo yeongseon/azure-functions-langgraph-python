@@ -96,6 +96,36 @@ def test_adapter_version_rejection_is_not_the_upstream_oracle(
     assert (
         result["comparisons"]["v2:True:pause" if scenario == "interrupt" else "v2:scalar"] is False
     )
+    assert result["versions"]["v2"] == {"upstream": "supported", "hosted": "failed"}
+    assert result["versions"]["v1"] == {"upstream": "supported", "hosted": "executed"}
+
+
+@pytest.mark.parametrize("reason", ["unrelated", "unsanitized"])
+def test_interrupt_unrelated_rejection_cannot_certify_command_validation(
+    approval: ModuleType, reason: str
+) -> None:
+    # Given real pause/resume execution with only the six malformed refusals replaced.
+    call = approval.handler_transport()
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = call(operation, payload)
+        if operation == "stream" and status == 422 and payload.get("version") == "v1":
+            response = json.loads(body)
+            if reason == "unrelated":
+                response["detail"] = [{"loc": ["version"], "type": "literal_error"}]
+            else:
+                response["detail"][0]["input"] = "private-command"
+            return status, json.dumps(response)
+        return status, body
+
+    # When diagnostics classify rejection evidence independently of valid resumes.
+    result = approval.stream_parity(corrupt)
+
+    # Then valid execution stays intact but none of the false refusals certifies validation.
+    assert result["comparisons"]["v1:True:resume"] is True
+    assert result["outcome"] == "fail"
+    refusals = [value for key, value in result["comparisons"].items() if key.startswith("reject:")]
+    assert refusals == [False] * 6
 
 
 @pytest.mark.parametrize("answer", [False, 0])
