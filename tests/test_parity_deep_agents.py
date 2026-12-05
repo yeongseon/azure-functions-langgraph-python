@@ -72,6 +72,8 @@ def test_malformed_hosted_file_time_cannot_pass(
         "2026-12-05T12:00:00+12:99",
         "2026-12-05T12:00:00+0:00",
         "2026-12-05T12:00:00-5:00",
+        "2026-12-05T12:00:00-24:00",
+        "2026-12-05T12:00:00+00:60",
     ],
 )
 def test_malformed_utc_offset_cannot_pass(
@@ -93,6 +95,35 @@ def test_malformed_utc_offset_cannot_pass(
     # When collecting parity, then invalid offset syntax is rejected with explicit error.
     with pytest.raises(ValueError, match="invalid UTC offset syntax"):
         deep.run(corrupt)
+
+
+@pytest.mark.parametrize("field", ["created_at", "modified_at"])
+@pytest.mark.parametrize(
+    "valid_timestamp",
+    [
+        "2026-12-05T12:00:00Z",
+        "2026-12-05T12:00:00+05:30",
+    ],
+)
+def test_valid_complete_timestamps_normalize_correctly(
+    deep: ModuleType, field: str, valid_timestamp: str
+) -> None:
+    # Given real handlers with valid, complete UTC offset timestamps in hosted output.
+    original = deep.handler_transport(deep.graph())
+
+    def set_timestamp(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = original(operation, payload)
+        if operation == "invoke":
+            result = json.loads(body)
+            result["output"]["files"][deep.FILE][field] = valid_timestamp
+            body = json.dumps(result)
+        return status, body
+
+    # When collecting parity, then valid timestamps are accepted and normalized.
+    evidence = deep.run(set_timestamp)
+    assert evidence.outcome == "pass"
+    # Verification: the timestamp was normalized to the sentinel value
+    assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
 
 
 @pytest.mark.parametrize(
