@@ -283,7 +283,8 @@ The existing clean-install certifier consumes the seven-case manifest when
 **Quickstart calculator with an explicitly substituted fake model**, plus a
 [Functional API task comparison](testing-functional-task.md) with candidate
 local-host evidence on minimum and current LangGraph, plus interrupt/resume
-with candidate local-host evidence on current LangGraph only, and
+as four separately reported contracts (see
+[the interrupt contract split](#interrupt-contract-split-1160)), and
 the [official updates/v2 streaming case](testing-streaming-parity.md) across
 buffered SSE and true HTTP streaming. It never
 deploys to Azure or calls a provider. Every `parity-summary.json` records Azure
@@ -292,8 +293,9 @@ manifest evidence is never promoted to evidence for the current wheel.
 
 The default parity selection includes Functional API; wheels lacking the opt-in
 native JSON contract still emit blocked evidence and fail the aggregate.
-The existing published and candidate CI jobs instead select an explicit roster:
-`official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel`.
+The existing published and candidate CI jobs instead select an explicit roster per artifact lane.
+Published: `official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel`.
+Candidate: those four plus `official_langgraph_functional official_langgraph_interrupt`.
 Each runs `--dependencies minimum` and `--dependencies current` in isolated installs.
 The minimum lane reuses the compatibility constraints `langgraph==1.0.0` and
 `langgraph-prebuilt<1.0.9`; current resolves `langgraph>=1.0,<2.0`.
@@ -303,20 +305,14 @@ it remains `blocked`, never verified. A new blocker on current dependencies fail
 Parallel Send must pass both lanes. Candidate streaming additionally requires the
 existing nested fake-model comparisons, even when the official v2 driver is blocked.
 The published roster retains its legacy streaming contract, not candidate-only modes.
+Functional API and the interrupt invoke/resume contract (with its per-version stream
+diagnostics) pass on both candidate dependency lanes and are candidate-only: the
+installed published wheel lacks native `command.resume` and the `native_json` opt-in
+(see [the split section](#interrupt-contract-split-1160)). The separately selectable
+`official_langgraph_interrupt_v3` event contract is never in a roster, so a missing
+upstream v3 driver cannot fail the roster, and a passing invoke is never v3 evidence.
 These CI commands exercise installed handlers, not Core Tools; local-host evidence
 is collected separately with `--local-host`.
-The candidate runs recorded below passed Functional API on both lanes, but
-interrupt/resume was blocked on minimum. Adding `official_langgraph_functional`
-to only the **candidate** roster is a follow-up under #1111, dependent on #1177's
-policy distinguishing candidate and published selections; published-roster
-promotion requires separate published-wheel evidence.
-The older published example pin lacks the required opt-in. This change leaves
-the roster and policy to their coordinating owner; #1120 is historical closed work.
-No policy exception accepts the interrupt blocker.
-The minimum interrupt probe now records a distinct legacy-invoke diagnostic on
-1.0.0 after the exact execution-probed unsupported-v3 error. Successful invoke
-diagnostics do not satisfy requested v3 evidence or change the nonzero aggregate.
-Consequently interrupt/resume is not added to the CI roster.
 Interrupt resume is unverified when not selected; the report does not promote
 separate registered-handler evidence to verification for that run.
 Every accepted result must also match its resolved dependency lane: minimum
@@ -518,18 +514,12 @@ required in both lanes: output/reducer multiplicity, state and causal phases.
 
 `parity_policy.CI_ROSTER` is keyed by artifact lane (`published`, `candidate`),
 and `_parse_upstream_arguments` enforces exact selection for `args.lane`.
-Both entries currently contain Basic, calculator, streaming and Send. For a
-**candidate-only** Functional/interrupt addition, keep the published entry unchanged
-and add a case only to the candidate
-entry only once its required minimum/current evidence policy is implemented.
-Update both candidate `CERTIFY_ARGS` steps in `ci-test.yml`, not the published
-steps, and update `test_ci_commands_preserve_complete_parity_selection` to assert
-the per-job roster. The parser regression already proves candidate-only promotion
-cannot alter published selection. Retain fail-hard step checks (no skipping except cancellation) and exact
-current/minimum lane assertion. Extend the missing-case parser tests for both
-artifact lanes; never replace exact roster equality with subset acceptance or
-allow the aggregate to ignore unselected/missing required reports. This is the
-handoff path for #1178, not a promotion of either case in this change.
+The published entry has Basic, calculator, streaming and Send; the candidate entry
+adds Functional API and interrupt/resume. The two candidate `CERTIFY_ARGS` steps in
+`ci-test.yml` carry the candidate set, the published steps are unchanged, and
+`test_ci_commands_preserve_complete_parity_selection` asserts the per-job roster.
+The missing-case parser tests cover both artifact lanes; exact roster equality is
+never replaced by subset acceptance.
 
 The separate upstream `stream_events(version="v3")` probe raises
 `NotImplementedError` on 1.0.0. On 1.2.25 it yields three `values` protocol events
@@ -552,6 +542,11 @@ the Send graph. Stream resume/Functional evidence remains in its separate sectio
 disconnect/cancellation remains reserved work under #818.
 
 #### Official interrupt and resume local findings
+
+The findings below, including the legacy-invoke diagnostic and the statement that
+minimum interrupt/resume is blocked, were recorded before the
+[contract split](#interrupt-contract-split-1160); that section supersedes them for
+the invoke comparison, the roster and the v3 handling.
 
 **Stream evidence follow-up (#1114/#1115), initial run 2026-12-04 UTC,
 reviewed reruns 2026-12-05 UTC:** candidate
@@ -634,59 +629,68 @@ keys/logs/storage. Local reports were under `.evidence-current/` and
 `.evidence-minimum/` in the evidence worktree; these temporary paths are not durable
 artifacts. The exact wheel identity and scoped results above survive worktree cleanup.
 **Published-wheel: not run. Azure: not run, no authorization.** Interrupt roster
-promotion remains unjustified under the existing v3 policy; passing supplemental
-diagnostics do not turn the minimum blocked result into a pass.
+promotion was deferred then; the contract split below now promotes the invoke/resume
+contract (candidate only) and keeps v3 separate.
 
-**Minimum-driver boundary (#1160), 2026-12-04:** the approval graph, nodes,
-schema and `InMemorySaver` remain unchanged. Both minimum-lane transport reports
-retain `outcome="blocked"`, `comparisons={"complete":false}` and the exact observation
-`blocked: compiled approval graph does not implement stream_events(version='v3')`.
-Only this execution-probed error on exactly 1.0.0 enables
-`diagnostics.legacy_invoke`: a separately labeled comparison using
-`invoke(Command(resume=...))`, **not v3 event parity**. Missing methods, malformed
-v3 interrupts, unrelated exceptions and newer versions do not activate this path.
-The unrelated ordinary-dictionary output-status probe no longer gates Command
-execution; actual initial invoke and saved-state comparisons protect their own
-contracts instead.
+#### Interrupt contract split (#1160)
 
-The updated harness was run with candidate `0.16.0` built at base `a38defa`,
-SHA-256 `cbbaeec6431852944b0f3b4ab3a16f217123a00661c945a8c17bfd16316f5b5e`.
-No runtime package source changed. Python `3.11.15`, Core Tools `4.8.0`, Azurite
-`3.35.0`, azure-functions `1.26.0`, langchain-core `1.9.0` and Pydantic `2.14.4`
-were used. These are LangGraph lanes, not all-package dependency floors.
+The interrupt case reports four independent contracts. The approval graph, nodes,
+schema and `InMemorySaver` are unchanged; no second runner or example exists.
 
-| Lane | Native versus installed handler and Core Tools | Aggregate |
-| --- | --- | --- |
-| Minimum: LangGraph `1.0.0`, prebuilt `1.0.8`, checkpoint `2.1.2`, SDK `0.2.15` | Legacy invoke diagnostic passes all six comparisons; requested v3 remains blocked | Nonzero, intentionally incomplete |
-| Current: LangGraph `1.2.25`, prebuilt `1.1.3`, checkpoint `4.3.2`, SDK `0.4.14` | Original v3-driven output/state comparison passes all six comparisons; no legacy diagnostic | Zero |
+| Contract | Selection | What it compares | Missing upstream support |
+| --- | --- | --- | --- |
+| Invoke and `Command(resume=...)` | `official_langgraph_interrupt` (`outcome`) | Native `invoke` and `invoke(Command(resume=...))` versus hosted `invoke` and `command.resume`: both decisions, structured interrupt value and own checkpoint-stable ID, pending and final state, next nodes, same-thread resume and wrong-thread isolation, invalid or missing resume envelopes, node re-entry, type-preserving fingerprints | Never needs `stream_events`; no version or message gating |
+| Per-version streaming | same selection, `diagnostics.streams` | Output version 1 and, where the installed LangGraph accepts it, version 2 stream pause and resume; unsupported v2 is a rejection, never executed and never replaced by v1 | Reported as its own pass/fail; the CI roster requires it to pass |
+| Upstream v3 events | `official_langgraph_interrupt_v3` (explicit only) | Native `stream_events(version="v3")` initial and resume versus the hosted result | Probe-backed `blocked` (nonzero) when `stream_events` is absent or unsupported; supported but failing or an unexpected error fails |
+| Hosted HTTP v3 | recorded in both reports as `diagnostics.http_v3_events` | `/stream` with `version="v3"` is rejected (422) | Always **unsupported**: there is no native HTTP v3 contract, so it is never verified or inferred |
 
-Both executable comparisons cover approved/rejected decisions, structured prompts,
-each execution's nonempty interrupt ID against its own pending checkpoint,
-pending values/next, returned and saved final values, empty final next, wrong-thread
-preservation and one approval-node re-entry. IDs are not compared across executions.
-State and trace HTTP statuses must now also succeed. Returned thread metadata,
-wrong-thread rejection, historical replay and ordinary-input graph execution remain
-outside these comparisons. Native resume uses the same graph/checkpointer as its
-initial interrupt. Corruption tests exercise both drivers rather than skipping all
-comparisons when v3 is unavailable.
+`policy.require_interrupt_contract` rejects a v3 report whose driver is not
+`stream_events(version='v3')`, an invoke report whose driver is not
+`invoke(Command(resume=...))`, an invoke report with a failed stream diagnostic, and
+any report that does not record HTTP v3 as unsupported. The report row
+`contracts` shows the four statuses; selecting only the invoke case leaves v3 as
+`not requested`, while selecting the v3 case on a lane without the driver stays
+`blocked` and fails the aggregate. The earlier legacy-invoke diagnostic that
+followed an exact blocker message on LangGraph 1.0.0 is removed: the invoke contract
+is now its own result.
 
-The successful diagnostic/current comparison fingerprint is
-`ffcc9e93745fb33785cb33c1654b3abf0f1ac73cf3eb66dd1aa0a53987e203e7`.
-Minimum top-level fingerprints still describe empty v3 observations, not the
-diagnostic comparison. No policy exception accepts this blocker: aggregation
-remains false even with successful legacy evidence and all requested files present.
-An unrelated blocker also fails. The unchanged aggregate stops at the blocked
-handler report; inspect each transport report for its diagnostic. Reports are
-producer assertions, not cryptographic attestations.
+**Evidence, 2026-12-05 UTC**, candidate wheel built from this branch with
+`make build` (`azure_functions_langgraph-0.16.0`, SHA-256
+`9892920bce2291c0205e232a7f7f83fbbf4c5ea45e27bcb12cc706b191f07104`, no runtime
+source change from main `d3e0bb5`), Python `3.11.15`, Core Tools `4.8.0`,
+Azurite `3.35.0`, adapter imported from site-packages, owned host and emulator
+groups stopped afterwards:
 
-The local runs used `make certify-examples-candidate` with this wheel and
-`--parity --dependencies minimum|current --examples official_langgraph_interrupt
---local-host`. Minimum used host/storage ports `17764`/`18260`, current used
-`17774`/`18270`, with fresh output directories. Baseline reproduction used the same
-minimum command before edits and produced no scenario diagnostics. The existing
-runner checked installed imports and matched worker inventories, then stopped
-its owned host/emulator groups and removed temporary keys/logs/storage. No Azure,
-published-wheel, HTTP v3 route, Durable restart or exactly-once evidence is added.
+| Lane | Versions | Invoke / resume | Streams | Upstream v3 events | Hosted HTTP v3 |
+| --- | --- | --- | --- | --- | --- |
+| Exact declared floor | LangGraph `1.0.0`, prebuilt `1.0.1`, checkpoint `2.1.2`, langchain-core `0.3.67`, SDK `0.2.2`, Pydantic `2.7.4`, azure-functions `1.21.0`, LangSmith `<0.15` (`0.14.17`); `pip check` clean | pass: handler and Core Tools | v1 pass; v2 rejected | blocked: `blocked: pinned approval driver requires graph.stream_events(version='v3')` | unsupported |
+| Resolver-selected minimum | LangGraph `1.0.0`, prebuilt `1.0.8`, checkpoint `2.1.2`, SDK `0.2.15`, langchain-core `1.9.1`, Pydantic `2.14.4` | pass: handler and Core Tools | v1 pass (29 checks); v2 rejected | blocked: `blocked: compiled approval graph does not implement stream_events(version='v3')` (nonzero when requested) | unsupported |
+| Current | LangGraph `1.2.25`, prebuilt `1.1.3`, checkpoint `4.3.2`, SDK `0.4.14`, langchain-core `1.9.1`, Pydantic `2.14.4` | pass: handler and Core Tools | v1 and v2 pass (44 checks) | pass: handler and Core Tools | unsupported |
+
+The exact-floor environment is built from `pyproject.toml` floors with the same
+constraints as the `minimum-dependencies` CI job (`azure-functions==1.21.0`,
+`langgraph==1.0.0`, `langgraph-sdk==0.2.2`, `langchain-core==0.3.67`,
+`pydantic==2.7.4`, `langsmith<0.15`, plus `langgraph-prebuilt<1.0.9`), then the built wheel with
+`--no-deps`; `certify_upstream_examples.py --parity` and
+`certify_upstream_host.py --parity` were run from that interpreter. The same suite
+in `tests/test_parity_interrupt_resume.py` runs in the existing minimum-dependencies
+job. On the exact floor and on the resolver-selected minimum (LangGraph `1.0.0`),
+every invoke-contract case executes, but each `v3-events` parametrization skips
+because the compiled graph has no `stream_events(version='v3')` driver (the skip is
+limited to the two recorded blocker reasons; any other blocker fails). The
+true-streaming stream-parity cases (`true_streaming=True`) skip when the
+`azurefunctions-extensions-http-fastapi` extension is not installed and execute when it
+is; the buffered-SSE cases always execute. On current LangGraph nothing skips for v3. No dependency floor was raised and no adapter
+defect appeared.
+
+The published-wheel lane resolves adapter `0.14.2` from the unchanged example
+requirements pin. It predates explicit `command.resume`, stream resume and the
+`native_json` opt-in, so its interrupt invoke comparison and Functional registration
+fail or block honestly. That is why the published roster does not list either case.
+
+Only the following claims are made: local-host and installed-handler evidence for
+these lanes. Azure, published-wheel parity, historical replay, exactly-once effects
+and Durable restart are not covered.
 
 **Earlier evidence (before the diagnostic path):**
 

@@ -29,8 +29,6 @@ def test_incomplete_stream_cannot_certify_evidence(
     # Given a real handler with only framing or the resume error payload corrupted.
     module = approval if scenario == "interrupt" else functional
     call = module.handler_transport()
-    monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
-    monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
 
     def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
         status, body = call(operation, payload)
@@ -51,14 +49,17 @@ def test_incomplete_stream_cannot_certify_evidence(
             )
         return status, body
 
-    # When evidence is generated, then malformed SSE fails without erasing the v3 blocker.
+    # When evidence is generated, malformed SSE fails only the stream contract.
     evidence = module.run(corrupt)
     assert evidence.diagnostics["streams"]["outcome"] == "fail"
     comparison = "v1:continuation" if scenario == "functional" else "v1:True:resume"
     assert evidence.diagnostics["streams"]["comparisons"][comparison] is False
     if scenario == "interrupt":
-        assert evidence.outcome == "blocked"
-        assert evidence.blocked_reason == approval.V3_UNSUPPORTED
+        assert evidence.outcome == "pass"
+        with pytest.raises(RuntimeError, match="per-version stream"):
+            importlib.import_module("parity_policy").require_interrupt_contract(
+                evidence.model_dump(mode="json")
+            )
 
 
 @pytest.mark.parametrize("scenario", ["interrupt", "functional"])

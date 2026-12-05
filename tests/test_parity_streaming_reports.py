@@ -62,26 +62,45 @@ def _assert_ci_roster(workflow: dict[str, Any]) -> None:
             assert "\n" not in argument
             tokens = shlex.split(argument.removeprefix("CERTIFY_ARGS="))
             assert "--ci-roster" in tokens
-            assert {token for token in tokens if token.startswith("official_langgraph_")} == {
+            published = {
                 "official_langgraph_basic",
                 "official_langgraph_calculator",
                 "official_langgraph_parallel",
                 "official_langgraph_streaming",
             }
+            candidate = published | {
+                "official_langgraph_functional",
+                "official_langgraph_interrupt",
+            }
+            assert {token for token in tokens if token.startswith("official_langgraph_")} == (
+                candidate if job == "examples-candidate-wheel" else published
+            )
             lanes.append(tokens[tokens.index("--dependencies") + 1])
         assert sorted(lanes) == ["current", "minimum"]
 
 
 @pytest.mark.parametrize(
-    "omitted", [None, "official_langgraph_parallel", "official_langgraph_streaming"]
+    "lane,omitted",
+    [
+        ("published", None),
+        ("published", "official_langgraph_parallel"),
+        ("published", "official_langgraph_streaming"),
+        ("candidate", None),
+        ("candidate", "official_langgraph_interrupt"),
+        ("candidate", "official_langgraph_functional"),
+    ],
 )
-def test_ci_roster_rejects_missing_cases(streaming: ModuleType, omitted: str | None) -> None:
+def test_ci_roster_rejects_missing_cases(
+    streaming: ModuleType, lane: str, omitted: str | None
+) -> None:
     runner = importlib.import_module("certify_primary_examples")
     policy = importlib.import_module("parity_policy")
-    arguments = ["published", "--parity", "--ci-roster", "--output-dir", "/unused", "--examples"]
-    arguments.extend(sorted(policy.CI_ROSTER["published"] - {omitted}))
+    arguments = [lane, "--parity", "--ci-roster", "--output-dir", "/unused"]
+    if lane == "candidate":
+        arguments += ["--wheel", "/unused.whl"]
+    arguments += ["--examples", *sorted(policy.CI_ROSTER[lane] - {omitted})]
     if omitted is None:
-        assert set(runner.parse_args(arguments).examples) == policy.CI_ROSTER["published"]
+        assert set(runner.parse_args(arguments).examples) == policy.CI_ROSTER[lane]
     else:
         with pytest.raises(SystemExit):
             runner.parse_args(arguments)

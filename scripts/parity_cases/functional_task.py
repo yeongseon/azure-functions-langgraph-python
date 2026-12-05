@@ -6,6 +6,7 @@ from collections.abc import Callable
 import hashlib
 from inspect import signature
 import json
+import os
 from pathlib import Path
 import shutil
 from types import ModuleType
@@ -217,7 +218,10 @@ def run(call: Transport | None = None) -> Evidence:
         blocked_reason=None if supported else "installed wheel lacks native_json registration",
         comparisons=comparisons,
         fingerprints={"native": fingerprint(expected_hosted), "hosted": fingerprint(hosted)},
-        environment=environment(),
+        environment={
+            **environment(),
+            "artifact_lane": os.environ.get("AFLG_PARITY_LANE", "candidate"),
+        },
         source_diff="Only copyright/source attribution header added; same fixture in both lanes.",
         source_sha256=SOURCE_SHA256,
         model="none; upstream deterministic arithmetic, no substitution",

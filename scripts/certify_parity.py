@@ -30,6 +30,7 @@ from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph.protocols import LangGraphLike
 
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
+INTERRUPT_EXAMPLES = ("official_langgraph_interrupt", "official_langgraph_interrupt_v3")
 
 if TYPE_CHECKING:
     from parity_cases.deep_agents import DeepEvidence
@@ -149,7 +150,7 @@ def payloads(example: str) -> list[dict[str, JsonValue]]:
         from parity_cases.functional_task import payloads as functional_payloads
 
         return functional_payloads()
-    if example == "official_langgraph_interrupt":
+    if example in INTERRUPT_EXAMPLES:
         from parity_cases.interrupt_resume import payloads as interrupt_payloads
 
         return interrupt_payloads()
@@ -268,10 +269,10 @@ def run(example: str, call: Transport | None = None) -> Evidence | AgentEvidence
         from parity_cases.functional_task import run as run_functional
 
         return run_functional(call)
-    if example == "official_langgraph_interrupt":
-        from parity_cases.interrupt_resume import run as run_interrupt
+    if example in INTERRUPT_EXAMPLES:
+        from parity_cases import interrupt_resume
 
-        return run_interrupt(call)
+        return (interrupt_resume.run_v3 if example.endswith("_v3") else interrupt_resume.run)(call)
     if example == "official_langgraph_streaming":
         from parity_cases.streaming_updates import run as streaming_run
 

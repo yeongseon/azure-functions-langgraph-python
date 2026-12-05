@@ -25,21 +25,22 @@ both lanes after candidate installed-wheel Core Tools comparisons passed. Candid
 streaming requires separate nested fake-model implicit/v1 traces on minimum and
 implicit, version 1 and version 2 traces on current. The official minimum v2 result remains blocked.
 CI roster runs are installed-handler evidence, not local-host or Azure evidence.
-Postgres conversation memory, Functional API tasks and interrupt resume are not
-added to this roster by the streaming/Send work.
+Postgres conversation memory is not part of this roster. Functional API tasks and
+interrupt resume are added to the **candidate** roster only (see below).
 
-Candidate `0.16.0` built from main `ec1f614` was additionally checked under
-Core Tools on 2026-12-04: Functional API passed minimum and current LangGraph;
-interrupt/resume passed current but was blocked by the missing native v3 driver
-on minimum. The CI roster/policy remains unchanged here; Functional API now
-has candidate evidence for a roster follow-up under #1111, dependent on #1177's
-policy distinguishing candidate and published selections. This is not automatic
-published promotion or the historical closed #1120. See [the current stream artifact record](testing-functional-task.md#stream-artifact-follow-up)
-and [minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
-The #1160 follow-up now records separate legacy-invoke diagnostics on minimum
-LangGraph. They passed installed-handler and Core Tools comparisons without
-changing the graph or `InMemorySaver`; they are not v3 event parity. The exact v3
-blocker and failing aggregate remain, so the CI parity gate roster is unchanged.
+Candidate `0.16.0` built from main `ec1f614` was first checked under Core Tools on
+2026-12-04, when interrupt/resume was blocked on minimum because the v3 event driver
+was coupled to the invoke comparison. The interrupt case now reports four
+independent contracts ([split](testing.md#interrupt-contract-split-1160)): basic
+invoke and `Command(resume=...)` versus hosted `command.resume`, output version 1 and 2
+streams, upstream v3 events (separate `official_langgraph_interrupt_v3` selection,
+blocked where `stream_events` is absent) and hosted HTTP v3 (**unsupported**, not
+verified). The invoke contract passes on the exact declared floor, the
+resolver-selected minimum and current lanes. Functional API and the interrupt
+invoke/stream contract are in the **candidate** CI roster only; the published wheel
+(`0.14.2` from the example pin) predates native resume and `native_json`, so the
+published roster is unchanged. See [the stream artifact record](testing-functional-task.md#stream-artifact-follow-up)
+and [#1160](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 
 ## Native HTTP API boundary
 
@@ -119,8 +120,9 @@ make certify-examples-candidate WHEEL=/path/to/candidate.whl \
   CERTIFY_ARGS='--parity --examples official_langgraph_functional official_langgraph_interrupt --dependencies current --local-host --host-port 17581 --storage-port 18610 --output-dir /path/to/evidence'
 ```
 
-Choose free ports. Minimum v3 remains blocked; successful v1 stream diagnostics
-do not substitute for v3 or promote the roster. Interrupt IDs are checked against
+Choose free ports. Request the separate `official_langgraph_interrupt_v3`
+selection to probe upstream v3 events; it is blocked on LangGraph without the driver
+and never replaced by invoke or v1 stream results. Interrupt IDs are checked against
 each run's checkpoint, not equated across independent executions. No historical
 replay, exactly-once effects, restart persistence, new published-wheel evidence or
 Azure certification is claimed. See [wire migration](usage.md#stream-input-and-resume-migration).
@@ -141,8 +143,8 @@ v2 or resume evidence. See the [lane policy](testing-streaming-parity.md#what-is
 | `basic-stategraph` | [Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx) (`42bc913`) | None (deterministic `AIMessage`) / stateless | Azure verified | Historical published `0.14.2` on Flex Consumption (`koreacentral`, 2026-11-26, exact deployed packages uncaptured); local wheel `0.14.2` and unit tests | HTTP JSON dict input replaces native `HumanMessage`; buffered SSE instead of incremental delivery | Single Flex plan/region historical check; no persistence or authenticated thread ownership |
 | `calculator-tools` | [Quickstart calculator](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx) (`e54c90a`) | Anthropic `claude-sonnet-4-6` / stateless | unverified | None for original Anthropic execution; local fake-model test in `tests/test_shared_parity.py` (`substituted-partial`) | Model substituted with deterministic fake in test lane; interactive driver removed | Original provider unverified pending authorized Anthropic credentials; fake-model test is not provider parity |
 | `conversation-postgres` | [Add memory (Postgres sync)](https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx) (`15c95b5`) | Anthropic `claude-haiku-4-5-20251001` / `PostgresSaver` | blocked | None for original Postgres/Anthropic run; separate adaptation with fake model and Azure Blob checkpointer exists | Model replaced with deterministic fake; backend replaced with Azure Blob Saver; `stream_events` replaced with invoke | Blocked: no configured PostgreSQL service or authorized Anthropic access; adaptation does not establish Postgres parity |
-| `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools current `1.2.25` invoke and output version 1 and 2 streams; minimum `1.0.0` legacy invoke/v1 stream diagnostics (2026-12-04 UTC); `docs/testing.md` | Interactive driver removed; explicit HTTP `command.resume`; scoped ID normalization; minimum diagnostics never replace v3 evidence | Minimum v3 blocked and aggregate fails (#1160); v2 rejected on minimum; returned thread metadata/replay not verified; no cross-execution ID equality or HTTP v3/history route; published-wheel and Azure not run |
-| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools invoke and scalar/null streams on minimum `1.0.0` (v1) and current `1.2.25` (output versions 1 and 2), 2026-12-04 UTC; `docs/testing-functional-task.md` | Entrypoint registered directly with opt-in `native_json=True`; scalar JSON payload; full type-sensitive stream comparison | Opt-in required; minimum v2 rejected; completed same-thread continuation only, no hosted historical replay/task-write inspection; candidate-only roster follow-up depends on #1177's candidate/published policy distinction, not applied here; published-wheel and Azure not run |
+| `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0`: invoke/`command.resume` passes on the exact declared floor, resolver-selected minimum and current; v1 streams everywhere, v2 on current (2026-12-05 UTC); `docs/testing.md#interrupt-contract-split-1160` | Interactive driver removed; explicit HTTP `command.resume`; scoped ID normalization; upstream v3 events are a separate selection | Upstream v3 events blocked where `stream_events` is absent (separate selection, nonzero when requested); hosted HTTP v3 unsupported; v2 rejected on minimum; returned thread metadata/replay not verified; candidate roster only, published wheel `0.14.2` cannot exhibit it; Azure not run |
+| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools invoke and scalar/null streams on minimum `1.0.0` (v1) and current `1.2.25` (output versions 1 and 2), 2026-12-04 UTC; `docs/testing-functional-task.md` | Entrypoint registered directly with opt-in `native_json=True`; scalar JSON payload; full type-sensitive stream comparison | Opt-in required; minimum v2 rejected; completed same-thread continuation only, no hosted historical replay/task-write inspection; candidate CI roster only (published `0.14.2` lacks `native_json`); Azure not run |
 | `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | [Candidate 0.16.0 installed handlers and both Core Tools transports](testing.md#streaming-and-send-candidate-evidence-2026-12-05) (2026-12-05): current 1.2.25 v2 passes; minimum 1.0.0 v2 blocked with separate v1 delivery. Published 0.14.2 handlers and both hosts pass the distinct v1 contract on both dependency lanes | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp`; supplemental nested messages/tool-call chunks use a fake model | Local only; no Azure evidence. Published v1 never substitutes for candidate v2; no original-provider tokens or HTTP v3 support |
 | `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | local-host verified | Candidate 0.16.0 and published 0.14.2 installed handlers and buffered Core Tools on LangGraph 1.0.0 and 1.2.25; both CI rosters include Send | Unchanged pinned graph registered under `LangGraphApp` and invoked with JSON input | Causal phases and reducer membership, not sibling completion order; no nested Send graph or Azure evidence |
 

@@ -26,6 +26,10 @@ FIXTURES: Final = {
         "interrupt-original.txt",
         "4613f5a37c441c989a7376758aed7366346c81e5f79bf728bea32ff7d4f35cde",
     ),
+    "interrupt-v3-events": (
+        "interrupt-original.txt",
+        "4613f5a37c441c989a7376758aed7366346c81e5f79bf728bea32ff7d4f35cde",
+    ),
     "streaming-updates": (
         "streaming_updates.txt",
         "8e268abd9694744e2b54f851adc8736bc6c33c35896bb2456397ce57b88c82df",
@@ -40,17 +44,86 @@ STREAMING_INPUTS: Final = [
     {"input": value, "stream_mode": "updates", "version": "v2", "config": {}}
     for value in ({"topic": "ice cream"}, {"topic": 7})
 ]
+PUBLISHED_ROSTER: Final = frozenset(
+    {
+        "official_langgraph_basic",
+        "official_langgraph_calculator",
+        "official_langgraph_streaming",
+        "official_langgraph_parallel",
+    }
+)
+# The published wheel predates native command.resume and native_json registration, so only
+# candidate wheels can honestly exhibit these two cases. Upstream v3 events stay unselected.
 CI_ROSTER: Final = {
-    lane: frozenset(
-        {
-            "official_langgraph_basic",
-            "official_langgraph_calculator",
-            "official_langgraph_streaming",
-            "official_langgraph_parallel",
-        }
-    )
-    for lane in ("published", "candidate")
+    "published": PUBLISHED_ROSTER,
+    "candidate": PUBLISHED_ROSTER
+    | {"official_langgraph_functional", "official_langgraph_interrupt"},
 }
+
+
+INTERRUPT_CASES: Final = frozenset({"interrupt-resume", "interrupt-v3-events"})
+INVOKE_DRIVER: Final = "invoke(Command(resume=...))"
+
+
+def stream_contract_complete(streams: JsonValue) -> bool:
+    """A stream pass needs every expected per-version comparison, strictly true."""
+    if not isinstance(streams, dict) or streams.get("outcome") != "pass":
+        return False
+    versions = streams.get("versions")
+    comparisons = streams.get("comparisons")
+    if (
+        streams.get("checkpoint_inspection") is not True
+        or not isinstance(versions, dict)
+        or not isinstance(comparisons, dict)
+        or set(versions) != {"v1", "v2"}
+    ):
+        return False
+    expected = {"unauthorized", "rejection_preserves_pending_fields"}
+    expected |= {
+        f"reject:{name}"
+        for name in ("missing", "empty-command", "null-resume", "update", "goto", "graph")
+    }
+    for version, record in versions.items():
+        if not isinstance(record, dict):
+            return False
+        pair = (record.get("upstream"), record.get("hosted"))
+        if pair == ("supported", "executed"):
+            expected |= {
+                f"{version}:{decision}:{name}"
+                for decision in (True, False, 0)
+                for name in ("identity", "checkpoint", "pending", "pause", "resume", "final")
+            }
+        elif version == "v2" and pair == ("unsupported", "rejection-confirmed"):
+            expected |= {f"v2:{decision}:unsupported-version" for decision in (True, False, 0)}
+        else:
+            return False
+    if versions["v1"] != {"upstream": "supported", "hosted": "executed"}:
+        return False
+    return set(comparisons) == expected and all(value is True for value in comparisons.values())
+
+
+def require_interrupt_contract(evidence: dict[str, JsonValue]) -> None:
+    """Keep the invoke, per-version stream, upstream v3 and hosted v3 contracts distinct."""
+    diagnostics = evidence["diagnostics"]
+    checks = evidence["checks"]
+    if not isinstance(diagnostics, dict) or not isinstance(checks, dict):
+        raise RuntimeError("malformed interrupt contract evidence")
+    http_v3 = diagnostics.get("http_v3_events")
+    if (
+        not isinstance(http_v3, dict)
+        or http_v3.get("status") != "unsupported"
+        or http_v3.get("rejected") is not True
+    ):
+        raise RuntimeError("hosted HTTP v3 must be recorded as unsupported and rejected")
+    if evidence["outcome"] == "blocked":
+        return
+    driver = checks.get("native_driver")
+    streams = diagnostics.get("streams")
+    if evidence["case_id"] == "interrupt-resume":
+        if driver != INVOKE_DRIVER or not stream_contract_complete(streams):
+            raise RuntimeError("baseline invoke and per-version stream contracts must pass")
+    elif not (isinstance(driver, str) and driver.startswith("stream_events(version='v3')")):
+        raise RuntimeError("an invoke result is not upstream v3 event evidence")
 
 
 def required_comparisons(case_id: str, level: str) -> set[str]:

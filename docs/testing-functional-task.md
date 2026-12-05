@@ -94,14 +94,16 @@ removed temporary keys/logs/storage. Local `.evidence-current/` and
 **Azure: not run, no authorization.** Historical published failures below are not
 reclassified as current successes.
 
-Roster addition under #1111 is a follow-up, dependent on #1177's shared policy:
-its exact-roster check requires the policy to distinguish **candidate** and
-**published** selections before adding `official_langgraph_functional` to only
-the candidate dependency lanes. Complete-evidence checks remain required, with no
-blocker exception. Published selection still requires the selected published
-artifact to pass the opt-in contract. #1120 is historical closed work. This PR
-changes no roster or shared report/policy file; their coordinating owner handles
-the policy distinction and any justified addition.
+Roster addition under #1111: Functional API is now in the **candidate** CI roster
+only (see [testing.md](testing.md#interrupt-contract-split-1160)). It passed invoke
+(`native_json=True`) and handler-level stream input/resume on the minimum
+(LangGraph `1.0.0`, v1; v2 rejected) and current (output versions 1 and 2) candidate
+lanes, and on the exact declared dependency floor (LangGraph `1.0.0`,
+langchain-core `0.3.67`, SDK `0.2.2`, Pydantic `2.7.4`, azure-functions `1.21.0`)
+with Core Tools. The published roster is unchanged: the published wheel resolved from
+the example pin is `0.14.2`, which lacks the `native_json` registration opt-in, so it
+reports `blocked: installed wheel lacks native_json registration`. #1120 is
+historical closed work.
 
 ## Candidate local-host evidence, 2026-12-04
 
@@ -151,8 +153,9 @@ not because Functional API failed. Its summary retains Functional API as
 [interrupt evidence](testing.md#official-interrupt-and-resume-local-findings) and
 [focused minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 That earlier change left the explicit CI parity roster unchanged. Functional API
-itself passed both lanes; the current candidate-only roster recommendation is
-recorded above under #1111, not the historical closed #1120.
+itself passed both lanes and is now in the candidate-only roster (above); the
+interrupt blocker was an invoke-versus-v3 coupling that the
+[contract split](testing.md#interrupt-contract-split-1160) removed.
 
 The original reports remain locally in `/tmp/opencode/parity-1114-current/` and
 `/tmp/opencode/parity-1114-minimum/`, separate from the fresh rerun directories.
