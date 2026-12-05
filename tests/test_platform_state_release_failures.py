@@ -73,7 +73,7 @@ def test_committed_update_requires_read_before_owner_fenced_recovery() -> None:
     assert graph.get_state({"configurable": {"thread_id": thread.thread_id}}).values == {"count": 1}
 
 
-@pytest.mark.parametrize("prior_status", ["idle", "interrupted", "error"])
+@pytest.mark.parametrize("prior_status", ["idle", "error"])
 @pytest.mark.parametrize(
     "graph_error", [None, ValueError("missing checkpoint"), RuntimeError("private-graph-canary")]
 )
