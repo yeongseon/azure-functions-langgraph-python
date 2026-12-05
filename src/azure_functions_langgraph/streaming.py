@@ -1231,7 +1231,9 @@ class StreamingLangGraphApp:
             await anext(generator)
             return response
         except BaseException as exc:
-            error = safe_execution_error(exc, version_kwargs)
+            resume = request.command is not None
+            error = safe_execution_error(exc, version_kwargs, resume=resume)
+            observed = safe_execution_error(exc, version_kwargs, resume=resume)
             try:
                 if lock_token is not None and thread_id is not None:
                     await release_thread_lock(thread_lock, reg.name, thread_id, lock_token)
@@ -1247,7 +1249,7 @@ class StreamingLangGraphApp:
                     observer,
                     "on_run_failed",
                     finish_context(ctx),
-                    error,
+                    observed,
                     redact_errors="context" in version_kwargs,
                 )
             raise error from None
