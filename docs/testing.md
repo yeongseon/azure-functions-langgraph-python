@@ -379,23 +379,35 @@ supplemental mismatches fail even alongside this allowed blocker. Explicit v2 mu
 return 422 on minimum, including true streaming; silently returned v1 frames fail.
 The report requires every mode/subgraph scenario, not just one success per version.
 `--ci-roster` rejects omitted cases while targeted local selections remain available.
-Published wheels
-do not inherit candidate multi-mode evidence.
-Both artifact lanes still require explicit hosted v2 rejection when the native
+Published wheels use an explicit **updates/v1** contract on both minimum and
+current dependencies: native traces, buffered and true-streaming registered
+handlers, success/error/end framing, and separate HTTP v3 rejection results must
+pass. Requested local hosts also require both transport and delivery reports.
+There is no accepted published streaming blocker, including the candidate's
+minimum v2 blocker. Published reports record v1 inputs and cannot satisfy the
+candidate v2 policy. No multi-mode, message/subgraph or resume claim is inferred.
+The four-case published minimum reproduction resolved adapter **0.14.2** and
+failed only streaming's v2 rejection, not Basic, calculator, or Send. Both
+published dependency lanes pass after selecting this explicit v1 contract.
+
+Candidates still require explicit hosted v2 rejection when the native
 minimum probe is blocked. The handler report records buffered and true-streaming
 rejections separately; each requested local-host report records its own rejection
 alongside separate legacy-v1 delivery evidence. Send reports carry the artifact
 lane too, and host provenance requires nonempty Python and adapter versions that
-match the worker inventory.
+match the worker inventory. The unchanged deterministic Send contract remains
+required in both lanes: output/reducer multiplicity, state and causal phases.
 
-For a **candidate-only** Functional/interrupt roster addition, replace the shared
-`parity_policy.CI_ROSTER` set with a lane-keyed mapping (`published`, `candidate`)
-and make `_parse_upstream_arguments` compare the explicit selection to the entry
-for `args.lane`. Keep the published entry unchanged; add a case to the candidate
+`parity_policy.CI_ROSTER` is keyed by artifact lane (`published`, `candidate`),
+and `_parse_upstream_arguments` enforces exact selection for `args.lane`.
+Both entries currently contain Basic, calculator, streaming and Send. For a
+**candidate-only** Functional/interrupt addition, keep the published entry unchanged
+and add a case only to the candidate
 entry only once its required minimum/current evidence policy is implemented.
 Update both candidate `CERTIFY_ARGS` steps in `ci-test.yml`, not the published
 steps, and update `test_ci_commands_preserve_complete_parity_selection` to assert
-the per-job roster. Retain its fail-hard step checks (no skipping except cancellation) and exact
+the per-job roster. The parser regression already proves candidate-only promotion
+cannot alter published selection. Retain fail-hard step checks (no skipping except cancellation) and exact
 current/minimum lane assertion. Extend the missing-case parser tests for both
 artifact lanes; never replace exact roster equality with subset acceptance or
 allow the aggregate to ignore unselected/missing required reports. This is the
