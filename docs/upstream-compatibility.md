@@ -127,6 +127,15 @@ Azure certification is claimed. See [wire migration](usage.md#stream-input-and-r
 
 ## Representative Scenario Matrix
 
+CI artifact lanes have separate stream contracts. Published-wheel onboarding
+requires explicit updates/v1, success/error/end frames and v3 rejection on both
+registered handlers on minimum and current dependencies; no blocked streaming
+report is accepted. Candidate certification retains updates/v2, supplemental
+multi-mode/message/subgraph checks, and exact minimum v2 blocker accounting with
+hosted rejection evidence. Both lanes still require the deterministic Send
+output, reducer, state and causal-order comparison. A published v1 pass is not
+v2 or resume evidence. See the [lane policy](testing-streaming-parity.md#what-is-compared).
+
 | Scenario / API | Pinned upstream source | Original model / backend | Original scenario status | Execution evidence | Hosted differences / substitutions | Blocker / limit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `basic-stategraph` | [Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx) (`42bc913`) | None (deterministic `AIMessage`) / stateless | Azure verified | Historical published `0.14.2` on Flex Consumption (`koreacentral`, 2026-11-26, exact deployed packages uncaptured); local wheel `0.14.2` and unit tests | HTTP JSON dict input replaces native `HumanMessage`; buffered SSE instead of incremental delivery | Single Flex plan/region historical check; no persistence or authenticated thread ownership |
