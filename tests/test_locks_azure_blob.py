@@ -353,6 +353,20 @@ class TestAcquireRelease:
         # Must not raise.
         lock.release("unknown", "t99", "no-such-token")
 
+    def test_foreign_token_release_is_noop(self) -> None:
+        """A caller with the wrong token must not free a held lease."""
+        container = MockContainerClient()
+        lock = _make_lock(container)
+        token = lock.acquire("graph", "t1")
+        assert token
+        # Wrong token: release must be a no-op and leave the lease tracked.
+        lock.release("graph", "t1", "foreign-token")
+        assert ("graph", "t1") in lock._active_leases
+        assert lock.acquire("graph", "t1") is None
+        # The true owner can still release.
+        lock.release("graph", "t1", token)
+        assert ("graph", "t1") not in lock._active_leases
+
     def test_stale_token_does_not_release_reacquired_lease(self) -> None:
         """A stale release must not free a lease re-acquired under the same key."""
         container = MockContainerClient()
