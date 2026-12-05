@@ -44,16 +44,20 @@ STREAMING_INPUTS: Final = [
     {"input": value, "stream_mode": "updates", "version": "v2", "config": {}}
     for value in ({"topic": "ice cream"}, {"topic": 7})
 ]
+PUBLISHED_ROSTER: Final = frozenset(
+    {
+        "official_langgraph_basic",
+        "official_langgraph_calculator",
+        "official_langgraph_streaming",
+        "official_langgraph_parallel",
+    }
+)
+# The published wheel predates native command.resume and native_json registration, so only
+# candidate wheels can honestly exhibit these two cases. Upstream v3 events stay unselected.
 CI_ROSTER: Final = {
-    lane: frozenset(
-        {
-            "official_langgraph_basic",
-            "official_langgraph_calculator",
-            "official_langgraph_streaming",
-            "official_langgraph_parallel",
-        }
-    )
-    for lane in ("published", "candidate")
+    "published": PUBLISHED_ROSTER,
+    "candidate": PUBLISHED_ROSTER
+    | {"official_langgraph_functional", "official_langgraph_interrupt"},
 }
 
 
