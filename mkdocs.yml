@@ -34,7 +34,6 @@ nav:
           - Tool calling agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/tool_calling_agent
       - Production:
           - Persistent production agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent
-          - Per-graph auth: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_auth
           - Managed Identity storage: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/managed_identity_storage
           - Blob + Table persistence: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/persistent_agent_blob_table
           - Postgres checkpointer: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/postgres_checkpoint_production
@@ -44,8 +43,7 @@ nav:
           - Platform SDK compatibility: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
           - Durable async runs: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/durable_async_agent
           - Service Bus agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/service_bus_agent
-          - Versioned output (v2): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/versioned_output_agent
-          - Async agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/async_agent
+          - Versioned output (v2) and async mode: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/versioned_output_agent
   - Reference:
       - API Reference: api.md
       - Configuration: configuration.md

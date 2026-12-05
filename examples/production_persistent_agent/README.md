@@ -329,6 +329,35 @@ Azurite is unavailable.
 **Migration:** existing deployments must add `AGENT_MODEL_MODE=azure_openai`.
 Partial legacy Azure settings no longer trigger fake responses.
 
+## Per-graph host authorization (snippet)
+
+The app-wide `auth_level` is the default; each graph can override it. This is
+host-level function-key authorization, **not** per-user or per-thread ownership
+(a function key is a coarse shared secret; front the app with API Management or
+App Service Authentication for user identity). Core Tools does not enforce
+function keys locally, so key-denial checks must target a deployed host.
+
+```python
+import azure.functions as func
+from azure_functions_langgraph import LangGraphApp
+
+langgraph_app = LangGraphApp(
+    auth_level=func.AuthLevel.FUNCTION,  # default for every graph endpoint
+    health_auth_level=func.AuthLevel.FUNCTION,  # health is ANONYMOUS unless set
+)
+langgraph_app.register(
+    graph=private_graph, name="private_agent", auth_level=func.AuthLevel.FUNCTION
+)  # needs ?code=<key>
+langgraph_app.register(
+    graph=public_graph, name="public_agent", auth_level=func.AuthLevel.ANONYMOUS
+)  # local demo only
+```
+
+Verify on a deployed host: `POST .../graphs/private_agent/invoke` returns `401`
+without `?code=<FUNCTION_KEY>` and `200` with it; the anonymous graph returns
+`200` without a key (remove it before production). The former `production_auth`
+example was merged into this snippet.
+
 ## Out of scope
 
 Intentionally excluded (kept simple, or belongs elsewhere):
