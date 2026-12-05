@@ -38,7 +38,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Collection, Iterable, Sequence
 import dataclasses
 from dataclasses import dataclass, field
 import json
@@ -50,7 +50,7 @@ import warnings
 import azure.functions as func
 from langchain_core.messages import BaseMessage
 from langgraph.types import Command
-from pydantic import JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     LOCK_ACQUIRE_FAILED_DETAIL,
@@ -260,8 +260,15 @@ def _validate_request(
 
 
 def _inspect_default(value: Any) -> Any:
-    """Expose set/frozenset elements to the finite check; defer to the shared fallback otherwise."""
-    if isinstance(value, (set, frozenset)):
+    """Expose every container Pydantic's JSON dump expands to the finite check.
+
+    Pydantic expands any sized collection (set, frozenset, deque, ...), while the shared fallback
+    would stringify it before finiteness is checked. Iterators are not expanded (consuming them
+    would be lossy); other values defer to the shared fallback.
+    """
+    if isinstance(value, Collection) and not isinstance(
+        value, (str, bytes, bytearray, BaseModel, BaseMessage)
+    ):
         return list(value)
     return json.loads(dumps(value))
 

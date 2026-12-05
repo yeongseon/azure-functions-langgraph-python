@@ -10,6 +10,7 @@ request/response plumbing are covered here; only the real-Azure proof of
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 import importlib
 import inspect
@@ -839,6 +840,9 @@ class TestHandleInvoke:
             lambda v: {"n": (1, (v,))},
             lambda v: {"n": [{"k": {v}}]},
             lambda v: {"value": _SetModel(n={v})},
+            lambda v: {"n": deque([v])},
+            lambda v: {"n": {"k": v}},
+            lambda v: {"n": [deque([(v,)])]},
         ],
         ids=[
             "plain",
@@ -849,6 +853,9 @@ class TestHandleInvoke:
             "tuple",
             "set-in-list-dict",
             "set-in-model",
+            "deque",
+            "dict",
+            "deque-in-list",
         ],
     )
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
@@ -869,21 +876,24 @@ class TestHandleInvoke:
         assert body["request_id"] == resp.headers["X-Request-ID"]
         assert body["request_id"] == observer.contexts[0].run_id
         assert b"Infinity" not in resp.body and b"NaN" not in resp.body
-        assert body["error"] == "error"
-        assert body["detail"] == "Graph execution failed"
+        assert body == {
+            "error": "error",
+            "detail": "Graph execution failed",
+            "request_id": resp.headers["X-Request-ID"],
+        }
         assert observer.events == ["started", "failed"]
 
     async def test_finite_set_output_encoding_is_unchanged(self) -> None:
         class Graph(FakeAsyncGraph):
             async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
-                return {"n": {1.5}, "f": frozenset({2}), "t": (1, 2)}
+                return {"n": {1.5}, "f": frozenset({2}), "t": (1, 2), "d": deque([1, 2])}
 
         app, reg = _app_with(Graph())
         resp = await app._handle_invoke(
             FakeRequest({"input": {}}), reg, True, JSONResponse, RecordingObserver(), _lock(app)
         )
         assert resp.status_code == 200
-        assert json.loads(resp.body)["output"] == {"n": [1.5], "f": [2], "t": [1, 2]}
+        assert json.loads(resp.body)["output"] == {"n": [1.5], "f": [2], "t": [1, 2], "d": [1, 2]}
 
     async def test_async_success(self) -> None:
         app, reg = _app_with(FakeAsyncGraph())
