@@ -1,4 +1,4 @@
-"""Official updates/v2 parity, without invoke or a provider/model substitution."""
+"""Official updates parity: published v1 and candidate v2 are separate contracts."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import Final
 import anyio
 import azure.functions as func
 from certify_upstream_examples import BASELINES, load_file
+from parity_cases.stream_frames import parse_sse as parse_sse
 from parity_report import Evidence, Observation, compare, fingerprint
 from pydantic import JsonValue
 
@@ -38,7 +39,7 @@ def payloads() -> list[dict[str, JsonValue]]:
         {
             "input": value,
             "stream_mode": "updates",
-            "version": "v2",
+            "version": "v1" if os.environ.get("AFLG_PARITY_LANE") == "published" else "v2",
             "config": {},
         }
         for value in inputs
@@ -67,24 +68,6 @@ def stream_v2_blocker() -> str | None:
     return None
 
 
-def parse_sse(body: str) -> list[JsonValue]:
-    """Strictly parse our finite SSE contract; only correlation IDs are discarded."""
-    events: list[JsonValue] = []
-    frames = body.replace("\r\n", "\n").split("\n\n")
-    if frames[-1]:
-        raise RuntimeError("unterminated SSE frame")
-    for frame in frames[:-1]:
-        event_line, data_line = frame.splitlines()
-        if not data_line.startswith("data: "):
-            raise RuntimeError("malformed SSE frame")
-        name = event_line.removeprefix("event: ") if event_line.startswith("event: ") else "message"
-        data = json.loads(data_line.removeprefix("data: "))
-        if name == "error" and not isinstance(data.pop("request_id", None), str):
-            raise RuntimeError("missing error correlation id")
-        events.append({"event": name, "data": data})
-    return events
-
-
 def native() -> list[Observation]:
     results = []
     for payload in payloads():
@@ -93,7 +76,10 @@ def native() -> list[Observation]:
         try:
             stream = getattr(graph(), "stream")
             for part in stream(
-                payload["input"], payload["config"], stream_mode="updates", version="v2"
+                payload["input"],
+                payload["config"],
+                stream_mode="updates",
+                version=payload["version"],
             ):
                 events.append({"event": "data", "data": json.loads(json.dumps(part))})
         except TypeError:
@@ -204,10 +190,11 @@ def run(call: Transport | None = None) -> Evidence:
     from certify_parity import environment
     from parity_cases.streaming_modes import mode_checks, v3_capability
 
-    blocker = stream_v2_blocker()
-    supports_v2 = blocker is None
-    native_trace = native() if supports_v2 else []
-    buffered = hosted(call or buffered_transport()) if supports_v2 else []
+    candidate = os.environ.get("AFLG_PARITY_LANE", "candidate") == "candidate"
+    blocker = stream_v2_blocker() if candidate else None
+    baseline_supported = blocker is None
+    native_trace = native() if baseline_supported else []
+    buffered = hosted(call or buffered_transport()) if baseline_supported else []
     comparisons = compare(native_trace, buffered)
     v2_rejection: dict[str, JsonValue] = {}
     if blocker:
@@ -217,7 +204,6 @@ def run(call: Transport | None = None) -> Evidence:
             status, _ = true_transport()("stream", payloads()[0])
             v2_rejection["true"] = status == 422
     supplemental: dict[str, JsonValue] = {}
-    candidate = os.environ.get("AFLG_PARITY_LANE", "candidate") == "candidate"
     if candidate:
         v3_status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
         supplemental = {
@@ -238,7 +224,7 @@ def run(call: Transport | None = None) -> Evidence:
         else value is True
         for value in supplemental.values()
     )
-    if supports_v2:
+    if baseline_supported:
         status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
         comparisons["unsupported_v3_rejected"] = status == 422
         if call is None:
@@ -253,7 +239,7 @@ def run(call: Transport | None = None) -> Evidence:
         outcome="fail"
         if not supplemental_pass or not all(v2_rejection.values())
         else "blocked"
-        if not supports_v2
+        if not baseline_supported
         else "pass"
         if all(comparisons.values())
         else "fail",

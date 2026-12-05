@@ -41,10 +41,15 @@ STREAMING_INPUTS: Final = [
     for value in ({"topic": "ice cream"}, {"topic": 7})
 ]
 CI_ROSTER: Final = {
-    "official_langgraph_basic",
-    "official_langgraph_calculator",
-    "official_langgraph_streaming",
-    "official_langgraph_parallel",
+    lane: frozenset(
+        {
+            "official_langgraph_basic",
+            "official_langgraph_calculator",
+            "official_langgraph_streaming",
+            "official_langgraph_parallel",
+        }
+    )
+    for lane in ("published", "candidate")
 }
 
 
@@ -141,6 +146,7 @@ def accepted_streaming_blocker(evidence: dict[str, JsonValue], dependencies: str
         and evidence["blocked_reason"]
         == "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
         and isinstance(environment, dict)
+        and environment.get("artifact_lane") == "candidate"
         and environment.get("langgraph") == "1.0.0"
         and evidence["comparisons"] == {"complete": False}
         and evidence["fingerprints"]

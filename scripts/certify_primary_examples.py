@@ -275,7 +275,7 @@ def _parse_upstream_arguments(
         policy = importlib.import_module(
             f"{__package__}.parity_policy" if __package__ else "parity_policy"
         )
-        if not args.parity or set(args.examples or ()) != policy.CI_ROSTER:
+        if not args.parity or set(args.examples or ()) != policy.CI_ROSTER[args.lane]:
             parser.error("--ci-roster requires every CI parity example explicitly")
     if args.parity:
         args.examples = args.examples or PARITY_EXAMPLES[:3]

@@ -111,8 +111,11 @@ def require_evidence(
 ) -> Evidence:
     """A missing, malformed, wrong-case, incomplete or failed report is never a pass."""
     evidence = Evidence.model_validate_json(path.read_text())
-    if case_id == "streaming-updates" and evidence.inputs != policy.STREAMING_INPUTS:
-        raise RuntimeError("official stream evidence must request updates/v2")
+    if case_id == "streaming-updates":
+        version = "v1" if evidence.environment.get("artifact_lane") == "published" else "v2"
+        expected_inputs = [{**payload, "version": version} for payload in policy.STREAMING_INPUTS]
+        if evidence.inputs != expected_inputs:
+            raise RuntimeError("official stream inputs do not match the artifact lane contract")
     policy.require_fixture(case_id, evidence.source_sha256)
     if dependencies is not None:
         policy.require_dependencies(evidence.environment, dependencies)

@@ -433,6 +433,7 @@ def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
     )
     data["environment"]["langgraph"] = "1.0.0"
     data["environment"]["langgraph-prebuilt"] = "1.0.8"
+    data["environment"]["artifact_lane"] = "candidate"
     if mutation == "reason":
         data["blocked_reason"] = "new blocker"
     elif mutation == "probe":

@@ -79,9 +79,9 @@ def test_ci_roster_rejects_missing_cases(streaming: ModuleType, omitted: str | N
     runner = importlib.import_module("certify_primary_examples")
     policy = importlib.import_module("parity_policy")
     arguments = ["published", "--parity", "--ci-roster", "--output-dir", "/unused", "--examples"]
-    arguments.extend(sorted(policy.CI_ROSTER - {omitted}))
+    arguments.extend(sorted(policy.CI_ROSTER["published"] - {omitted}))
     if omitted is None:
-        assert set(runner.parse_args(arguments).examples) == policy.CI_ROSTER
+        assert set(runner.parse_args(arguments).examples) == policy.CI_ROSTER["published"]
     else:
         with pytest.raises(SystemExit):
             runner.parse_args(arguments)
@@ -213,14 +213,13 @@ def test_minimum_blocker_does_not_skip_requested_host_reports(
     ) is (mutation is None)
 
 
-@pytest.mark.parametrize("lane", ["candidate", "published"])
 def test_minimum_v2_silently_downgraded_response_fails(
-    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch, lane: str
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("azurefunctions.extensions.http.fastapi")
     if streaming.stream_v2_blocker() is None:
         pytest.skip("requires the minimum LangGraph v2 blocker")
-    monkeypatch.setenv("AFLG_PARITY_LANE", lane)
+    monkeypatch.setenv("AFLG_PARITY_LANE", "candidate")
     transport: Callable[[str, dict[str, JsonValue]], tuple[int, str]] = (
         streaming.buffered_transport()
     )
@@ -234,13 +233,13 @@ def test_minimum_v2_silently_downgraded_response_fails(
 
 
 @pytest.mark.parametrize("mutation", [None, "missing", "buffered", "true"])
-def test_published_minimum_requires_both_handler_rejections(
+def test_candidate_minimum_requires_both_handler_rejections(
     streaming: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str | None
 ) -> None:
     pytest.importorskip("azurefunctions.extensions.http.fastapi")
     if streaming.stream_v2_blocker() is None:
         pytest.skip("requires the minimum LangGraph v2 blocker")
-    monkeypatch.setenv("AFLG_PARITY_LANE", "published")
+    monkeypatch.setenv("AFLG_PARITY_LANE", "candidate")
     report = importlib.import_module("parity_report")
     data = streaming.run().model_dump(mode="json")
     rejections = {"buffered": True, "true": True}
@@ -256,5 +255,5 @@ def test_published_minimum_requires_both_handler_rejections(
     (directory / "parity.json").write_text(json.dumps(data))
     # When aggregated, then blocked native support cannot excuse unexercised HTTP routes.
     assert report.manifest_report(
-        tmp_path, (streaming.EXAMPLE,), False, dependencies="minimum", artifact_lane="published"
+        tmp_path, (streaming.EXAMPLE,), False, dependencies="minimum", artifact_lane="candidate"
     ) is (mutation is None)
