@@ -1,27 +1,15 @@
 # Agent Playbook
 
 ## Source Of Truth
-- [AGENTS.md](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/AGENTS.md) for repository scope, issue conventions, and automation rules.
-- `README.md` for installation, quick start, and CLI examples.
-- `CONTRIBUTING.md` for branch, commit, and release workflow.
-- `pyproject.toml` and `Makefile` for supported commands.
 
-## Repository Map
-- `src/azure_functions_langgraph/` package code.
-- `tests/` LangGraph adapter and deployment coverage.
-- `examples/` example agent applications.
-- `docs/` documentation site content.
+- [AGENTS.md](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/AGENTS.md): repository scope, contributor reservations, review policy, and automation rules.
+- `CONTRIBUTING.md`: branch strategy, commit title conventions, and contribution boundaries.
+- [Development](development.md): project structure and local environment setup.
+- `pyproject.toml` and `Makefile`: supported targets and dependencies.
 
-## Change Workflow
-1. Confirm whether the change affects LangGraph adapter API, agent lifecycle, state management, or docs only.
-2. Update examples when they are used as public contract material.
-3. Keep tests and docs in lockstep for public behavior changes.
-4. Do not broaden supported Python versions or dependency ranges casually.
-5. Describe changes and validation clearly per `AGENTS.md`; record additional [review details](review-evidence-policy.md) for high-risk changes only.
+## Working with this repository
 
-## Validation
-- `make test`
-- `make lint`
-- `make typecheck`
-- `make security`
-- `make build`
+1. Check contributor reservations and issue conventions in [AGENTS.md](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/AGENTS.md#contributor-reserved-issues) before starting.
+2. Follow the project structure in [Development: Project structure](development.md#project-structure).
+3. Validate changes with the golden commands in [AGENTS.md: Validation](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/AGENTS.md#validation).
+4. For high-risk changes, record evidence according to [Review Evidence Policy](review-evidence-policy.md).

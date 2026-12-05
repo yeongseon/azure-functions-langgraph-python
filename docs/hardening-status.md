@@ -1,9 +1,6 @@
 # Rolling 0.x hardening status
 
-This is the repository-local disposition for the completed #702 hardening tracker
-(closed 2026-11-06), not a new release promise. Release Please owns versions and
-release notes; its open PR is not authorization to publish. Required CI,
-conversation resolution and release certification remain unchanged.
+This is the repository-local disposition for the completed hardening tracker (#702).
 
 ## Completed safety work
 
@@ -23,40 +20,14 @@ conversation resolution and release certification remain unchanged.
 | Opt-in session-aware Service Bus routing (#698) | #754, #757, #795; live broker proof on Standard tier; retains distributed lock by default |
 | Core versus distributed guidance (#699) | #734 |
 | Concise multilingual onboarding / Beta positioning (#700) | #745 |
-| Deferred runtime edge triage (#701) | #748, #751, #753, #755, #756; triaged with focused fixes; not Azure-certified |
+| Deferred runtime edge triage (#701) | #748, #751, #753, #755, #756; triaged with focused fixes |
 | Native configuration admission (#738) | #740; breaking migration documented |
 | Blob task-path replay ordering (#737) | #741 |
 | Scale-out thread-store guard (#739) | #742; breaking migration documented |
 
-The `ThreadLock` protocol and shared graph/thread key exclusion are retained.
-Local fake-backend tests do not prove all cloud backends or concurrent hosts;
-release Azure certification remains a separate gate.
+## Follow-up tracking
 
-## Remaining decisions (as of 2026-11-24)
-
-- #701 triage is closed (2026-10-27). Reproductions produced focused fixes in
-  #748 (decoder recursion), #751 (Durable host cancellation), #753 (stream
-  construction), #755 (Cosmos emulator client cleanup), and #756 (transport
-  ownership handoff). Other candidates were dispositioned using existing tests
-  and evidence. Closing the triage tracker does not assert production Azure
-  certification or prove unresolved hypotheses in `docs/deferred-edge-triage.md`
-  are fixed in cloud environments.
-- #698 is closed (2026-11-05). Implementation shipped in #754 and #757 with an
-  explicit `session=True` opt-in and `session_exclusive=True` bypass gate. Live
-  broker proof on Azure Service Bus Standard tier in koreacentral is recorded in
-  #795 (`docs/production-guide.md`). The live tests showed that session-lock loss
-  can cause message overlap across competing hosts, so distributed locking
-  (`ThreadLock`) remains required for multi-host and mixed-surface topologies.
-- #382 remains open. It requires owner-operated credential scope, cutover, and
-  revocation evidence.
-- #371 remains open. It is external outreach and does not block correctness or
-  releases.
-- Currently open follow-ups: #410 continues the demand-based expansion checkpoint
-  without adding a v1.0 deadline. Production Azure certification and hosting
-  validation are tracked by open issues #880, #882, #883, and #811. Table search
-  indexing is tracked by open issue #801.
-
-The inexpensive Blob backend remains the first named distributed option. No new
-backend or feature family is approved merely by this status document. Tracker
-#702 closed on 2026-11-06 following the completion of child issues #687 through
-#701 and verification of the v0.13.0 release gates.
+- Runtime edge triage (#701): focused fixes merged in #748 (decoder recursion), #751 (Durable host cancellation), #753 (stream construction), #755 (Cosmos emulator client cleanup), and #756 (transport ownership handoff). Unresolved cloud edge hypotheses are tracked in `docs/deferred-edge-triage.md`.
+- Session-aware Service Bus routing (#698): shipped in #754 and #757 with opt-in `session=True`. Distributed locking (`ThreadLock`) remains required for multi-host and mixed-surface topologies.
+- External outreach (#371) and credential scope (#382).
+- The inexpensive Blob backend remains the first named distributed option. No new backend or feature family is approved merely by this status document.

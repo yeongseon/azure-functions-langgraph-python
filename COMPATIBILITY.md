@@ -4,11 +4,11 @@
 
 | Package | Supported Versions | Notes |
 |---|---|---|
-| `langgraph` | `>=1.0,<2.0` | Runtime dependency. CI certifies both ends of the supported window on a rolling basis: the `langgraph-min` lane pins the minimum supported 1.x release (1.0.0), and the `langgraph-latest` lane pins the latest certified 1.2.x. The coverage-gated matrix (Python 3.11–3.14) resolves the newest compatible 1.x by default. |
+| `langgraph` | `>=1.0,<2.0` | Runtime dependency. CI certifies both ends of the supported window on a rolling basis: the `langgraph-min` lane pins the minimum supported 1.x release (1.0.0), and the `langgraph-latest` lane pins the latest certified 1.2.x. The coverage-gated matrix (Python 3.11 to 3.14) resolves the newest compatible 1.x by default. |
 | `langchain-core` | `>=0.3.67,<2.0` | Runtime dependency imported directly (`_json.py`, `checkpointers/azure_blob.py`). The floor equals what `langgraph` 1.0.0 already requires transitively (`langgraph-prebuilt` -> `langchain-core>=0.3.67`); the ceiling matches `langgraph`'s own `<2`. The `minimum-dependencies` CI job pins the floor exactly. |
 | `langgraph-sdk` | `>=0.2.2,<0.5` | Platform compat layer mirrors this SDK version's REST API shapes. The floor tracks the minimum supported `langgraph` (1.0.0 -> `langgraph-sdk 0.2.2`); the ceiling was lifted to `<0.5` once `langgraph` core 1.2.9+ moved to `langgraph-sdk >=0.4.2,<0.5`. The 0.4.x wire surface is certified identical to 0.3.x (issue #368 spike + `langgraph-latest` lane, #421). |
 | `pydantic` | `>=2.7.4,<3.0` | Required for request/response models. |
-| `azure-functions` | `>=1.21.0,<2.0.0` on Python 3.11–3.12; `>=1.21.0,<3.0.0` on Python 3.13–3.14 | Azure Functions Python v2 programming model. The 2.x path is compatibility-tested in the wheel matrix and, for the **native routes only**, ran green in the optional real-Azure `certify_2x` lane on Flex Consumption with Python 3.13 on 2026-11-05 ([run 41959779590](https://github.com/yeongseon/azure-functions-langgraph-python/actions/runs/41959779590); candidate wheel 0.12.2 built from the ref, `azure-functions>=2,<3` forced into the payload; 7 live assertions: health, invoke, buffered stream, malformed-request shapes, keyless function-key refusal, deployed SDK line). Not certified on 2.x: Platform routes, true streaming and the two-app lock tier. The lane is optional (not a release gate) and is evidence for that run only (#350, #768). |
+| `azure-functions` | `>=1.21.0,<2.0.0` on Python 3.11 to 3.12; `>=1.21.0,<3.0.0` on Python 3.13 to 3.14 | Azure Functions Python v2 programming model. The 2.x path is compatibility-tested in the wheel matrix and, for the **native routes only**, ran green in the optional real-Azure `certify_2x` lane on Flex Consumption with Python 3.13 on 2026-11-05 ([run 41959779590](https://github.com/yeongseon/azure-functions-langgraph-python/actions/runs/41959779590); candidate wheel 0.12.2 built from the ref, `azure-functions>=2,<3` forced into the payload; 7 live assertions: health, invoke, buffered stream, malformed-request shapes, keyless function-key refusal, deployed SDK line). Not certified on 2.x: Platform routes, true streaming and the two-app lock tier. The lane is optional (not a release gate) and is evidence for that run only (#350, #768). |
 
 ### Rolling minimum-version window
 
@@ -16,10 +16,10 @@ This package tracks a **rolling window** of supported LangGraph releases rather
 than freezing a single pinned version. The window has two ends, both enforced in
 CI (`.github/workflows/ci-test.yml`):
 
-- **Minimum** — the lowest LangGraph release the package promises to run on. The
+- **Minimum**: the lowest LangGraph release the package promises to run on. The
   `langgraph-min` lane pins `langgraph==1.0.0` (which resolves `langgraph-sdk
   0.2.2`) and runs the suite against it.
-- **Latest certified** — the newest LangGraph line proven compatible. The
+- **Latest certified**: the newest LangGraph line proven compatible. The
   `langgraph-latest` lane pins `langgraph>=1.2.9,<2` + `langgraph-sdk>=0.4.2,<0.5`.
 
 As the ecosystem moves, the minimum is advanced deliberately (tied to this
@@ -30,7 +30,7 @@ is caught by the gate, not silently shipped.
 
 ## Platform Compatibility Layer
 
-### Retained experimental scope (2026-10-26 assessment)
+### Retained experimental scope
 
 Retain the finite compatibility layer below, without expanding it toward full
 Platform parity. It gives existing SDK clients assistant discovery, thread
@@ -65,13 +65,13 @@ migration and contract-based breaking classification, not an incidental cleanup.
 
 The `platform/` subpackage mirrors the LangGraph Platform REST API as understood by `langgraph-sdk >=0.2.2,<0.5`. This means:
 
-1. **Response shapes** — JSON response structures match what `langgraph-sdk` expects. Platform wait, buffered stream, state, and history responses serialize LangChain messages as flat message objects (for example, `{"type": "human", "content": "..."}`), including nested messages and tool-call fields. Platform responses reject `NaN` and infinities instead of emitting non-standard JSON. Required fields, types, nesting, and representative message bytes are tested via contract tests. Native response serialization is unchanged.
+1. **Response shapes**: JSON response structures match what `langgraph-sdk` expects. Platform wait, buffered stream, state, and history responses serialize LangChain messages as flat message objects (for example, `{"type": "human", "content": "..."}`), including nested messages and tool-call fields. Platform responses reject `NaN` and infinities instead of emitting non-standard JSON. Required fields, types, nesting, and representative message bytes are tested via contract tests. Native response serialization is unchanged.
 
-2. **Route paths** — URL patterns match the SDK's expected endpoints (e.g., `/assistants/search`, `/threads/{thread_id}/runs/wait`).
+2. **Route paths**: URL patterns match the SDK's expected endpoints (e.g., `/assistants/search`, `/threads/{thread_id}/runs/wait`).
 
-3. **Error format** — Error responses use `{"detail": "..."}` format matching the SDK's error parsing.
+3. **Error format**: Error responses use `{"detail": "..."}` format matching the SDK's error parsing.
 
-4. **SSE event format** — Streaming responses use the same SSE event structure (metadata -> data -> end events).
+4. **SSE event format**: Streaming responses use the same SSE event structure (metadata -> data -> end events).
 
 ## SDK Feature Support Matrix
 
@@ -104,17 +104,17 @@ This is partial, experimental SDK compatibility, not LangGraph Platform parity.
 
 | SDK call | Support | Notes |
 |---|---|---|
-| `threads.create` | ✅ Full | `metadata` accepted; `ttl` dropped (`extra="ignore"`) with a warning — see the unknown-field note under Runs. |
+| `threads.create` | ✅ Full | `metadata` accepted; `ttl` dropped (`extra="ignore"`) with a warning (see the unknown-field note under Runs). |
 | `threads.get` | ✅ Full | |
-| `threads.update` | ✅ Full | Only `metadata` updates — matches SDK `PATCH` shape. The request's keys are merged into the current metadata; with the bundled stores the merge is atomic, so the keys of every patch that succeeds survive concurrent patches of other keys (a custom `ThreadStore` without `merge_metadata` keeps the earlier read-merge-write and can lose a concurrent writer's new keys). |
-| `threads.delete` | ✅ Full | Deletes only the `ThreadStore` record (metadata, status, lock state). Checkpoints are **not** deleted — they follow the checkpointer's own separate lifecycle/retention policy (see #54). To also remove checkpoint data, call the checkpointer's own deletion helper explicitly, e.g. `AzureBlobCheckpointSaver.delete_thread(thread_id)` (or `delete_checkpoints_before` / `delete_old_checkpoints` for partial retention) — see the "Checkpoint retention" section in `docs/production-guide.md`. |
+| `threads.update` | ✅ Full | Only `metadata` updates, matching SDK `PATCH` shape. The request's keys are merged into the current metadata; with the bundled stores the merge is atomic, so the keys of every patch that succeeds survive concurrent patches of other keys (a custom `ThreadStore` without `merge_metadata` keeps the earlier read-merge-write and can lose a concurrent writer's new keys). |
+| `threads.delete` | ✅ Full | Deletes only the `ThreadStore` record (metadata, status, lock state). Checkpoints are **not** deleted; they follow the checkpointer's own separate lifecycle and retention policy (see #54). To also remove checkpoint data, call the checkpointer's own deletion helper explicitly, e.g. `AzureBlobCheckpointSaver.delete_thread(thread_id)` (or `delete_checkpoints_before` / `delete_old_checkpoints` for partial retention; see the "Checkpoint retention" section in `docs/production-guide.md`). |
 | `threads.search` | ⚠️ Partial | See "Search/count limits" below. |
 | `threads.count` | ⚠️ Partial | See "Search/count limits" below. |
 
 #### Search/count limits
 
 - **Unsupported request fields** → `501`: `values`, `ids`, `sort_by`, `sort_order`, `select`, `extract` (`_common.py:_UNSUPPORTED_THREAD_FILTER_FIELDS`).
-- **Metadata filtering** is **client-side** for both `InMemoryThreadStore` and `AzureTableThreadStore` — i.e. all candidate rows are fetched and filtered in-process (`_metadata_matches`). Plan accordingly for high-cardinality metadata or large thread tables.
+- **Metadata filtering** is **client-side** for both `InMemoryThreadStore` and `AzureTableThreadStore`, where all candidate rows are fetched and filtered in-process (`_metadata_matches`). Plan accordingly for high-cardinality metadata or large thread tables.
 - **Sort order** is fixed at `created_at desc`; no SDK-side override.
 
 ### Runs
@@ -154,9 +154,9 @@ Derived from `_preflight_run_create()` in `platform/_common.py`.
 > **Why explicit 501 rather than silent drop?** Concurrent runs on the same
 > thread are rejected with `409` (`multitask_strategy=reject`). Other
 > unsupported features must surface immediately so SDK callers do not silently
-> lose semantics — see `_preflight_run_create()`.
+> lose semantics (see `_preflight_run_create()`).
 >
-> **Unknown (undeclared) fields — warn by default, opt-in strict.** Fields that
+> **Unknown (undeclared) fields: warn by default, opt-in strict.** Fields that
 > are neither declared nor in the `501` list are still dropped by
 > `extra="ignore"` (so a newer SDK client never 422s an older server), but the
 > route layer now logs a warning and emits a `UserWarning` so the drift is
@@ -197,7 +197,7 @@ checkpoints. See the README "Durable async run lifecycle" section and
 |---|---|
 | Webhooks (`webhook` field, `runs.create_webhook`, etc.) | ❌ Not implemented |
 | Cron / scheduled runs | ❌ Not implemented |
-| Long-term `Store` API (`/store/items`) | ❌ Not implemented — use a checkpointer for thread-scoped state |
+| Long-term `Store` API (`/store/items`) | ❌ Not implemented; use a checkpointer for thread-scoped state |
 
 ## When you should use LangGraph Platform instead
 
@@ -206,7 +206,7 @@ Functions and talk to them with `langgraph-sdk`." If your application relies
 on any of the following, **prefer LangGraph Platform** (or another long-running
 host) over this package:
 
-- True token-level streaming on the **Platform-compatible** endpoints (vs. buffered SSE) — note the native `StreamingLangGraphApp` does offer true incremental SSE, but only on its native `/api/graphs/{name}/stream` route, not the Platform-compatible surface
+- True token-level streaming on the **Platform-compatible** endpoints (vs. buffered SSE); note the native `StreamingLangGraphApp` does offer true incremental SSE, but only on its native `/api/graphs/{name}/stream` route, not the Platform-compatible surface
 - `interrupt_before` / `interrupt_after` flows
 - Webhook callbacks on run completion
 - Resumption from a specific `checkpoint_id` or via `command`
