@@ -1,6 +1,6 @@
 # Examples Inventory and Decision Record
 
-This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122. The first consolidation slice (see [Consolidation slice 1](#consolidation-slice-1)) merged six redundant example directories into retained ones; no other example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
+This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122. The first consolidation slice (see [Consolidation slice 1](#consolidation-slice-1)) merged six redundant example directories into retained ones and the second slice (see [Consolidation slice 2](#consolidation-slice-2)) merged two more; no other example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
 
 For upstream replacement candidates, do not delete or retire custom examples until equivalent official replacements pass verification on installed wheels and live Azure hosts. Relocating utility scripts or proof fixtures instead requires preserved behavior, assertions, imports and public-path references, not an unrelated upstream Azure run. Premature removal risks breaking adapter coverage, regression fixtures, or contributor reservations.
 
@@ -26,7 +26,6 @@ The inventory classifies each directory under one of five decisions:
 
 | Directory | Decision | Primary Role | Verification Coverage |
 | --- | --- | --- | --- |
-| `async_agent` | candidate-replace-by-upstream | Async coroutine execution | Smoke test |
 | `azure_openai_agent` | keep | Azure OpenAI integration | Primary certification, unit |
 | `conversation_memory` | candidate-replace-by-upstream | Multi-turn thread state | Primary certification, unit |
 | `cosmos_checkpoint_azure` | keep | Cosmos DB persistence | Startup test, smoke test |
@@ -44,14 +43,13 @@ The inventory classifies each directory under one of five decisions:
 | `persistent_agent_blob_table` | keep | Blob and Table persistence | Startup and smoke tests |
 | `platform_compat_sdk` | keep | LangGraph Platform SDK API | SDK client tests, smoke test |
 | `postgres_checkpoint_production` | keep | PostgreSQL persistence | Settings and troubleshooting tests |
-| `production_auth` | keep | Per-graph host authorization levels | Smoke test |
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
 | `service_bus_agent` | keep | Queue-triggered agent | Startup and smoke tests |
 | `simple_agent` | keep | Minimal HTTP Quickstart | Walkthrough and doc tests |
 | `sqlite_checkpoint_local` | keep | Local SQLite checkpointer | Walkthrough and demo tests |
 | `tool_calling_agent` | candidate-replace-by-upstream | Tool loop with Azure OpenAI | Primary certification, unit |
 | `true_streaming_agent` | keep | True HTTP chunked streaming | GitHub Actions e2e, unit |
-| `versioned_output_agent` | candidate-replace-by-upstream | v1 versus v2 output formats | Shape comparison tests |
+| `versioned_output_agent` | candidate-replace-by-upstream | v1 versus v2 output formats plus async mode | Shape comparison and async-mode tests |
 
 ---
 
@@ -61,26 +59,6 @@ The inventory classifies each directory under one of five decisions:
 
 The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tests. The release `wheel-tests` job (`.github/workflows/publish.yml`) runs the suite against the installed wheel; it does not install or host every example application. Example-specific clean-install and host checks are limited to the lanes listed below. “Primary certification” in the summary means published/candidate clean-install checks, not Azure certification. Historical Azure observations do not certify the current candidate.
 
-### async_agent
-
-- **Directory**: `examples/async_agent`
-- **Unique Learning Purpose**: Teaches the native asynchronous execution path. Shows coroutine nodes (`async def`), `async_mode=True` registration, awaiting `ainvoke` and `astream`, and offloading the per-thread lock to a background thread with `asyncio.to_thread` so the worker event loop stays unblocked.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`
-  - Docs: `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/async_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://langchain-ai.github.io/langgraph/how-tos/async/`
-- **Verification Tier**: Smoke test only (`tests/test_examples_smoke.py`). It exercises imports and basic graph compilation. It has no live Azure deployment or installed-wheel host certification.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: candidate-replace-by-upstream.
-- **Reason**: The official LangGraph catalog includes async and functional patterns. Once an official async scenario runs against the adapter on installed wheels, a custom async example becomes redundant.
-- **Evidence Required Before Deletion**:
-  - An official upstream async case (such as functional-task or an upstream async StateGraph) verified on installed wheels and validated on a live Azure host, matching the repository governing rule.
-  - Assertions preserved: coroutine node dispatch via `ainvoke`/`astream`, per-thread lock offloading via worker thread, and buffered SSE chunk delivery with proper frame formatting.
-  - References updated in `mkdocs.yml` and `examples/README.md`, keeping PR #828's example navigation intact.
 
 ### azure_openai_agent
 
@@ -375,22 +353,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Azure-native production persistence reference explicitly protected by issue #1122 acceptance criteria.
 
-### production_auth
-
-- **Directory**: `examples/production_auth`
-- **Unique Learning Purpose**: Demonstrates per-graph host authorization levels on Azure Functions (`AuthLevel.FUNCTION` application default, protected health endpoint via `health_auth_level=AuthLevel.FUNCTION`, and per-graph overrides allowing anonymous demo endpoints).
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`
-  - Docs: `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/production_auth/README.md`
-  - Scripts and Tools: `examples/production_auth/verify.sh` (bundled verification script)
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#authorization-keys`
-- **Verification Tier**: Smoke test verifying module structure, graph compilation, and required example files.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Explicitly protected by issue #1122 acceptance criteria ("Keep... auth... where no equivalent remains").
 
 ### production_persistent_agent
 
@@ -531,3 +493,12 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 | `service_bus_sessions` | `service_bus_agent` | `SERVICE_BUS_SESSIONS=true` option and `session_demo.py` |
 | `platform_thread_isolation` | `platform_compat_sdk` | `notebook_agent` graph and `isolation_client.py` |
 | `streaming_authorization` | `true_streaming_agent` | `authz_demo.py`, `authz_policy.py`, `guarded_graph.py` |
+
+## Consolidation slice 2
+
+| Removed directory | Retained entry point | What was folded in |
+| --- | --- | --- |
+| `async_agent` | `versioned_output_agent` | `async_graph.py` registered with `async_mode=True`; offline async invoke/stream assertions now in `tests/test_versioned_output_example.py` |
+| `production_auth` | `production_persistent_agent` | Per-graph `auth_level` snippet and verification notes in its README; per-graph auth behaviour is also covered by library unit tests |
+
+Evaluated and kept: `conversation_memory` (primary-certified learning-path step with state-snapshot assertions the official adaptation lacks; the official adaptation uses a fake model and Blob substitution and does not establish Postgres/provider parity), `tool_calling_agent` (tool loop and OpenAPI wiring not covered by the official calculator parity), `openapi_bridge` (protected by the issue acceptance criteria), `sqlite_checkpoint_local`, `maintenance_timer`, `managed_identity_storage`, `persistent_agent_blob_table`, `postgres_checkpoint_production`, `cosmos_checkpoint_azure` (each has its own backend-specific tests).

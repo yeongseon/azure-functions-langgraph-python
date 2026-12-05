@@ -1,4 +1,4 @@
-# Versioned Output Agent Example
+# Native Features: Versioned Output and Async Mode
 
 Demonstrates the optional **`version` pass-through** on the native
 `invoke`/`stream` endpoints (issue #423). A trivial two-node counter graph
@@ -8,6 +8,9 @@ graph logic.
 `version` is **opt-in per request** and fully backward-compatible — omit it and
 you get the current behavior; set it to `"v2"` to receive LangGraph 1.1+'s
 unified output shapes.
+
+This example also hosts a second graph, `async_agent`, that shows the native
+**async execution surface** (see [Async mode](#async-mode-async_agent) below).
 
 ## Prerequisites
 
@@ -125,6 +128,46 @@ an opaque server error:
 ```json
 {"error": "error", "detail": "Graph 'versioned_output_agent' does not accept a 'version' argument (requires langgraph>=1.1)"}
 ```
+
+## Async mode (`async_agent`)
+
+`async_graph.py` defines a second deterministic graph whose nodes are `async def`
+coroutines. `function_app.py` registers it with `async_mode=True`, so the native
+`invoke`/`stream` endpoints `await` `graph.ainvoke` / `graph.astream` instead of
+the synchronous methods. `await asyncio.sleep(0)` in each node stands in for real
+awaitable I/O (an async HTTP client, an async DB driver, etc.). No LLM is called.
+
+- **`async_mode=True`** routes the endpoints through async Azure Functions
+  handlers that `await` the graph on the worker's event loop.
+- The per-thread lock (used when the graph has a checkpointer and the request
+  carries a `thread_id`) is offloaded with `asyncio.to_thread`, so a blocking
+  distributed lock backend never stalls the event loop.
+- A `CompiledStateGraph` exposes **both** sync and async methods, so the same
+  graph still works on the default (sync) path; the flag just selects which
+  method the handlers call. A graph exposing **only** async methods is served
+  async automatically, with or without the flag.
+
+```bash
+curl -X POST http://localhost:7071/api/graphs/async_agent/invoke \
+  -H "Content-Type: application/json" \
+  -d '{"input": {"user_text": "Ada", "history": [], "turn_count": 0}}'
+```
+
+```json
+{"output": {"user_text": "Ada", "history": ["Hello, Ada!"], "turn_count": 1, "last_reply": "Hello, Ada!"}}
+```
+
+`stream` consumes `graph.astream` with `async for` and flushes buffered SSE
+frames after the run completes (`async_mode` changes how the graph is called,
+not the buffering):
+
+```bash
+curl -X POST http://localhost:7071/api/graphs/async_agent/stream \
+  -H "Content-Type: application/json" \
+  -d '{"input": {"user_text": "Ada", "history": [], "turn_count": 0}, "stream_mode": "values"}'
+```
+
+The same behavior is asserted offline by `tests/test_versioned_output_example.py`.
 
 ### Health check
 

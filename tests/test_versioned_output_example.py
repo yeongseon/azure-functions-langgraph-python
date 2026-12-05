@@ -7,6 +7,7 @@ public JSON/SSE shape of the default (v1) response against the opt-in ``version=
 
 from __future__ import annotations
 
+import asyncio
 from importlib.metadata import version as _pkg_version
 import json
 from pathlib import Path
@@ -97,3 +98,55 @@ def test_v2_stream_payload_equals_v1_stream_payload(compare: Any, handlers: Any)
 def test_unknown_version_is_rejected(compare: Any, handlers: Any) -> None:
     resp: func.HttpResponse = compare.call(handlers, "invoke", {**PAYLOAD, "version": "v9"})
     assert resp.status_code == 422
+
+
+def _async_handlers() -> dict[str, Any]:
+    """Register the example's async graph (``async_mode=True``) and return its handlers."""
+    from azure_functions_langgraph import LangGraphApp
+
+    module = load_example_file(EXAMPLE_DIR / "async_graph.py", "_versioned_output_async_graph")
+    app = LangGraphApp()
+    app.register(graph=module.compiled_graph, name="async_agent", async_mode=True)
+    by_name = {
+        fn.get_function_name(): fn.get_user_function() for fn in app.function_app.get_functions()
+    }
+    return {route: by_name[f"aflg_async_agent_{route}"] for route in ("invoke", "stream")}
+
+
+def _async_call(handler: Any, route: str, body: dict[str, Any]) -> func.HttpResponse:
+    request = func.HttpRequest(
+        method="POST",
+        url=f"/api/graphs/async_agent/{route}",
+        body=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    return asyncio.run(handler(request))
+
+
+ASYNC_INPUT = {"user_text": "Ada", "history": [], "turn_count": 0}
+ASYNC_FINAL = {
+    "user_text": "Ada",
+    "history": ["Hello, Ada!"],
+    "turn_count": 1,
+    "last_reply": "Hello, Ada!",
+}
+
+
+def test_async_mode_invoke_awaits_ainvoke() -> None:
+    handlers = _async_handlers()
+    assert asyncio.iscoroutinefunction(handlers["invoke"])
+    resp = _async_call(handlers["invoke"], "invoke", {"input": ASYNC_INPUT})
+    assert resp.status_code == 200
+    assert json.loads(resp.get_body()) == {"output": ASYNC_FINAL}
+
+
+def test_async_mode_stream_emits_buffered_sse_snapshots() -> None:
+    handlers = _async_handlers()
+    resp = _async_call(
+        handlers["stream"], "stream", {"input": ASYNC_INPUT, "stream_mode": "values"}
+    )
+    assert resp.status_code == 200
+    body = resp.get_body().decode()
+    assert body.count("event: data") == 3
+    assert body.rstrip().endswith("event: end\ndata: {}")
+    assert json.dumps(ASYNC_FINAL) in body
