@@ -22,7 +22,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def parallel(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    pytest.importorskip("azurefunctions.extensions.http.fastapi")
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
@@ -37,6 +36,45 @@ def test_parallel_matches_native_output_reducer_state_and_causality(parallel: Mo
     assert evidence.outcome == "pass"
     assert all(evidence.comparisons.values())
     assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
+
+
+@pytest.mark.parametrize(
+    "mutation", [None, "missing-host", "causality", "fingerprint", "skipped", "provenance"]
+)
+def test_parallel_shared_report_requires_complete_host_evidence(
+    parallel: ModuleType, tmp_path: Path, mutation: str | None
+) -> None:
+    # Given real handler comparisons with simulated provenance for this policy-only test.
+    runner = importlib.import_module("certify_parity")
+    report = importlib.import_module("parity_report")
+    example = "official_langgraph_parallel"
+    directory = tmp_path / example
+    directory.mkdir()
+    handler = runner.run(example)
+    hosted = runner.run(example, parallel.handler_transport()).model_dump(mode="json")
+    hosted["environment"].update(
+        worker_versions=json.dumps(hosted["environment"]),
+        core_tools="test",
+        azurite="test",
+        cleanup="test",
+    )
+    match mutation:
+        case "causality":
+            hosted["comparisons"]["hosted_causal_order"] = False
+        case "fingerprint":
+            hosted["fingerprints"]["hosted"] = "different"
+        case "skipped":
+            hosted["outcome"] = "skipped"
+        case "provenance":
+            hosted["environment"].pop("worker_versions")
+    (directory / "parity.json").write_text(handler.model_dump_json())
+    if mutation != "missing-host":
+        (directory / "local-host.json").write_text(json.dumps(hosted))
+    lane = "minimum" if handler.environment["langgraph"] == "1.0.0" else "current"
+    # When aggregating, then only complete matching evidence passes.
+    assert report.manifest_report(tmp_path, (example,), True, dependencies=lane) is (
+        mutation is None
+    )
 
 
 @pytest.mark.parametrize(
