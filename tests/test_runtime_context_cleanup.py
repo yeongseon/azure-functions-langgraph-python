@@ -437,3 +437,34 @@ async def test_iterator_close_error_cannot_replace_cancellation(
     with pytest.raises(asyncio.CancelledError):
         await scenario.run(lambda ctx: Dependencies(lambda value: value))
     assert "close-cancel-context-canary" not in caplog.text
+
+
+@pytest.mark.parametrize("endpoint", ["invoke", "stream"])
+async def test_retained_observer_cancellation_is_unmutated_by_propagation(endpoint: str) -> None:
+    # Given a classic async run whose graph is cancelled with a canary message.
+    scenario = Scenario("classic", endpoint, True)
+
+    async def cancelled(*args: Any, context: Any = None, **kwargs: Any) -> Any:
+        raise asyncio.CancelledError("private-cancellation-canary")
+        yield  # pragma: no cover - makes this an async generator for astream
+
+    async def acancelled(*args: Any, context: Any = None, **kwargs: Any) -> Any:
+        raise asyncio.CancelledError("private-cancellation-canary")
+
+    scenario.graph.ainvoke = acancelled
+    scenario.graph.astream = cancelled
+
+    # When the cancellation unwinds through the handler.
+    with pytest.raises(asyncio.CancelledError) as raised:
+        await scenario.run(lambda ctx: Dependencies(lambda value: value))
+
+    # Then the one retained observer exception is separate and carries no chain or traceback.
+    assert "canary" not in "".join(traceback.format_exception(raised.value))
+    (retained,) = scenario.observer.failures
+    assert retained is not raised.value
+    assert isinstance(retained, asyncio.CancelledError)
+    assert (retained.args, retained.__traceback__) == ((), None)
+    assert retained.__cause__ is None and retained.__context__ is None
+    token = scenario.lock.acquire("agent", "owned")
+    assert token is not None
+    scenario.lock.release("agent", "owned", token)

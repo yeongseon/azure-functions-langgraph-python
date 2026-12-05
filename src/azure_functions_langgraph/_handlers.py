@@ -208,12 +208,16 @@ def _report_cancelled_run(
     cancellation: BaseException,
     context_kwargs: dict[str, Any],
 ) -> None:
-    """Pair a started run's cancellation with a terminal event, as the other surfaces do."""
+    """Pair a started run's cancellation with a terminal event, as the other surfaces do.
+
+    The observer gets its own never-raised exception: propagating ``cancellation`` would attach
+    a traceback and context to an object the observer may retain.
+    """
     safe_observer_call(
         observer,
         "on_run_failed",
         finish_context(ctx),
-        cancellation,
+        type(cancellation)(),
         redact_errors="context" in context_kwargs,
     )
 
