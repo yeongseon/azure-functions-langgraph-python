@@ -11,8 +11,7 @@
 | Stateful conversation | [`conversation_memory`](conversation_memory/) ⭐ | **The stateful delta after `azure_openai_agent`.** Same graph plus a checkpointer — same `thread_id` continues a conversation, a different `thread_id` is isolated. In-memory backend, fake-model fallback for CI. |
 | Tool-calling agent | [`tool_calling_agent`](tool_calling_agent/) ⭐ | **The tool-calling delta after `conversation_memory`.** Same agent plus a `ToolNode` loop; tools are your own code in `tools.py`. OpenAPI/Swagger bridge wired in. Deterministic scripted fake-model fallback for CI. |
 | **Production persistence — capstone** | [`production_persistent_agent`](production_persistent_agent/) ⭐ | **The durable-production delta after `tool_calling_agent`.** Real Azure OpenAI agent whose per-`thread_id` memory survives restarts and scale-out on an Azure Blob checkpointer; Managed Identity in prod, Azurite locally. Azurite-backed persistence test; fake-model fallback for CI. |
-| Platform SDK | [`platform_compat_sdk`](platform_compat_sdk/) ⭐ | `platform_compat=True` host driven by the official `langgraph-sdk` client. |
-| Platform thread isolation | [`platform_thread_isolation`](platform_thread_isolation/) | Same-thread continuity vs distinct-thread isolation through the `langgraph-sdk` client; deterministic, in-memory (state separation, not authenticated ownership). |
+| Platform SDK | [`platform_compat_sdk`](platform_compat_sdk/) ⭐ | `platform_compat=True` host driven by the official `langgraph-sdk` client, including a second `notebook_agent` graph showing same-thread continuity vs distinct-thread isolation (state separation, not authenticated ownership; in-memory). Experimental. |
 | Persistent storage | [`persistent_agent_blob_table`](persistent_agent_blob_table/) | End-to-end Azure Blob checkpointer + Azure Table thread store, runnable on Azurite. |
 | DB checkpoint (local) | [`sqlite_checkpoint_local`](sqlite_checkpoint_local/) | LangGraph SQLite checkpointer wired via `create_sqlite_checkpointer()` for local dev, with an offline two-invocation persistence demo. |
 | DB checkpoint (production) | [`postgres_checkpoint_production`](postgres_checkpoint_production/) | LangGraph Postgres checkpointer wired via `create_postgres_checkpointer()` for multi-instance prod. |
@@ -22,15 +21,36 @@
 | Per-graph auth | [`production_auth`](production_auth/) | Public health + anonymous demo graph alongside a function-key-protected graph. |
 | Versioned output | [`versioned_output_agent`](versioned_output_agent/) | Opt into LangGraph's `version="v2"` unified `GraphOutput` / `StreamPart` shapes via the request contract; `compare_shapes.py` prints v1 vs v2 side by side offline. |
 | Async agent | [`async_agent`](async_agent/) | Serve a graph with `async def` nodes through the native async path (`async_mode=True` → `await ainvoke`/`astream`). |
-| Run observability | [`run_observer`](run_observer/) | Wire a pluggable `RunObserver` into `LangGraphApp(observer=...)` — logs run started/completed/failed/rejected with correlation ids and timing only (no payloads). |
-| App Insights telemetry | [`observability_app_insights`](observability_app_insights/) | Ship run telemetry to Azure Application Insights with the built-in `LoggingRunObserver` — structured safe fields plus copy-pasteable KQL queries for run count, latency, error rate, and thread correlation. |
-| Curl helpers | [`local_curl`](local_curl/) | Shell scripts for hitting every Quick Start endpoint locally. |
+| Observability | [`observability_app_insights`](observability_app_insights/) | Ship run telemetry to Azure Application Insights with the built-in `LoggingRunObserver`, plus how to write a custom `RunObserver` and wire `OTelRunObserver` spans; structured safe fields plus copy-pasteable KQL queries for run count, latency, error rate, and thread correlation. |
 | Maintenance timer | [`maintenance_timer`](maintenance_timer/) | Timer Trigger that resets stale run locks on `AzureTableThreadStore`. |
-| Service Bus trigger | [`service_bus_agent`](service_bus_agent/) | Drive a graph from an Azure Service Bus **queue** message via `register_service_bus` — one `invoke` per message, exceptions not swallowed. |
-| Service Bus sessions | [`service_bus_sessions`](service_bus_sessions/) | Offline, synthetic-message demo of `register_service_bus(session=True)`: session id → checkpoint `thread_id`, rejected topologies, and broker ordering vs package locks vs at-least-once delivery. |
-| True HTTP streaming | [`true_streaming_agent`](true_streaming_agent/) | Opt into **true** incremental SSE with `StreamingLangGraphApp` — each `event: data` frame flushed as the graph produces it, over the FastAPI/ASGI transport (`streaming` extra, runtime 4.34.1+). |
-| Streaming authorization | [`streaming_authorization`](streaming_authorization/) | Offline allowed-versus-denied comparison for the `StreamingLangGraphApp(authorize=...)` hook: a denied request (401/403) never starts the graph, and a function key is not user/thread ownership (`streaming` extra; deterministic, no LLM). |
+| Service Bus trigger | [`service_bus_agent`](service_bus_agent/) | Drive a graph from an Azure Service Bus **queue** message via `register_service_bus` — one `invoke` per message, exceptions not swallowed. `SERVICE_BUS_SESSIONS=true` binds a session-enabled queue (`session=True`); `session_demo.py` is an offline, synthetic-message demo of session id → checkpoint `thread_id`, rejected topologies, and broker ordering vs package locks vs at-least-once delivery. |
+| True HTTP streaming | [`true_streaming_agent`](true_streaming_agent/) | Opt into **true** incremental SSE with `StreamingLangGraphApp` — each `event: data` frame flushed as the graph produces it, over the FastAPI/ASGI transport (`streaming` extra, runtime 4.34.1+). `authz_demo.py` adds an offline allowed-versus-denied comparison for the `StreamingLangGraphApp(authorize=...)` hook: a denied request (401/403) never starts the graph, and a function key is not user/thread ownership. |
 | Durable async runs | [`durable_async_agent`](durable_async_agent/) | Opt into an **experimental** Durable Functions-backed async run lifecycle with `LangGraphApp(async_runs="durable")` — `POST graphs/{name}/runs` returns `202` with a run id, `GET runs/{run_id}` polls status, `POST runs/{run_id}/cancel` requests termination. Graph runs in a Durable **activity** (never the orchestrator). `durable` extra. |
+
+## Release and e2e fixtures (not tutorials)
+
+These directories are deployed or driven by the release and end-to-end workflows.
+They are **fixtures, not onboarding examples**: do not copy them as a starting
+point, and keep their paths stable because workflows and tests reference them.
+
+| Fixture | Used by |
+| --- | --- |
+| [`e2e_app`](e2e_app/) | Real-Azure release gate and local e2e (`make e2e-local`, `make e2e-azure`) |
+| [`e2e_durable_app`](e2e_durable_app/) | Dispatch-only durable cloud e2e workflow |
+| [`e2e_topology_app`](e2e_topology_app/) | Opt-in network-topology cloud smoke |
+
+## Consolidated examples (old paths)
+
+These directories were merged into a retained example; the links below keep old
+URLs resolvable.
+
+| Old path | Now in |
+| --- | --- |
+| `local_curl/` | [`simple_agent`](simple_agent/README.md#against-a-deployed-function-app) (health/invoke/stream) and [`platform_compat_sdk`](platform_compat_sdk/README.md#verify-with-curl) (Platform flow) |
+| `run_observer/`, `run_observer_otel/` | [`observability_app_insights`](observability_app_insights/README.md#writing-your-own-observer) (custom observer and OpenTelemetry spans) |
+| `service_bus_sessions/` | [`service_bus_agent`](service_bus_agent/README.md#session-enabled-queue-option) (`SERVICE_BUS_SESSIONS=true`, `session_demo.py`) |
+| `platform_thread_isolation/` | [`platform_compat_sdk`](platform_compat_sdk/README.md#thread-isolation) |
+| `streaming_authorization/` | [`true_streaming_agent`](true_streaming_agent/README.md#authorization-hook-authorize) |
 
 ## Conventions
 
@@ -43,7 +63,7 @@ Every graph-hosting example ships with:
 - `local.settings.json.example` — copy to `local.settings.json` before running
 - `requirements.txt` — pinned to a tested package version range
 
-Utility examples (e.g. `maintenance_timer`, `local_curl`) may omit `graph.py` when they do not host a graph.
+Utility examples (e.g. `maintenance_timer`) may omit `graph.py` when they do not host a graph.
 
 ### Dependency target and clean-install certification
 
@@ -147,9 +167,7 @@ Azure is blocked in the new report, never executed.
 - **Azure-native Cosmos DB checkpoint persistence?** → `cosmos_checkpoint_azure`
 - **Want OpenAPI / Swagger UI on a real agent?** → `tool_calling_agent` (bridge wired into a tool-calling agent); **just the bridge in isolation?** → `openapi_bridge`
 - **Mixing public and private graphs?** → `production_auth`
-- **Verifying a deployed Function App from the terminal?** → `local_curl`
 - **Serving a graph with async nodes (`await` real I/O)?** → `async_agent`
-- **Observing run lifecycle (started/completed/failed/rejected)?** → `run_observer`
 - **Shipping run telemetry to Application Insights (KQL dashboards)?** → `observability_app_insights`
 - **Recovering orphaned run locks automatically?** → `maintenance_timer`
 - **Driving a graph from Service Bus messages (background jobs, decoupled pipelines)?** → `service_bus_agent`
