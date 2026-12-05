@@ -58,7 +58,6 @@ from azure_functions_langgraph._execution_plan import (
     Rejection,
     admit_request_structure,
     decode_invoke_input,
-    extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
@@ -187,11 +186,6 @@ class _StreamRegistration:
     )
 
 
-def _validate_optional_model(model: type[Any] | None, label: str) -> None:
-    """Reject a non-``BaseModel`` *model* early (shared with ``LangGraphApp``)."""
-    validate_optional_model(model, label)
-
-
 # ------------------------------------------------------------------
 # Request parsing helpers (Starlette Request → validated contract model)
 # ------------------------------------------------------------------
@@ -286,11 +280,6 @@ def _finite_invoke_output(output: Any) -> Any:
     response = InvokeResponse(output=output)
     json.dumps(response.model_dump(mode="python"), default=_inspect_default, allow_nan=False)
     return json.loads(response.model_dump_json())["output"]
-
-
-def _extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Extract ``thread_id`` from ``config.configurable`` (shared rules)."""
-    return extract_thread_id(config)
 
 
 def _resolve_version_kwarg(
@@ -707,8 +696,8 @@ class StreamingLangGraphApp:
             raise TypeError(
                 f"Graph must have an invoke() or ainvoke() method. Got {type(graph).__name__}"
             )
-        _validate_optional_model(request_model, "request_model")
-        _validate_optional_model(response_model, "response_model")
+        validate_optional_model(request_model, "request_model")
+        validate_optional_model(response_model, "response_model")
         name_err = validate_graph_name(name)
         if name_err:
             raise ValueError(name_err)

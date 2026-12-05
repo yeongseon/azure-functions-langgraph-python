@@ -1212,62 +1212,6 @@ class TestNativeEndpointThreadLock:
         custom_lock.release.assert_called_once_with("agent", "t1", "tok-456")
 
 
-class TestExtractThreadId:
-    """Tests for _extract_thread_id helper."""
-
-    def test_no_configurable(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({})
-        assert tid is None
-        assert err is None
-
-    def test_configurable_none(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": None})
-        assert tid is None
-        assert err is None
-
-    def test_configurable_not_dict(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": "bad-value"})
-        assert tid is None
-        assert err is not None
-        assert "must be an object" in err
-
-    def test_configurable_no_thread_id(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"model": "gpt-4"}})
-        assert tid is None
-        assert err is None
-
-    def test_thread_id_not_string(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"thread_id": 123}})
-        assert tid is None
-        assert err is not None
-        assert "must be a string" in err
-
-    def test_valid_thread_id(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"thread_id": "t1"}})
-        assert tid == "t1"
-        assert err is None
-
-    def test_empty_thread_id(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"thread_id": ""}})
-        assert tid is None
-        assert err is not None
-        assert "must not be empty" in err
-
-
 class TestMalformedConfigReturns400:
     """Malformed config.configurable returns 400 on invoke/stream."""
 

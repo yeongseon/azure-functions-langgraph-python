@@ -25,7 +25,6 @@ from azure_functions_langgraph._execution_plan import (
     Rejection,
     admit_request_structure,
     decode_invoke_input,
-    extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
@@ -90,16 +89,6 @@ from azure_functions_langgraph.protocols import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-# ------------------------------------------------------------------
-# Shared helper
-# ------------------------------------------------------------------
-
-
-def _extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Extract thread_id from config, returning (thread_id, error_message)."""
-    return extract_thread_id(config)
 
 
 def _authorization_rejection(
