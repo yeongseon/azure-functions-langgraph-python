@@ -50,7 +50,7 @@ import warnings
 import azure.functions as func
 from langchain_core.messages import BaseMessage
 from langgraph.types import Command
-from pydantic import ConfigDict, JsonValue, ValidationError
+from pydantic import JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     LOCK_ACQUIRE_FAILED_DETAIL,
@@ -70,6 +70,7 @@ from azure_functions_langgraph._execution_plan import (
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
 from azure_functions_langgraph._json import (
+    dumps,
     dumps_native_invoke,
     dumps_native_stream,
     encode_interrupts,
@@ -258,20 +259,15 @@ def _validate_request(
     return request
 
 
-class _InvokeWire(InvokeResponse):
-    """Invoke body that keeps NaN/Infinity visible so they are rejected, not silently ``null``."""
+def _finite_invoke_output(output: Any) -> Any:
+    """Dump with Pydantic's JSON encoding after rejecting NaN/Infinity as classic invoke does.
 
-    model_config = ConfigDict(ser_json_inf_nan="constants")
-
-
-def _reject_non_finite_json(body: str) -> Any:
-    """Decode Pydantic output, failing on NaN/Infinity instead of the lossy default ``null``."""
-
-    def reject(constant: str) -> Any:
-        message = f"Non-finite number {constant} is not valid JSON"
-        raise ValueError(message)
-
-    return json.loads(body, parse_constant=reject)
+    Pydantic's JSON modes rewrite non-finite floats to ``null`` (also inside nested models), so
+    the Python-mode dump is checked with ``json.dumps(allow_nan=False)`` first.
+    """
+    response = InvokeResponse(output=output)
+    dumps(response.model_dump(mode="python"), allow_nan=False)
+    return json.loads(response.model_dump_json())["output"]
 
 
 def _extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -1013,9 +1009,7 @@ class StreamingLangGraphApp:
                 content={
                     "output": encode_interrupts(
                         output,
-                        _reject_non_finite_json(_InvokeWire(output=output).model_dump_json())[
-                            "output"
-                        ],
+                        _finite_invoke_output(output),
                     )
                 },
                 status_code=200,

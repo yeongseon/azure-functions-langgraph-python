@@ -10,7 +10,7 @@ request/response plumbing are covered here; only the real-Azure proof of
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 import importlib
 import inspect
 import json
@@ -19,8 +19,10 @@ import warnings
 
 import anyio
 import azure.functions as func
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
+from pydantic import BaseModel
 import pytest
 
 from azure_functions_langgraph.locks import InProcessThreadLock
@@ -235,6 +237,10 @@ class FailingInvokeGraph:
 
     def invoke(self, input: dict[str, Any], config: dict[str, Any] | None = None) -> dict[str, Any]:
         raise RuntimeError("invoke boom")
+
+
+class _FloatModel(BaseModel):
+    n: float
 
 
 class RecordingObserver:
@@ -818,11 +824,22 @@ class TestHandleInvoke:
         assert resp.status_code == 200
         assert observer.events == ["started", "completed"]
 
+    @pytest.mark.parametrize(
+        "make_output",
+        [
+            lambda v: {"nested": [{"n": v}]},
+            lambda v: {"value": _FloatModel(n=v)},
+            lambda v: {"msg": AIMessage(content="x", additional_kwargs={"n": v})},
+        ],
+        ids=["plain", "nested-model", "message-kwargs"],
+    )
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-    async def test_non_finite_output_is_sanitized_failure_not_null(self, value: float) -> None:
+    async def test_non_finite_output_is_sanitized_failure_not_null(
+        self, value: float, make_output: Callable[[float], dict[str, Any]]
+    ) -> None:
         class Graph(FakeAsyncGraph):
             async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
-                return {"nested": [{"n": value}]}
+                return make_output(value)
 
         app, reg = _app_with(Graph())
         observer = RecordingObserver()
@@ -830,8 +847,11 @@ class TestHandleInvoke:
             FakeRequest({"input": {}}), reg, True, JSONResponse, observer, _lock(app)
         )
         assert resp.status_code == 500
-        assert b"null" not in resp.body
-        assert "completed" not in observer.events
+        body = json.loads(resp.body)
+        assert body["request_id"] == resp.headers["X-Request-ID"]
+        assert body["request_id"] == observer.contexts[0].run_id
+        assert b"Infinity" not in resp.body and b"NaN" not in resp.body
+        assert observer.events == ["started", "failed"]
 
     async def test_async_success(self) -> None:
         app, reg = _app_with(FakeAsyncGraph())

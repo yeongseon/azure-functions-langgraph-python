@@ -1083,9 +1083,15 @@ adapter returns a sanitized HTTP 500 with the same `X-Request-ID`, emits one
 `on_run_failed` event instead of completion, and releases the thread lock.
 Graph execution is not retried to serialize its output.
 
-`StreamingLangGraphApp`'s `/invoke` route now follows the same rule for
-non-finite numbers: `NaN` and `Infinity` in graph output return the sanitized
-HTTP 500 instead of being silently rewritten to `null`.
+`StreamingLangGraphApp`'s `/invoke` route also rejects `NaN` and `Infinity` in
+graph output, including inside nested Pydantic models and messages, instead of
+silently rewriting them to `null`. The failure is not identical on every route:
+classic invoke and the state endpoint return the sanitized HTTP 500; the
+`/invoke` route here also returns the sanitized HTTP 500 with the request ID and
+emits `on_run_failed`, whereas buffered and true streams return HTTP 200 with a
+sanitized error/end frame and emit `on_run_failed`. State error responses carry
+a `null` `request_id` and fire no run callbacks. Clients that previously
+received `null` for such a value now receive an error.
 
 ```json
 {
