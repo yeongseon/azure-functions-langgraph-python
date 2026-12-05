@@ -1083,6 +1083,10 @@ adapter returns a sanitized HTTP 500 with the same `X-Request-ID`, emits one
 `on_run_failed` event instead of completion, and releases the thread lock.
 Graph execution is not retried to serialize its output.
 
+`StreamingLangGraphApp`'s `/invoke` route now follows the same rule for
+non-finite numbers: `NaN` and `Infinity` in graph output return the sanitized
+HTTP 500 instead of being silently rewritten to `null`.
+
 ```json
 {
     "input": {

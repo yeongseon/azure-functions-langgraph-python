@@ -818,6 +818,21 @@ class TestHandleInvoke:
         assert resp.status_code == 200
         assert observer.events == ["started", "completed"]
 
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    async def test_non_finite_output_is_sanitized_failure_not_null(self, value: float) -> None:
+        class Graph(FakeAsyncGraph):
+            async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
+                return {"nested": [{"n": value}]}
+
+        app, reg = _app_with(Graph())
+        observer = RecordingObserver()
+        resp = await app._handle_invoke(
+            FakeRequest({"input": {}}), reg, True, JSONResponse, observer, _lock(app)
+        )
+        assert resp.status_code == 500
+        assert b"null" not in resp.body
+        assert "completed" not in observer.events
+
     async def test_async_success(self) -> None:
         app, reg = _app_with(FakeAsyncGraph())
         observer = RecordingObserver()

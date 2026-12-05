@@ -50,7 +50,7 @@ import warnings
 import azure.functions as func
 from langchain_core.messages import BaseMessage
 from langgraph.types import Command
-from pydantic import JsonValue, ValidationError
+from pydantic import ConfigDict, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     VERSION_UNSUPPORTED_STATUS,
@@ -254,6 +254,22 @@ def _validate_request(
     if rejection is not None:
         return _JsonError(rejection.status, rejection.detail)
     return request
+
+
+class _InvokeWire(InvokeResponse):
+    """Invoke body that keeps NaN/Infinity visible so they are rejected, not silently ``null``."""
+
+    model_config = ConfigDict(ser_json_inf_nan="constants")
+
+
+def _reject_non_finite_json(body: str) -> Any:
+    """Decode Pydantic output, failing on NaN/Infinity instead of the lossy default ``null``."""
+
+    def reject(constant: str) -> Any:
+        message = f"Non-finite number {constant} is not valid JSON"
+        raise ValueError(message)
+
+    return json.loads(body, parse_constant=reject)
 
 
 def _extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -995,7 +1011,9 @@ class StreamingLangGraphApp:
                 content={
                     "output": encode_interrupts(
                         output,
-                        json.loads(InvokeResponse(output=output).model_dump_json())["output"],
+                        _reject_non_finite_json(_InvokeWire(output=output).model_dump_json())[
+                            "output"
+                        ],
                     )
                 },
                 status_code=200,
