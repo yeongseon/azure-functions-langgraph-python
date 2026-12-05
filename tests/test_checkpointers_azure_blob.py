@@ -611,6 +611,22 @@ def test_list_checkpoints(
     assert [item.checkpoint["id"] for item in checkpoints] == ["cp-003", "cp-002"]
 
 
+def test_list_without_namespace_spans_all_namespaces(
+    saver_and_container: tuple[_CheckpointSaverProtocol, MockContainerClient],
+) -> None:
+    """Like upstream savers, an absent ``checkpoint_ns`` means every namespace."""
+    saver, _ = saver_and_container
+    saver.put(_config(thread_id="t-1"), _checkpoint("cp-001"), _metadata(step=1), {})
+    saver.put(
+        _config(thread_id="t-1", checkpoint_ns="sub"), _checkpoint("cp-002"), _metadata(step=2), {}
+    )
+
+    unscoped: RunnableConfig = {"configurable": {"thread_id": "t-1"}}
+    assert {item.checkpoint["id"] for item in saver.list(unscoped)} == {"cp-001", "cp-002"}
+    root_only = list(saver.list(_config(thread_id="t-1", checkpoint_ns="")))
+    assert [item.checkpoint["id"] for item in root_only] == ["cp-001"]
+
+
 def test_list_with_before_filter(
     saver_and_container: tuple[_CheckpointSaverProtocol, MockContainerClient],
 ) -> None:
