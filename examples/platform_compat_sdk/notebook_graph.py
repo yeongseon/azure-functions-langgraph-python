@@ -1,4 +1,4 @@
-"""Deterministic notebook graph for the platform_thread_isolation example.
+"""Deterministic notebook graph for the platform_compat_sdk thread-isolation demo.
 
 No model, no network: each run appends one note to the thread's ``notes`` list
 (a reducer, so notes accumulate across runs) and bumps ``turns``. The
@@ -29,4 +29,4 @@ _builder.add_node("remember", remember)
 _builder.add_edge(START, "remember")
 _builder.add_edge("remember", END)
 
-compiled_graph = _builder.compile(checkpointer=MemorySaver())
+notebook_graph = _builder.compile(checkpointer=MemorySaver())

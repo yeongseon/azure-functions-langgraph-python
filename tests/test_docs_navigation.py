@@ -189,3 +189,22 @@ def test_internal_links_and_anchors_resolve(page: Path, target: str) -> None:
         pytest.fail(f"{page.relative_to(ROOT)} links to missing {target}")
     if fragment and dest.suffix == ".md" and dest.is_relative_to(DOCS):
         assert fragment in _anchors(dest), f"{page.relative_to(ROOT)}: no anchor {target}"
+
+
+def test_consolidated_examples_mapping_targets_exist() -> None:
+    """Every replacement link in the examples README old-path table resolves (#1122)."""
+    readme = ROOT / "examples" / "README.md"
+    section = readme.read_text(encoding="utf-8").split("## Consolidated examples (old paths)", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    targets = re.findall(r"\]\(([^)#]+)(?:#([^)]*))?\)", section)
+    assert targets
+    for path, anchor in targets:
+        target = readme.parent / path
+        assert target.is_file(), path
+        if anchor:
+            heading = re.compile(r"^#+\s+(.*)$", re.MULTILINE)
+            slugs = {
+                re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
+                for h in heading.findall(target.read_text(encoding="utf-8"))
+            }
+            assert anchor in slugs, f"{path}#{anchor}"

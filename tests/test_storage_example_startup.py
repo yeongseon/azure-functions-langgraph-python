@@ -39,7 +39,6 @@ CASES = (
     ("cosmos_checkpoint_azure/function_app.py", "AZURE_COSMOS_ENDPOINT"),
     ("cosmos_checkpoint_azure/function_app.py", "COSMOS_KEY"),
     ("service_bus_agent/function_app.py", "ServiceBusConnection"),
-    ("service_bus_sessions/function_app.py", "ServiceBusConnection"),
 )
 
 
@@ -225,17 +224,16 @@ def test_table_bootstrap_failure_retains_warning_without_secret(
     }
 
 
-@pytest.mark.parametrize("example", ["service_bus_agent", "service_bus_sessions"])
 @pytest.mark.parametrize(
     "setting", ["ServiceBusConnection", "ServiceBusConnection__fullyQualifiedNamespace"]
 )
 def test_service_bus_accepts_existing_connection_modes(
-    example: str, setting: str, monkeypatch: pytest.MonkeyPatch
+    setting: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Given: either the secret connection setting or the identity binding prefix.
     monkeypatch.setenv(setting, "configured")
     # When: the app is imported without a broker probe.
-    module = load(f"{example}/function_app.py")
+    module = load("service_bus_agent/function_app.py")
     # Then: trigger discovery retains the connection setting name.
     bindings = [
         binding

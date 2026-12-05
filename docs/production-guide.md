@@ -116,7 +116,7 @@ formatting, App Insights ingestion, OpenTelemetry exporters, tracer-provider
 setup, sampling policy, or PII redaction — those stay in your logging
 configuration. Observer failures are isolated and can never fail a graph run.
 To write your own observer instead, see
-[`examples/run_observer/`](../examples/run_observer/).
+[`examples/observability_app_insights/`](../examples/observability_app_insights/#writing-your-own-observer).
 
 ### Custom logging integration
 
