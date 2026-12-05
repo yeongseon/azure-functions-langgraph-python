@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+# allow: SIZE_OK - installation, wheel identity and probe aggregation share one certifier lifecycle.
 import argparse
 from dataclasses import dataclass
 import hashlib
@@ -228,6 +229,7 @@ PARITY_EXAMPLES: Final = (
     "official_langgraph_functional",
     "official_langgraph_interrupt",
     "official_langgraph_streaming",
+    "official_langgraph_parallel",
 )
 GRAPH_NAMES.update(
     official_langgraph_basic="official_basic",
@@ -251,6 +253,9 @@ def _parse_upstream_arguments(
     parser.add_argument("--uv", default=os.environ.get("UV", "uv"))
     parser.add_argument("--dependencies", choices=("minimum", "current"), default="current")
     parser.add_argument(
+        "--ci-roster", action="store_true", help="Require the complete CI parity roster"
+    )
+    parser.add_argument(
         "--examples",
         nargs="+",
         choices=(*PRIMARY_EXAMPLES, *OFFICIAL_EXAMPLES, *PARITY_EXAMPLES),
@@ -266,13 +271,19 @@ def _parse_upstream_arguments(
         "--storage-port", type=int, default=15000, help="First of three Azurite ports"
     )
     args = parser.parse_args(argv)
+    if args.ci_roster:
+        policy = importlib.import_module(
+            f"{__package__}.parity_policy" if __package__ else "parity_policy"
+        )
+        if not args.parity or set(args.examples or ()) != policy.CI_ROSTER:
+            parser.error("--ci-roster requires every CI parity example explicitly")
     if args.parity:
         args.examples = args.examples or PARITY_EXAMPLES[:3]
         if any(example not in PARITY_EXAMPLES for example in args.examples):
             parser.error("--parity requires a wired official case; see report for deferred cases")
     elif args.examples and any(example in PARITY_EXAMPLES[1:] for example in args.examples):
         parser.error(
-            "calculator, functional, interrupt and streaming cases "
+            "calculator, functional, interrupt, streaming and parallel cases "
             "require the explicit --parity lane"
         )
     return args
@@ -483,7 +494,11 @@ def certify(config: CertificationConfig) -> None:
         _certify_examples(config)
     finally:
         complete = manifest_report(
-            config.output_dir, config.examples, config.local_host, dependencies=config.dependencies
+            config.output_dir,
+            config.examples,
+            config.local_host,
+            dependencies=config.dependencies,
+            artifact_lane=config.lane,
         )
     if not complete:
         raise RuntimeError("parity evidence incomplete; see parity-summary.json")

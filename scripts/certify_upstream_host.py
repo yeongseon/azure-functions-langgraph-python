@@ -1,5 +1,7 @@
 """Opt-in LOCAL host proof; temporary secrets/logs are destroyed, never evidence."""
 
+# allow: SIZE_OK - one nested process/temporary-secret scope owns the host cleanup boundary.
+
 from __future__ import annotations
 
 import argparse
@@ -34,6 +36,7 @@ if __name__ == "__main__":
             "official_langgraph_functional",
             "official_langgraph_interrupt",
             "official_langgraph_streaming",
+            "official_langgraph_parallel",
         ),
     )
     parser.add_argument("--host-port", type=int, default=7571)
@@ -242,6 +245,10 @@ def stage_adoption_or_functional(example: str, app: Path, env: dict[str, str]) -
         from parity_cases.langchain_agent import stage_host
 
         stage_host(app, env)
+    elif example == "official_langgraph_parallel":
+        from parity_cases.parallel_send import stage as stage_parallel
+
+        stage_parallel(app)
     else:
         from parity_cases.functional_task import stage
 
@@ -292,7 +299,11 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
         root = Path(temporary)
         app = root / "app"
         app.mkdir()
-        if args.example in {"official_langchain_agent", "official_langgraph_functional"}:
+        if args.example in {
+            "official_langchain_agent",
+            "official_langgraph_functional",
+            "official_langgraph_parallel",
+        }:
             stage_adoption_or_functional(args.example, app, env)
         elif args.example == "official_langgraph_interrupt":
             from parity_cases.interrupt_resume import stage as stage_interrupt
@@ -404,11 +415,11 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
                         if args.example.endswith("streaming")
                         else "official_calculator"
                     )
-                    if args.example == "official_langgraph_interrupt":
-                        name = "official_interrupt"
-                    name = {"official_langchain_agent": "official_langchain_agent"}.get(
-                        args.example, name
-                    )
+                    name = {
+                        "official_langchain_agent": "official_langchain_agent",
+                        "official_langgraph_parallel": "official_parallel",
+                        "official_langgraph_interrupt": "official_interrupt",
+                    }.get(args.example, name)
                     probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"
                     for rejected_key in ("", "wrong-" + key):
@@ -432,7 +443,10 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
                         from parity_cases.streaming_delivery import probe
 
                         delivery = probe(args.host_port, key, args.true_streaming)
-                        result["comparisons"].update(delivery)
+                        if result["outcome"] == "blocked":
+                            result["diagnostics"]["legacy_v1_delivery"] = delivery
+                        else:
+                            result["comparisons"].update(delivery)
                         if not all(delivery.values()):
                             result["outcome"] = "fail"
                         result["environment"]["transport"] = (
@@ -444,7 +458,7 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
                     if any(
                         worker.get(name) != value
                         for name, value in result["environment"].items()
-                        if name not in {"platform", "transport"}
+                        if name not in {"platform", "transport", "artifact_lane"}
                     ):
                         raise RuntimeError("native and host dependency environments differ")
                     result["environment"]["worker_versions"] = json.dumps(worker, sort_keys=True)
