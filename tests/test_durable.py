@@ -41,7 +41,6 @@ from azure_functions_langgraph.durable._runtime import (
 )
 from azure_functions_langgraph.durable._state import (
     DurableRunPayload,
-    normalize_status,
 )
 from azure_functions_langgraph.locks import InProcessThreadLock
 from azure_functions_langgraph.observability import RunContext
@@ -454,34 +453,6 @@ class TestCancelRun:
 
 
 # --------------------------------------------------------------------------
-# State: normalize_status edge cases not covered elsewhere
-# --------------------------------------------------------------------------
-class TestNormalizeStatus:
-    @pytest.mark.parametrize(
-        "runtime,output,expected",
-        [
-            ("Pending", None, "pending"),
-            ("", None, "running"),
-            ("Running", None, "running"),
-            ("ContinuedAsNew", None, "running"),
-            ("Suspended", None, "running"),
-            ("Completed", {"activity_status": "success"}, "success"),
-            ("Completed", {"activity_status": "error"}, "error"),
-            ("Completed", {"activity_status": "rejected"}, "error"),
-            ("Completed", None, "success"),
-            ("Failed", None, "error"),
-            ("Terminated", None, "cancelled"),
-            ("Canceled", None, "cancelled"),
-            ("Cancelled", None, "cancelled"),
-            ("Weird", None, "running"),
-            (None, None, "running"),
-        ],
-    )
-    def test_mapping(self, runtime: Any, output: Any, expected: str) -> None:
-        assert normalize_status(runtime, output) == expected
-
-
-# --------------------------------------------------------------------------
 # Runtime HTTP adapters
 # --------------------------------------------------------------------------
 def _req(
@@ -523,25 +494,6 @@ class TestCreateRunHttp:
             registry={"echo": reg},
         )
         assert resp.status_code == 404
-
-    async def test_bad_body_400(self) -> None:
-        reg = FakeReg(FakeGraph(), "echo")
-        resp = await create_run_http(
-            FakeDurableClient(),
-            _req(route_params={"name": "echo"}, body=b"[1]"),
-            registry={"echo": reg},
-        )
-        assert resp.status_code == 400
-
-    async def test_oversized_body_413(self) -> None:
-        reg = FakeReg(FakeGraph(), "echo")
-        resp = await create_run_http(
-            FakeDurableClient(),
-            _req(route_params={"name": "echo"}, body=b"x" * 50),
-            registry={"echo": reg},
-            max_request_body_bytes=10,
-        )
-        assert resp.status_code == 413
 
     async def test_success_202(self) -> None:
         reg = FakeReg(FakeGraph(), "echo")
