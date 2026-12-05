@@ -122,6 +122,8 @@ def test_non_blob_backend_fails_closed_without_single_instance_declaration(
     backend: str, declared: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Given: a non-Blob backend with its settings and offline factories
+    if backend == "postgres":
+        pytest.importorskip("psycopg")
     from langgraph.checkpoint.memory import InMemorySaver
 
     from azure_functions_langgraph.checkpointers import cosmos, postgres, sqlite
