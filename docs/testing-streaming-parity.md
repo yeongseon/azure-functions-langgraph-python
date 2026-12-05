@@ -1,7 +1,9 @@
 # Official streaming parity (local only)
 
 The `streaming-updates` manifest case selects the official deterministic
-`refine_topic -> generate_joke` graph and **updates / version="v2"** driver.
+`refine_topic -> generate_joke` graph and **updates / version="v2"** driver for
+candidate certification. Published-wheel onboarding uses an explicitly separate
+**updates / version="v1"** contract on both dependency lanes, not a v2 fallback.
 Its source and MIT license were fetched at the manifest's immutable docs commit
 `e54c90a1e8f39064161d9ccffe17eda0e5585d40`. The retained Python fence is
 `scripts/upstream_baselines/streaming_updates.txt`; nodes, edges, schema and
@@ -26,7 +28,7 @@ make certify-examples-candidate WHEEL="$WHEEL" \
 Use the sole wheel from `make build` as above; move older wheels out of `dist/`
 first. The fresh output directory preserves existing reports.
 Omit `--local-host` for independent native graphs versus both registered handlers.
-The existing published lane also accepts this selection. The streaming extension
+The published lane also accepts this selection, but requests v1 explicitly. The streaming extension
 is installed in addition to the basic example's dependencies; inventories retain
 the exact resolution. The host requires Core Tools, Azurite, the streaming extra,
 and `PYTHON_ENABLE_INIT_INDEXING=1` for the true-streaming app, as described in
@@ -37,7 +39,7 @@ The launcher owns its processes, temporary storage, keys and discarded raw logs.
 
 | Surface | Compared contract | Delivery |
 | --- | --- | --- |
-| Native `graph.stream` | Ordered full `StreamPart` payloads: type `updates`, empty namespace, node delta | Python iterator, not HTTP |
+| Native `graph.stream` | Candidate: full v2 `StreamPart` payloads (type `updates`, namespace, node delta). Published: v1 node-update dictionaries | Python iterator, not HTTP |
 | Classic `LangGraphApp` | `event: data` containing those payloads, then `event: end` with `{}` | **Buffered SSE**, not incremental |
 | Experimental `StreamingLangGraphApp` | Same payloads and ordering, same terminal framing | **True HTTP streaming**, checked independently |
 
@@ -60,15 +62,21 @@ delivery proof, not a latency benchmark or production throughput claim.
 
 The report requires `parity.json`, `local-host.json` **and**
 `local-host-true.json` when the host is requested, distinct transport labels,
-complete passing comparisons and matching native/hosted fingerprints on the current
-dependency lane. On minimum LangGraph 1.0.0, the aggregate accepts only the exact
+complete passing comparisons and matching native/hosted fingerprints. Published
+reports must pass updates/v1, success/error/end framing and HTTP v3 rejection on
+both registered handlers; requested hosts must also pass their delivery probes.
+An empty, skipped or blocked published stream is never accepted. Both artifact
+lanes retain the deterministic Send comparison (outputs, reducer multiplicity,
+state and causal order); no Send case needs multi-mode or resume support.
+
+For candidates on minimum LangGraph 1.0.0, the aggregate accepts only the exact
 probe-backed **blocked updates/v2** report in all three files; both host reports
 must separately pass `legacy_v1_delivery`. This is accepted blocker accounting,
 not passing v2 parity. Candidate reports additionally require every supplemental
 implicit/v1 scenario, explicit v2 rejection, and v3 rejection on both transports.
-Current candidate reports also require the supplemental v2 scenarios. The
-published lane retains its baseline scope, not the candidate supplement.
-Even a published minimum blocker must record successful HTTP v2 rejection:
+Current candidate reports also require the supplemental v2 scenarios. Published
+reports do not certify v2, multi-mode, message/subgraph or stream-resume contracts.
+The candidate minimum blocker must record successful HTTP v2 rejection:
 `http_v2_rejection` contains separate `buffered` and `true` results in the handler
 report, and a `hosted` result in each host report. Native lack of v2 support never
 permits skipping HTTP execution or accepting a silently downgraded response.
@@ -89,8 +97,9 @@ to the same legacy shape. These fake-model checks are not provider or tool execu
 `version="v2"` on `stream` is **not** `astream_events`/`stream_events` v3.
 The hosted request contract rejects `version="v3"` with HTTP 422. No event API
 is replaced with invoke, and invoke is never called by this case. Older
-LangGraph without explicit stream-version support is reported blocked, not
-silently treated as v1 success. Other modes, tokens, namespaces/subgraphs,
+LangGraph without explicit stream-version support blocks candidate v2, not
+silently substitutes v1. Published v1 inputs are recorded and cannot satisfy
+candidate aggregation, even if the artifact-lane label is changed. Other modes, tokens, namespaces/subgraphs,
 provider events and checkpoint/restart behavior are not inferred from updates.
 
 **Azure: not covered: no authorization.** No Azure deployment, provider request,
@@ -99,6 +108,12 @@ credential or paid service was used. Disconnect/cancellation is **not covered**;
 remains separate and untouched. No transport redesign or support-tier promotion.
 
 ## Recorded local evidence
+
+The published onboarding reproduction resolved adapter **0.14.2**, not 0.16.0.
+Its minimum LangGraph run failed the candidate-era v2 rejection requirement on
+both handlers; Basic, calculator and Send already passed. The corrected minimum
+and current four-case published runs pass with explicit v1 streaming inputs.
+This installed-wheel handler evidence is not candidate v2 or Azure certification.
 
 The [candidate 0.16.0 record](testing.md#streaming-and-send-candidate-evidence-2026-12-05)
 is the current recorded evidence for streaming and Send. It distinguishes current
