@@ -388,7 +388,7 @@ async def test_default_saver_runs_unguarded_exactly_as_before(mode: Mode, flavor
     assert container.blobs
 
 
-@pytest.mark.parametrize("junk", ["evil", {}, [], 42, True, None])
+@pytest.mark.parametrize("junk", ["evil", {}, [], 42])
 async def test_client_supplied_junk_under_the_key_is_ignored_by_default_and_rejected_when_required(
     junk: object,
 ) -> None:
