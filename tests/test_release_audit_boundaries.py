@@ -74,7 +74,7 @@ def test_hostile_run_exits_two(
     assert code == 2
 
 
-@pytest.mark.parametrize("control", ["\x7f", "\x9b2J", "\x9f", "\u2028", "\u2029"])
+@pytest.mark.parametrize("control", ["\x7f", "\x80", "\x9b2J", "\x9f", "\u2028", "\u2029"])
 def test_output_controls_are_rejected(control: str) -> None:
     # Given: externally supplied terminal or line controls.
     # When / Then: every text boundary rejects the unsafe value.
