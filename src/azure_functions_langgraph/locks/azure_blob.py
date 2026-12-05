@@ -491,12 +491,19 @@ class AzureBlobLeaseThreadLock:
                     raise RuntimeError(
                         "AzureBlobLeaseThreadLock is closed and cannot acquire new leases"
                     )
-                if key not in self._active_leases:
-                    break
-            if timeout <= 0.0 or time.monotonic() >= deadline:
-                return None
+                vacant = key not in self._active_leases
             remaining = deadline - time.monotonic()
-            time.sleep(min(_POLL_INTERVAL_MAX, max(_POLL_INTERVAL_MIN, remaining / 2)))
+            if timeout <= 0.0:
+                if vacant:
+                    break
+                return None
+            # A waiting attempt whose deadline has passed is rejected even if
+            # the holder just released (same as the in-process lock).
+            if remaining <= 0.0:
+                return None
+            if vacant:
+                break
+            time.sleep(min(remaining, _POLL_INTERVAL_MAX, max(_POLL_INTERVAL_MIN, remaining / 2)))
 
         blob_client = self._container_client.get_blob_client(self._blob_name(graph_name, thread_id))
         self._ensure_marker(blob_client)
