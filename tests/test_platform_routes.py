@@ -1818,6 +1818,8 @@ class TestPreflightValidation:
             ("after_seconds", 10.0),
             ("if_not_exists", "create"),
             ("checkpoint_id", "cp-123"),
+            ("command", {"resume": "value"}),
+            ("feedback_keys", ["key1", "key2"]),
         ],
     )
     def test_unsupported_field_returns_501(
@@ -2064,36 +2066,6 @@ class TestContentLocationHeader:
         assert resp.status_code == 200
         headers = dict(resp.headers)
         assert "Content-Location" not in headers
-
-
-class TestAdditionalPreflightFields:
-    """command and feedback_keys should return 501."""
-
-    @pytest.mark.parametrize(
-        "field,value",
-        [
-            ("command", {"resume": "value"}),
-            ("feedback_keys", ["key1", "key2"]),
-        ],
-    )
-    def test_unsupported_new_fields_return_501(
-        self, store: InMemoryThreadStore, field: str, value: Any
-    ) -> None:
-        g = FakeCompiledGraph()
-        app = _build_platform_app(graphs={"agent": g}, store=store)
-        fa = app.function_app
-
-        thread = store.create()
-
-        fn = _get_fn(fa, "aflg_platform_runs_wait")
-        body = {"assistant_id": "agent", "input": {}, field: value}
-        req = _post_request(
-            f"/api/threads/{thread.thread_id}/runs/wait",
-            body,
-            thread_id=thread.thread_id,
-        )
-        resp = fn(req)
-        assert resp.status_code == 501
 
 
 class TestStableAssistantTimestamps:
