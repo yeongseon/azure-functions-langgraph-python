@@ -241,13 +241,14 @@ def test_host_preflight_preserves_unrelated_evidence(
 
 
 @pytest.mark.parametrize("parity,true_streaming", [(False, False), (True, True)])
+@pytest.mark.parametrize("example", ["official_langchain_agent", "official_deep_agents"])
 def test_agent_host_refuses_mislabelled_transport(
-    agent: ModuleType, tmp_path: Path, parity: bool, true_streaming: bool
+    agent: ModuleType, tmp_path: Path, parity: bool, true_streaming: bool, example: str
 ) -> None:
     # Given options that cannot produce this buffered adoption evidence.
     host = importlib.import_module("certify_upstream_host")
     args = Namespace(
-        example="official_langchain_agent",
+        example=example,
         parity=parity,
         true_streaming=true_streaming,
         evidence=tmp_path / "host.json",
@@ -256,7 +257,7 @@ def test_agent_host_refuses_mislabelled_transport(
     # When starting the lane, then rejection happens before tools or processes are accessed.
     with pytest.raises(ValueError, match="buffered streaming only"):
         host.run(args)
-    assert not args.evidence.exists()
+    assert args.evidence.read_text() == '{"outcome":"pass"}'
 
 
 @pytest.mark.parametrize(

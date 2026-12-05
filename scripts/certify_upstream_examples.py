@@ -18,6 +18,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "example",
         choices=(
+            "official_deep_agents",
             "official_langchain_agent",
             "official_langgraph_basic",
             "official_langgraph_conversation",
@@ -32,8 +33,11 @@ if __name__ == "__main__":
     cli_args = parser.parse_args()
     if cli_args.parity and cli_args.evidence is None:
         parser.error("--parity requires --evidence")
-    if cli_args.example == "official_langchain_agent" and not cli_args.parity:
-        parser.error("LangChain adoption requires --parity")
+    if (
+        cli_args.example in {"official_langchain_agent", "official_deep_agents"}
+        and not cli_args.parity
+    ):
+        parser.error("adoption requires --parity")
     if not cli_args.parity and (
         cli_args.evidence is not None
         or cli_args.example not in {"official_langgraph_basic", "official_langgraph_conversation"}
@@ -61,7 +65,7 @@ if __name__ == "__main__":
             cli_args.evidence = cli_args.evidence.resolve()
         except (OSError, ValueError, RuntimeError) as error:
             parser.error(f"invalid --evidence path: {error}")
-    if cli_args.example == "official_langchain_agent":
+    if cli_args.example in {"official_langchain_agent", "official_deep_agents"}:
         try:
             cli_args.evidence.unlink(missing_ok=True)
         except (OSError, ValueError) as error:
@@ -204,7 +208,10 @@ if __name__ == "__main__":
             cli_args.evidence.write_text(report + "\n")
         except (OSError, ValueError) as error:
             raise SystemExit(f"cannot write evidence: {error}") from error
-        if cli_args.example == "official_langchain_agent" and evidence.outcome != "pass":
-            raise SystemExit("LangChain adoption comparison failed")
+        if (
+            cli_args.example in {"official_langchain_agent", "official_deep_agents"}
+            and evidence.outcome != "pass"
+        ):
+            raise SystemExit("adoption comparison failed")
     else:
         print(json.dumps(run(cli_args.example), indent=2))

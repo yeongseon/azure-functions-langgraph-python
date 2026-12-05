@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "universal_coverage": false,
-  "scope": "Seven representative official Python LangGraph scenarios plus one separately recorded optional LangChain adoption probe. No universal coverage, exhaustive census, provider/backend matrix, RAG/SQL/multi-agent or dedicated time-travel claim. Paths are repository-relative. Sources and MIT notices fetched at their recorded commits; source availability is not execution evidence.",
+  "scope": "Seven representative official Python LangGraph scenarios plus separately recorded optional LangChain and Deep Agents adoption probes. No universal coverage, exhaustive census, provider/backend matrix, RAG/SQL/multi-agent or dedicated time-travel claim. Paths are repository-relative. Sources and MIT notices fetched at their recorded commits; source availability is not execution evidence.",
   "cases": [
     {
       "id": "basic-stategraph",
@@ -176,6 +176,27 @@
       "issues": [1165],
       "runner": "Standalone installed-wheel scripts/certify_upstream_examples.py official_langchain_agent --parity --evidence <path>; optional scripts/certify_upstream_host.py selection with --parity. certify_parity dispatch only; not a certify_primary_examples aggregate choice or new CI roster member.",
       "limitations": ["Fake model only; original provider and Azure unverified. No credentials or external calls.", "No structured output or middleware in selected basic source; no runtime-context, multi-mode or stream-resume claims (#1162/#1163/#1164).", "Current LangChain 1.5.2 requires LangGraph >=1.2.12 and cannot resolve with minimum 1.0.0; older optional version probe is distinct from all-package floors. Base dependency floors unchanged."]
+    },
+    {
+      "id": "deep-agents-quickstart",
+      "source": {
+        "revision": "e54c90a1e8f39064161d9ccffe17eda0e5585d40",
+        "urls": ["https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/deepagents/quickstart.mdx", "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/quickstart-search-tool-py.mdx", "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/quickstart-create-agent-py.mdx", "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/quickstart-run-agent-py.mdx"],
+        "attribution": "LangChain official Deep Agents research quickstart, Tavily search and OpenAI construction fences; Copyright (c) 2025 LangChain",
+        "license": "MIT",
+        "license_url": "https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/LICENSE"
+      },
+      "assembly": "Retain search/OpenAI construction/invoke fences in deep_agents.txt with MIT notice; concatenate in order, deindent construction. Loader checks SHA256, omits demo driver, replaces model keyword with ResearchModel and adds explicit StateBackend. TavilyClient is replaced with OfflineSearch without installing or initializing Tavily. Search function, prompt and create_deep_agent factory remain upstream; native/handler share one compiled graph, Core Tools compiles separately from same loader.",
+      "dependencies": ["Isolated optional pins: scripts/upstream_baselines/deep-agents-current.txt", "Deep Agents 0.7.44, LangChain 1.5.2, LangGraph 1.2.25, core 1.9.0; full inventory in reports"],
+      "model": "Original OpenAI gpt-6.1-sol and Tavily; deterministic ResearchModel/OfflineSearch substitutions, no provider calls",
+      "backend": "Explicit StateBackend; only within-run graph files state, no checkpointer, filesystem/shell or remote sandbox",
+      "input": "What is langgraph?; config={} and no runtime context",
+      "expected_behavior": "Search returns synthetic fact, write_file stores actual search result at /research.txt, read_file returns it and final fake answer copies actual readback. Compare entire normalized invoke state/messages and ordered values events plus terminal end. Generated message ids and validated file timestamps alone are normalized.",
+      "status": "substituted-partial",
+      "evidence": ["tests/test_parity_deep_agents.py", "tests/test_parity_deep_agents_cli.py", "docs/testing.md#deep-agents-research-adoption-probe"],
+      "issues": [1166],
+      "runner": "Existing installed-wheel certify_upstream_examples.py official_deep_agents --parity --evidence <path>; certify_upstream_host.py same selection for buffered local host. Separate adoption dispatch, never aggregate/CI roster expansion.",
+      "limitations": ["Current optional lane handler and Core Tools pass; no original-provider execution, runtime context, multi stream modes, stream resume, subagent/task namespace, planning, skills, summarization, persistence or Azure claim.", "Deep Agents 0.7.44 cannot resolve with LangGraph 1.0.0 (requires >=1.2.24). Older 0.2.8 with LangChain 1.0.2 resolves and pip check passes on 1.0.0, but import fails for missing langgraph.types.Overwrite; no minimum Deep Agents parity claimed. Base dependency floors unchanged.", "Provider integration packages are unavoidable transitive SDK dependencies, installed but never initialized or called. Only safe StateBackend is supplied; no local host filesystem access or shell capability. Buffered values only; deployment remains subject to Functions timeouts and process-local state loss."]
     }
   ]
 }

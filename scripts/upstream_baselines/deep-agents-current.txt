@@ -1,0 +1,17 @@
+# Isolated optional adoption lane only; never a base/runtime requirement.
+deepagents==0.7.44
+langchain==1.5.2
+langchain-core==1.9.0
+langgraph==1.2.25
+langgraph-prebuilt==1.1.3
+langgraph-sdk==0.4.14
+langgraph-checkpoint==4.3.2
+azure-functions==1.26.0
+pydantic==2.14.4
+langsmith==0.16.8
+# Provider libraries are transitive SDK dependencies, installed but never called.
+langchain-anthropic==1.8.0
+anthropic==2.17.0
+langchain-google-genai==4.5.4
+google-genai==3.7.0
+wcmatch==13.0
