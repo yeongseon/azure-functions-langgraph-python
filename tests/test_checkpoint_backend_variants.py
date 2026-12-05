@@ -22,6 +22,9 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
     monkeypatch.delenv("LANGGRAPH_ENABLE_PLATFORM", raising=False)
+    monkeypatch.delenv("LANGGRAPH_ENABLE_DISTRIBUTED_LOCK", raising=False)
+    # Explicit single-instance declaration, required by every non-Blob backend.
+    monkeypatch.setenv("AZFUNC_LANGGRAPH_LOCK_BACKEND", "inprocess")
 
 
 def _load() -> ModuleType:
@@ -101,10 +104,72 @@ def test_separate_sqlite_files_do_not_share_state(
     assert replies == ["[fake model] observed 1 human turn(s)"] * 2
 
 
-def test_unsupported_backend_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unsupported_backend_is_rejected_without_echoing_the_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Given: a selector value that is not a supported variant
-    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "redis")
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "redis-canary")
 
-    # When / Then: startup names the setting and the supported values
-    with pytest.raises(RuntimeError, match="LANGGRAPH_CHECKPOINT_BACKEND.*blob, sqlite"):
+    # When / Then: startup names the setting and the choices, never the supplied value
+    with pytest.raises(RuntimeError, match="LANGGRAPH_CHECKPOINT_BACKEND.*blob, sqlite") as info:
         _load()
+    assert "canary" not in str(info.value)
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgres", "cosmos"])
+@pytest.mark.parametrize("declared", [False, True])
+def test_non_blob_backend_fails_closed_without_single_instance_declaration(
+    backend: str, declared: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: a non-Blob backend with its settings and offline factories
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from azure_functions_langgraph.checkpointers import cosmos, postgres, sqlite
+
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", backend)
+    monkeypatch.setenv("LANGGRAPH_POSTGRES_CONNECTION_STRING", "postgresql://u:p@db.invalid/x")
+    monkeypatch.setenv("AZURE_COSMOS_ENDPOINT", "https://cosmos.invalid")
+    monkeypatch.setenv("COSMOS_KEY", "key")
+    monkeypatch.setenv("LANGGRAPH_SQLITE_PATH", str(tmp_path / "db.sqlite"))
+    monkeypatch.setattr(postgres, "create_postgres_checkpointer", lambda *a, **k: InMemorySaver())
+    monkeypatch.setattr(cosmos, "create_cosmos_checkpointer", lambda **k: InMemorySaver())
+    if backend == "sqlite":
+        monkeypatch.setattr(sqlite, "create_sqlite_checkpointer", lambda *a, **k: InMemorySaver())
+    if not declared:
+        monkeypatch.delenv("AZFUNC_LANGGRAPH_LOCK_BACKEND")
+
+    # When / Then: the silent in-process-lock downgrade is refused unless declared
+    if declared:
+        assert _load().app.get_functions()
+        return
+    with pytest.raises(RuntimeError, match="AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess"):
+        _load()
+
+
+def test_runtime_route_omits_absent_blob_and_identity_distributions(
+    sqlite_backend: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: a SQLite app in an environment without the Azure Storage/Identity SDKs
+    import importlib.metadata as metadata
+
+    real = metadata.version
+
+    def fake(name: str) -> str:
+        if name in {"azure-storage-blob", "azure-identity"}:
+            raise metadata.PackageNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setenv("LANGGRAPH_SQLITE_PATH", str(tmp_path / "db.sqlite"))
+    module = _load()
+    monkeypatch.setattr(module, "version", fake)
+
+    # When: the runtime route is called
+    handler = module.reference_runtime.build().get_user_function()
+    payload = json.loads(
+        handler(func.HttpRequest(method="GET", url="/api/reference/runtime", body=b"")).get_body()
+    )
+    module.checkpointer.conn.close()
+
+    # Then: only relevant distributions are reported and the route does not raise
+    assert "blob" not in payload and "identity" not in payload
+    assert payload["langgraph"] == real("langgraph")

@@ -65,6 +65,5 @@ def build_checkpointer(backend: str) -> Any:
             )
         case _:
             raise RuntimeError(
-                f"Unsupported LANGGRAPH_CHECKPOINT_BACKEND={backend!r}; expected one of "
-                f"{', '.join(BACKENDS)}."
+                f"Unsupported LANGGRAPH_CHECKPOINT_BACKEND; expected one of {', '.join(BACKENDS)}."
             )

@@ -1,15 +1,16 @@
 # Production Persistent Agent (Azure OpenAI + Blob checkpointer)
 
-**The capstone example — the fourth and final step of the adoption learning
-path.** It composes everything the three preceding examples introduced into one
-production-oriented Azure Functions app:
+**The persistence capstone of the adoption learning path.** It composes a real
+Azure OpenAI chat agent, per-`thread_id` memory and durable Azure storage into one
+production-oriented Azure Functions app. It has **no tool-calling loop**; the tool
+step lives in [`tool_calling_agent`](../tool_calling_agent/), which has no checkpointer.
 
 | Step | Example | What it adds |
 | --- | --- | --- |
 | 1 | [`azure_openai_agent`](../azure_openai_agent/) | A **real** Azure OpenAI chat agent (API-key or Managed Identity auth). |
 | 2 | [`conversation_memory`](../conversation_memory/) | **State across requests** via a checkpointer keyed by `thread_id`. |
 | 3 | [Managed Identity storage](#settings-variants) *(a settings variant of this example)* | Azure-native **durable** storage + Managed Identity wiring. |
-| **4** | **`production_persistent_agent`** *(this example)* | A **real agent whose memory survives restarts and scale-out**, on Azure Blob, with Managed Identity in prod and Azurite locally. |
+| **Capstone** | **`production_persistent_agent`** *(this example)* | A **real agent whose memory survives restarts and scale-out**, on Azure Blob, with Managed Identity in prod and Azurite locally. |
 
 The result: a genuine Azure OpenAI agent that **remembers each conversation
 across process restarts and across Function instances**, because its state lives
@@ -18,7 +19,12 @@ in Azure Blob Storage rather than in memory.
 > **Settings variants, not separate apps.** Blob + Table with a connection
 > string, Managed Identity, SQLite, Postgres and Cosmos DB are all selected by
 > app settings of this one Function App (see [Settings variants](#settings-variants)).
-> With `AGENT_MODEL_MODE=fake` every variant is hermetic (no LLM, no credentials).
+> `AGENT_MODEL_MODE=fake` removes the LLM and its credentials only. Blob and Table
+> need Azurite or an account, Postgres needs a database and Cosmos DB needs an
+> account; only SQLite needs no service. **Verification:** only the default Blob path
+> is covered by the Azure-verified reference tests. The Managed Identity, SQLite,
+> Postgres and Cosmos DB variants have offline startup tests only, with no real
+> Functions host or Azure verification.
 
 ## Architecture at a glance
 
@@ -164,8 +170,19 @@ settings; the graph, auth levels and routes do not change.
 | **Cosmos DB** | `LANGGRAPH_CHECKPOINT_BACKEND=cosmos`, `AZURE_COSMOS_ENDPOINT`, `COSMOS_KEY`, `LANGGRAPH_COSMOS_DATABASE`, `LANGGRAPH_COSMOS_CONTAINER` | `azure-functions-langgraph[cosmos]` |
 
 The non-Blob variants are built by [`checkpoint_backends.py`](checkpoint_backends.py)
-with the package's bundled factories; the Blob lease lock
-(`LANGGRAPH_ENABLE_DISTRIBUTED_LOCK`) only applies to the Blob backend.
+with the package's bundled factories. The Blob lease lock
+(`LANGGRAPH_ENABLE_DISTRIBUTED_LOCK`) needs the Blob container, so a non-Blob backend
+has **no distributed thread lock**: Postgres or Cosmos persistence alone is not
+scale-out safety. Startup therefore **fails closed** unless you declare
+`AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess` (single instance / local use); use the Blob
+backend for scale-out.
+
+**Common setup for every snippet below.** Work in `examples/production_persistent_agent`,
+`cp local.settings.json.example local.settings.json`, and put each setting in its
+`Values` block (exported shell variables are enough only for a bare `python` import,
+not `func start`). Keep `"AGENT_MODEL_MODE": "fake"` for a credential-free model
+(or follow the Azure OpenAI settings above), and pin the adapter like
+`requirements.txt` does: `azure-functions-langgraph[<extra>]>=0.14.2,<0.15`.
 
 ### Blob + Table with a connection string (Azurite)
 
@@ -192,11 +209,26 @@ set `AZURE_STORAGE_CONNECTION_STRING`: a partial identity configuration (only on
 of the two endpoints) is rejected at startup so a broken rollout cannot silently
 re-enable secret-based auth. Details: [Deploy with Managed Identity](#deploy-to-azure-with-managed-identity).
 
+Pre-create the container **and** the table (`AzureTableThreadStore` does not create
+the table on first write; calls fail with `ResourceNotFoundError` if it is missing):
+
+```bash
+az storage container create --account-name <storage-account> --name langgraph-checkpoints --auth-mode login
+az storage table create --account-name <storage-account> --name langgraphthreads --auth-mode login
+```
+
+Leave `LANGGRAPH_AUTO_CREATE_STORAGE` unset in production. Dated deployment and
+cleanup evidence from earlier Managed Identity experiments is kept in the
+[historical record](../../docs/production-backend-decision.md#historical-record-managed-identity-storage-migration-evidence-2026-11-27-utc).
+
 ### SQLite (local development only)
 
 ```bash
-pip install "azure-functions-langgraph[sqlite]"
+pip install "azure-functions-langgraph[sqlite]>=0.14.2,<0.15"
+# local.settings.json Values: LANGGRAPH_CHECKPOINT_BACKEND=sqlite, LANGGRAPH_SQLITE_PATH,
+# AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess, AGENT_MODEL_MODE=fake
 export LANGGRAPH_CHECKPOINT_BACKEND=sqlite LANGGRAPH_SQLITE_PATH=./checkpoints.sqlite
+export AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess AGENT_MODEL_MODE=fake
 func start   # restart it: the same thread_id still sees its earlier turns
 ```
 
@@ -207,8 +239,8 @@ a private path on shared machines.
 ### Postgres
 
 ```bash
-pip install "azure-functions-langgraph[postgres]"
-export LANGGRAPH_CHECKPOINT_BACKEND=postgres
+pip install "azure-functions-langgraph[postgres]>=0.14.2,<0.15"
+export LANGGRAPH_CHECKPOINT_BACKEND=postgres AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess AGENT_MODEL_MODE=fake
 export LANGGRAPH_POSTGRES_CONNECTION_STRING="postgresql://user:pass@host:5432/langgraph?sslmode=require"
 # LANGGRAPH_POSTGRES_SETUP=false when migrations are managed out of band
 ```
@@ -222,8 +254,8 @@ For Azure Database for PostgreSQL always append `?sslmode=require`.
 ### Cosmos DB (experimental)
 
 ```bash
-pip install "azure-functions-langgraph[cosmos]"
-export LANGGRAPH_CHECKPOINT_BACKEND=cosmos
+pip install "azure-functions-langgraph[cosmos]>=0.14.2,<0.15"
+export LANGGRAPH_CHECKPOINT_BACKEND=cosmos AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess AGENT_MODEL_MODE=fake
 export AZURE_COSMOS_ENDPOINT="https://<account>.documents.azure.com:443/"
 export COSMOS_KEY="<account-key>"   # an App Setting; never commit it
 ```

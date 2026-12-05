@@ -230,6 +230,7 @@ def test_cosmos_valid_settings_reach_existing_factory(monkeypatch: pytest.Monkey
     monkeypatch.setenv("AZURE_COSMOS_ENDPOINT", "https://cosmos.invalid")
     monkeypatch.setenv("COSMOS_KEY", "key-canary")
     monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "cosmos")
+    monkeypatch.setenv("AZFUNC_LANGGRAPH_LOCK_BACKEND", "inprocess")
     factory = Mock(return_value=InMemorySaver())
     monkeypatch.setattr(cosmos, "create_cosmos_checkpointer", factory)
     # When: the app is built.

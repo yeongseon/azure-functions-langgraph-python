@@ -52,6 +52,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     monkeypatch.delenv(SETTING, raising=False)
     monkeypatch.delenv(SETUP_SETTING, raising=False)
     monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "postgres")
+    monkeypatch.setenv("AZFUNC_LANGGRAPH_LOCK_BACKEND", "inprocess")
     monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
     return rec
 

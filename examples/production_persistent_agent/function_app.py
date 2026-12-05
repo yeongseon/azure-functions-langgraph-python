@@ -52,6 +52,8 @@ _TRUTHY = {"1", "true", "yes", "on"}
 # Only the checkpointer changes; see checkpoint_backends.py and the README.
 _BACKEND = os.environ.get("LANGGRAPH_CHECKPOINT_BACKEND", "blob").strip().lower() or "blob"
 
+_LOCK_DECLARATION = os.environ.get("AZFUNC_LANGGRAPH_LOCK_BACKEND", "").strip().lower()
+
 _BLOB_CONTAINER = os.environ.get("LANGGRAPH_BLOB_CONTAINER", "langgraph-checkpoints")
 
 _BLOB_ACCOUNT_URL = os.environ.get("AZURE_STORAGE_BLOB_ACCOUNT_URL", "").strip()
@@ -162,6 +164,16 @@ if _ENABLE_DISTRIBUTED_LOCK and container_client is not None:
     # The container already exists (pre-created in prod, or bootstrapped above via
     # LANGGRAPH_AUTO_CREATE_STORAGE); AzureBlobLeaseThreadLock never creates it.
     thread_lock = AzureBlobLeaseThreadLock(container_client=container_client)
+elif container_client is None and _LOCK_DECLARATION != "inprocess":
+    # FAIL CLOSED: sqlite/postgres/cosmos persistence alone is NOT scale-out safety, and the
+    # Blob lease lock is unavailable here, so the app would silently use the in-process lock.
+    # Require the explicit single-instance declaration the adapter's topology check understands.
+    raise RuntimeError(
+        f"LANGGRAPH_CHECKPOINT_BACKEND={_BACKEND} has no distributed thread lock, so writes to "
+        "one thread_id are only serialized inside a single process. For local or "
+        "single-instance use set AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess (this also makes the "
+        "adapter reject any multi-instance declaration); for scale-out use the blob backend."
+    )
 
 langgraph_app = LangGraphApp(
     platform_compat=_ENABLE_PLATFORM,
@@ -255,19 +267,19 @@ def reference_runtime(req: func.HttpRequest) -> func.HttpResponse:
             mimetype="application/json",
             headers={"Cache-Control": "no-store"},
         )
+    versions = {
+        "python": platform.python_version(),
+        "adapter": version("azure-functions-langgraph"),
+        "functions": version("azure-functions"),
+        "langgraph": version("langgraph"),
+        "langchain_core": version("langchain-core"),
+    }
+    if _BACKEND == "blob":  # Blob payload is the Azure-verified contract; keep it exact.
+        versions["blob"] = version("azure-storage-blob")
+        versions["identity"] = version("azure-identity")
+    versions["process_token"] = _PROCESS_TOKEN
     return func.HttpResponse(
-        json.dumps(
-            {
-                "python": platform.python_version(),
-                "adapter": version("azure-functions-langgraph"),
-                "functions": version("azure-functions"),
-                "langgraph": version("langgraph"),
-                "langchain_core": version("langchain-core"),
-                "blob": version("azure-storage-blob"),
-                "identity": version("azure-identity"),
-                "process_token": _PROCESS_TOKEN,
-            }
-        ),
+        json.dumps(versions),
         mimetype="application/json",
         headers={"Cache-Control": "no-store"},
     )
