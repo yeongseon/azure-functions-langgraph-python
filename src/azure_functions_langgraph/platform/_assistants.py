@@ -10,6 +10,7 @@ from azure_functions_langgraph._validation import sanitized_validation_errors, v
 from azure_functions_langgraph.platform._common import (
     PlatformRouteDeps,
     _check_unknown_platform_fields,
+    _json_ok,
     _platform_error,
     _registration_to_assistant,
     _result_limit_error,
@@ -73,11 +74,7 @@ def register_assistant_routes(
             results.append(_registration_to_assistant(reg_name, reg))
 
         page = results[search.offset : search.offset + search.limit]
-        return func.HttpResponse(
-            body=json.dumps([a.model_dump(mode="json") for a in page], default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps([a.model_dump(mode="json") for a in page], default=str))
 
     @app.function_name(name="aflg_platform_assistants_count")
     @app.route(route="assistants/count", methods=["POST"], auth_level=auth)
@@ -104,11 +101,7 @@ def register_assistant_routes(
 
         total = sum(_assistant_matches(reg_name, count_req) for reg_name in deps.registrations)
 
-        return func.HttpResponse(
-            body=json.dumps(total),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(total))
 
     @app.function_name(name="aflg_platform_assistants_get")
     @app.route(route="assistants/{assistant_id}", methods=["GET"], auth_level=auth)
@@ -118,8 +111,4 @@ def register_assistant_routes(
         if reg is None:
             return _platform_error(404, f"Assistant {assistant_id!r} not found")
         assistant = _registration_to_assistant(assistant_id, reg)
-        return func.HttpResponse(
-            body=json.dumps(assistant.model_dump(mode="json"), default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(assistant.model_dump(mode="json"), default=str))

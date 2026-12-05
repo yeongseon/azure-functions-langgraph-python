@@ -16,6 +16,7 @@ from azure_functions_langgraph.platform._common import (
     _UNSUPPORTED_THREAD_FILTER_FIELDS,
     PlatformRouteDeps,
     _build_checkpoint_config,
+    _json_ok,
     _merge_thread_metadata,
     _platform_error,
     _read_json_body,
@@ -146,11 +147,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         if isinstance(create_req, func.HttpResponse):
             return create_req
         thread = deps.thread_store.create(metadata=create_req.metadata)
-        return func.HttpResponse(
-            body=json.dumps(thread.model_dump(mode="json"), default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(thread.model_dump(mode="json"), default=str))
 
     @app.function_name(name="aflg_platform_threads_get")
     @app.route(route="threads/{thread_id}", methods=["GET"], auth_level=auth)
@@ -163,11 +160,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         thread = deps.thread_store.get(thread_id)
         if thread is None:
             return _platform_error(404, f"Thread {thread_id!r} not found")
-        return func.HttpResponse(
-            body=json.dumps(thread.model_dump(mode="json"), default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(thread.model_dump(mode="json"), default=str))
 
     @app.function_name(name="aflg_platform_threads_update")
     @app.route(route="threads/{thread_id}", methods=["PATCH"], auth_level=auth)
@@ -202,11 +195,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         else:
             updated = thread
 
-        return func.HttpResponse(
-            body=json.dumps(updated.model_dump(mode="json"), default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(updated.model_dump(mode="json"), default=str))
 
     @app.function_name(name="aflg_platform_threads_delete")
     @app.route(route="threads/{thread_id}", methods=["DELETE"], auth_level=auth)
@@ -256,11 +245,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
             limit=search_req.limit,
             offset=search_req.offset,
         )
-        return func.HttpResponse(
-            body=json.dumps([t.model_dump(mode="json") for t in results], default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps([t.model_dump(mode="json") for t in results], default=str))
 
     @app.function_name(name="aflg_platform_threads_count")
     @app.route(route="threads/count", methods=["POST"], auth_level=auth)
@@ -286,11 +271,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
             metadata=count_req.metadata,
             status=count_req.status,
         )
-        return func.HttpResponse(
-            body=json.dumps(total),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(total))
 
     @app.function_name(name="aflg_platform_threads_state_get")
     @app.route(route="threads/{thread_id}/state", methods=["GET"], auth_level=auth)
@@ -320,7 +301,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
                 tasks=[],
                 interrupts=[],
             )
-            return func.HttpResponse(body=platform_dumps(state), mimetype="application/json")
+            return _json_ok(platform_dumps(state))
         except Exception:
             logger.exception("get_state failed for thread %s", thread_id)
             return _platform_error(500, "Internal error retrieving thread state")
@@ -331,7 +312,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         except ValueError:
             logger.exception("get_state returned non-finite JSON for thread %s", thread_id)
             return _platform_error(500, "Internal error serializing thread state")
-        return func.HttpResponse(body=body, mimetype="application/json", status_code=200)
+        return _json_ok(body)
 
     @app.function_name(name="aflg_platform_threads_state_update")
     @app.route(route="threads/{thread_id}/state", methods=["POST"], auth_level=auth)
@@ -496,11 +477,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
             checkpoint_id=result_configurable.get("checkpoint_id"),
         )
         payload = {"checkpoint": response_checkpoint.model_dump(mode="json")}
-        return func.HttpResponse(
-            body=json.dumps(payload, default=str),
-            mimetype="application/json",
-            status_code=200,
-        )
+        return _json_ok(json.dumps(payload, default=str))
 
     @app.function_name(name="aflg_platform_threads_history")
     @app.route(route="threads/{thread_id}/history", methods=["POST"], auth_level=auth)
@@ -582,11 +559,7 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
                 if len(results) >= hist_req.limit:
                     break
         except (KeyError, ValueError):
-            return func.HttpResponse(
-                body=json.dumps([]),
-                mimetype="application/json",
-                status_code=200,
-            )
+            return _json_ok(json.dumps([]))
         except Exception:
             logger.exception("get_state_history failed for thread %s", thread_id)
             return _platform_error(500, "Internal error retrieving thread history")
@@ -596,4 +569,4 @@ def register_thread_routes(  # noqa: C901 - refactor tracked in #1005
         except ValueError:
             logger.exception("get_state_history returned non-finite JSON for thread %s", thread_id)
             return _platform_error(500, "Internal error serializing thread history")
-        return func.HttpResponse(body=response_body, mimetype="application/json", status_code=200)
+        return _json_ok(response_body)
