@@ -84,6 +84,9 @@ class TestValidateGraphName:
         assert err is not None
         assert "64 characters" in err
 
+    def test_trailing_newline(self) -> None:
+        assert validate_graph_name("agent\n") is not None
+
     def test_special_characters(self) -> None:
         err = validate_graph_name("agent!@#")
         assert err is not None
@@ -141,6 +144,11 @@ class TestValidateThreadId:
 
     def test_control_characters_tab(self) -> None:
         err = validate_thread_id("thread\t1")
+        assert err is not None
+        assert "printable" in err.lower()
+
+    def test_trailing_newline(self) -> None:
+        err = validate_thread_id("thread\n")
         assert err is not None
         assert "printable" in err.lower()
 

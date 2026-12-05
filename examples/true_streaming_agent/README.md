@@ -151,3 +151,62 @@ not server-side cancellation, lock cleanup or incremental host delivery.
 The same framing can occur on classic buffered SSE, but parsing it cannot make
 a buffered response incremental. True incremental delivery still needs the
 separate ASGI app and the runtime/settings listed above.
+
+## Authorization hook (`authorize=`)
+
+`authz_demo.py` is an offline, deterministic comparison of an **authorized** and a
+**denied** request to a true-streaming route, using the `authorize=` callback of
+`StreamingLangGraphApp`. No network, no LLM key, no Functions host. It builds its
+own app around `guarded_graph.py` (a fake graph recording every execution in
+`EXECUTIONS`) and the demo policy in `authz_policy.py`, so the deployed
+`function_app.py` stays a single open graph. To protect a real graph, pass
+`authorize=` to `StreamingLangGraphApp(...)` in `function_app.py` the same way.
+
+#### Two different layers
+
+| Layer | Set by | Answers | Proves user / thread ownership? |
+| --- | --- | --- | --- |
+| Azure Functions host key | `auth_level=func.AuthLevel.FUNCTION` | "Does the caller hold an application key?" | **No** — a key is shared application access, not a user identity |
+| `authorize=` callback | `authz_policy.py` | "May *this principal* run *this graph* on *this thread*?" | Only as much as your policy verifies from trusted storage |
+
+The callback receives `StreamingAuthorizationContext` (`action`, `graph_name`,
+`thread_id`, and the original ASGI `request`). It runs **once per request, after the
+body is validated and before any thread lock, checkpoint, or graph work**. Return
+`True` to admit, `False` for a JSON `403`, raise `UnauthenticatedError` for a `401`;
+any other exception fails closed as `500`. Denial bodies are sanitized
+(`{"error": "error", "detail": "Access denied", "request_id": ...}`) and never include
+graph state, thread ids, or credentials. See
+[true-stream authorization](../../docs/security.md#true-stream-authorization).
+Revocation affects later requests, not an already-admitted stream.
+
+> The tokens and the ownership table in `authz_policy.py` are **fake demo data**. They are
+> not token verification. A real policy must validate a signed token (or trust an
+> ingress that does) and read ownership from storage the caller cannot influence;
+> never trust caller-supplied identity headers or owner fields.
+
+### Run the offline comparison
+
+Requires the `streaming` extra (`pip install "azure-functions-langgraph[streaming]"`).
+
+```bash
+cd examples/true_streaming_agent
+python authz_demo.py
+```
+
+```text
+allowed (alice on her own thread): status=200 graph_runs=1
+  body: event: data | data: {"respond": {...}} |  | event: end | data: {}
+denied 401 (no credential): status=401 graph_runs=0
+  body: {"error":"error","detail":"Access denied","request_id":"demo"}
+denied 403 (bob on alice's thread): status=403 graph_runs=0
+  body: {"error":"error","detail":"Access denied","request_id":"demo"}
+denied 403 (alice, threadless run): status=403 graph_runs=0
+  body: {"error":"error","detail":"Access denied","request_id":"demo"}
+```
+
+`graph_runs=0` on every denial shows the graph never started.
+
+Core Tools does not enforce function keys locally; the host key layer can only be
+verified on a deployed host. This example's offline checks do not prove real Azure
+behavior. The checks run as part of `pytest tests/test_true_streaming_example.py`
+(skipped when the `streaming` extra is not installed).

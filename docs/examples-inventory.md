@@ -1,6 +1,6 @@
 # Examples Inventory and Decision Record
 
-This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122: no example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
+This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122. The first consolidation slice (see [Consolidation slice 1](#consolidation-slice-1)) merged six redundant example directories into retained ones; no other example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
 
 For upstream replacement candidates, do not delete or retire custom examples until equivalent official replacements pass verification on installed wheels and live Azure hosts. Relocating utility scripts or proof fixtures instead requires preserved behavior, assertions, imports and public-path references, not an unrelated upstream Azure run. Premature removal risks breaking adapter coverage, regression fixtures, or contributor reservations.
 
@@ -9,7 +9,7 @@ For upstream replacement candidates, do not delete or retire custom examples unt
 Work on examples must respect contributor-reserved issues and active pull requests:
 
 - **Issue #818**: Reserved for outside contributors. Covers an offline example for streaming disconnects and cancellation. An outside contributor has requested assignment to build an offline streaming walkthrough (claim pending maintainer response). No maintainer automation or consolidation task may claim, overlap, or duplicate this work.
-- **Issue #819 and PR #828**: Reserved for outside contributors. PR #828 adds a newcomer-friendly examples guide in `docs/examples/index.md`, a Makefile check target (`make docs-examples-check`), navigation entry in `mkdocs.yml`, and link checker in `tools/check_example_navigation.py`. PR #828's checker requires every `examples/*/README.md` in the repository to appear in the guide. Running that check against the current repository fails with seven unlisted examples (`e2e_durable_app`, `e2e_topology_app`, `existing_function_app`, `official_langgraph_conversation`, `platform_thread_isolation`, `service_bus_sessions`, `streaming_authorization`) because PR #828 currently lists only 25 examples. This dependency must be coordinated with the contributor on #819 / #828 before merging. This maintainer inventory stays disjoint from PR #828. It lives in `docs/examples-inventory.md` without editing `mkdocs.yml` or `examples/README.md`, and prevents premature deletions that would break PR #828's link validation.
+- **Issue #819 and PR #828**: Reserved for outside contributors. PR #828 adds a newcomer-friendly examples guide in `docs/examples/index.md`, a Makefile check target (`make docs-examples-check`), navigation entry in `mkdocs.yml`, and link checker in `tools/check_example_navigation.py`. PR #828's checker requires every `examples/*/README.md` in the repository to appear in the guide. Running that check against the repository before consolidation failed with seven unlisted examples (`e2e_durable_app`, `e2e_topology_app`, `existing_function_app`, `official_langgraph_conversation`, `platform_thread_isolation`, `service_bus_sessions`, `streaming_authorization`) because PR #828 listed only 25 examples. The consolidation slice removed three of those directories; PR #828 must also drop links to the merged directories (`local_curl`, `run_observer`, `run_observer_otel`). This dependency must be coordinated with the contributor on #819 / #828 before merging. This maintainer inventory stays disjoint from PR #828. It lives in `docs/examples-inventory.md` without editing `mkdocs.yml` or `examples/README.md`, and prevents premature deletions that would break PR #828's link validation.
 - **Merged PR #1144**: Added the [upstream compatibility matrix](upstream-compatibility.md), which is authoritative for the seven selected scenarios and their evidence limits. Calculator tests substitute a fake model; original Postgres/provider conversation parity is blocked. Functional tasks and interrupt/resume have registered-handler evidence, streaming updates have local-host evidence, and none establishes a new Azure replacement run.
 - **Merged PR #1141**: Added standalone parallel-Send parity tests. Shared aggregate-certifier integration remains separate; no Core Tools or Azure execution is claimed.
 - **Merged PRs #1136, #1139 and #1142**: Installed-wheel parity gates, tutorial cleanup and Python 3.15 probe documentation are current repository state, not active reservations. Contributor claims below are a dated snapshot and must be rechecked before any later move or deletion.
@@ -35,7 +35,6 @@ The inventory classifies each directory under one of five decisions:
 | `e2e_durable_app` | keep | Durable cloud test fixture | Unit tests, dispatch-only e2e workflow |
 | `e2e_topology_app` | keep | Network topology verification | Unit tests, opt-in cloud smoke |
 | `existing_function_app` | keep | Existing app blueprint | Unit and policy tests |
-| `local_curl` | merge | Local shell curl scripts | Smoke test |
 | `maintenance_timer` | keep | Stale thread lock reset timer | Settings and startup tests |
 | `managed_identity_storage` | keep | Entra ID keyless storage | Startup and doc tests |
 | `observability_app_insights` | keep | Application Insights telemetry | Transcript and smoke tests |
@@ -44,17 +43,12 @@ The inventory classifies each directory under one of five decisions:
 | `openapi_bridge` | keep | OpenAPI metadata forwarding | Interop and smoke tests |
 | `persistent_agent_blob_table` | keep | Blob and Table persistence | Startup and smoke tests |
 | `platform_compat_sdk` | keep | LangGraph Platform SDK API | SDK client tests, smoke test |
-| `platform_thread_isolation` | keep | Sequential per-thread state separation | Thread isolation test, smoke test |
 | `postgres_checkpoint_production` | keep | PostgreSQL persistence | Settings and troubleshooting tests |
 | `production_auth` | keep | Per-graph host authorization levels | Smoke test |
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
-| `run_observer` | keep | RunObserver hook lifecycle | OTel and smoke tests |
-| `run_observer_otel` | keep | OpenTelemetry span export | Smoke and observer tests |
 | `service_bus_agent` | keep | Queue-triggered agent | Startup and smoke tests |
-| `service_bus_sessions` | keep | Session-to-thread queue routing | Session and topology tests |
 | `simple_agent` | keep | Minimal HTTP Quickstart | Walkthrough and doc tests |
 | `sqlite_checkpoint_local` | keep | Local SQLite checkpointer | Walkthrough and demo tests |
-| `streaming_authorization` | keep | Streaming authorization checks | Contract and lifetime tests |
 | `tool_calling_agent` | candidate-replace-by-upstream | Tool loop with Azure OpenAI | Primary certification, unit |
 | `true_streaming_agent` | keep | True HTTP chunked streaming | GitHub Actions e2e, unit |
 | `versioned_output_agent` | candidate-replace-by-upstream | v1 versus v2 output formats | Shape comparison tests |
@@ -228,27 +222,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Core blueprint explicitly protected by issue #1122 acceptance criteria ("existing-app Blueprint... where no equivalent remains").
 
-### local_curl
-
-- **Directory**: `examples/local_curl`
-- **Unique Learning Purpose**: Provides shell scripts (`health.sh`, `invoke.sh`, `stream.sh`, `platform_run.sh`) for testing local and deployed Function Apps directly from the terminal without writing client code.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`
-  - Docs: `docs/tutorial-5-min.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/local_curl/README.md`
-  - Scripts and Tools: `examples/local_curl/health.sh`, `examples/local_curl/invoke.sh`, `examples/local_curl/platform_run.sh`, `examples/local_curl/stream.sh`
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://curl.se/docs/manpage.html`
-- **Verification Tier**: Smoke tests checking script file existence and executable permissions (`0o111`) without running shell syntax checks.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: merge.
-- **Reason**: It is a collection of helper scripts rather than a standalone LangGraph application. Candidate for migration to shared developer tooling in `scripts/` or `tools/`.
-- **Evidence Required Before Deletion or Move**:
-  - Preserve terminal curl examples in `docs/tutorial-5-min.md` and `docs/production-guide.md`.
-  - Migrate scripts to `scripts/` or equivalent shared location while preserving environment variable overrides (`BASE`, `FUNCTION_KEY`, `GRAPH`, `PAYLOAD`).
-  - Update smoke tests and docs references.
-
 ### maintenance_timer
 
 - **Directory**: `examples/maintenance_timer`
@@ -358,7 +331,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_storage_example_startup.py`
   - Docs: `docs/changelog.md`, `docs/troubleshooting.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/persistent_agent_blob_table/README.md`, `examples/conversation_memory/README.md`, `examples/managed_identity_storage/README.md`, `examples/platform_thread_isolation/README.md`, `examples/production_persistent_agent/README.md`
+  - Canonical README: `examples/README.md`, `examples/persistent_agent_blob_table/README.md`, `examples/conversation_memory/README.md`, `examples/managed_identity_storage/README.md`, `examples/production_persistent_agent/README.md`
   - Scripts and Tools: None
   - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
   - Makefile: None
@@ -375,7 +348,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_platform_sdk_example.py`
   - Docs: `docs/adapter-reference.md`, `docs/changelog.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `examples/README.md`, `examples/platform_compat_sdk/README.md`, `examples/local_curl/README.md`, `examples/platform_thread_isolation/README.md`, `examples/production_persistent_agent/README.md`
+  - Canonical README: `README.md`, `examples/README.md`, `examples/platform_compat_sdk/README.md`, `examples/production_persistent_agent/README.md`
   - Scripts and Tools: None
   - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
   - Makefile: None
@@ -384,23 +357,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
 - **Decision**: keep.
 - **Reason**: Explicitly protected by issue #1122 acceptance criteria ("Keep... Platform SDK... where no equivalent remains").
-
-### platform_thread_isolation
-
-- **Directory**: `examples/platform_thread_isolation`
-- **Unique Learning Purpose**: Demonstrates per-thread state separation with sequential blocking SDK requests under the Platform compatibility layer. It does not demonstrate concurrent invocation safety or authenticated ownership.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_platform_thread_isolation_example.py`
-  - Docs: None
-  - Canonical README: `examples/README.md`, `examples/platform_thread_isolation/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://langchain-ai.github.io/langgraph/concepts/persistence/`
-- **Verification Tier**: Dedicated behavioural tests verifying repeated-thread continuation and distinct-thread state separation using sequential requests.
-- **Open PRs and Contributor Claims**: None.
-- **Decision**: keep.
-- **Reason**: Protects state separation between thread IDs. Thread separation is not authenticated tenant ownership; applications must authorize access.
 
 ### postgres_checkpoint_production
 
@@ -443,7 +399,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/e2e_reference/test_reference.py`, `tests/test_documentation_contracts.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`, `tests/test_production_persistent_agent_example.py`, `tests/test_production_reference_docs.py`, `tests/test_production_reference_example.py`, `tests/test_sqlite_walkthrough.py`, `tests/test_storage_example_startup.py`, `tests/test_storage_troubleshooting_docs.py`, `tests/test_table_integration_workflow.py`
   - Docs: `docs/adapter-reference.md`, `docs/production-reference.md`, `docs/troubleshooting.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/production_persistent_agent/README.md`, `examples/platform_thread_isolation/README.md`, `examples/sqlite_checkpoint_local/README.md`
+  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/production_persistent_agent/README.md`, `examples/sqlite_checkpoint_local/README.md`
   - Scripts and Tools: `scripts/certify_primary_examples.py`
   - CI Workflows: `.github/workflows/ci-table-integration.yml`, `examples-published-onboarding` and `examples-candidate-wheel` in `.github/workflows/ci-test.yml`
   - Makefile: `Makefile` (`make test-table`, `make certify-examples-published`, `make certify-examples-candidate`)
@@ -453,40 +409,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Primary production blueprint for enterprise deployments, referenced throughout repo documentation and CI.
 
-### run_observer
-
-- **Directory**: `examples/run_observer`
-- **Unique Learning Purpose**: Demonstrates implementing custom `RunObserver` lifecycle hooks (`on_run_started`, `on_run_completed`, `on_run_failed`, `on_run_rejected`) for custom auditing, compliance logging, and external telemetry dispatch.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`
-  - Docs: `docs/adapter-reference.md`, `docs/production-guide.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/run_observer/README.md`, `examples/observability_app_insights/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://docs.python.org/3/library/logging.html`
-- **Verification Tier**: Unit tests verifying hook invocations and smoke tests.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Canonical developer documentation for the library's observability extension points.
-
-### run_observer_otel
-
-- **Directory**: `examples/run_observer_otel`
-- **Unique Learning Purpose**: Demonstrates instrumenting LangGraph runs with the industry-standard OpenTelemetry SDK, mapping graph run contexts into OpenTelemetry spans and trace attributes.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`
-  - Docs: `docs/adapter-reference.md`
-  - Canonical README: `examples/run_observer_otel/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://opentelemetry.io/docs/languages/python/`
-- **Verification Tier**: Unit tests asserting trace export and smoke tests.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Core vendor-neutral observability recipe.
-
 ### service_bus_agent
 
 - **Directory**: `examples/service_bus_agent`
@@ -494,7 +416,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_examples_smoke.py`, `tests/test_storage_example_startup.py`
   - Docs: `docs/adapter-reference.md`, `docs/production-guide.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/service_bus_agent/README.md`, `examples/service_bus_sessions/README.md`
+  - Canonical README: `examples/README.md`, `examples/service_bus_agent/README.md`
   - Scripts and Tools: None
   - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
   - Makefile: None
@@ -503,23 +425,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
 - **Decision**: keep.
 - **Reason**: Event-driven queue integration pattern explicitly protected by issue #1122 acceptance criteria ("Keep... Service Bus... where no equivalent remains").
-
-### service_bus_sessions
-
-- **Directory**: `examples/service_bus_sessions`
-- **Unique Learning Purpose**: Demonstrates Service Bus session-to-thread mapping. Broker session ownership provides ordering within a session; checkpoint ownership, retry idempotency, and other writers still require application-level policy. Unit dispatch tests do not certify cross-instance FIFO execution.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_service_bus_sessions_example.py`, `tests/test_storage_example_startup.py`
-  - Docs: `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/service_bus_sessions/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/service-bus-messaging/message-sessions`
-- **Verification Tier**: Unit tests verifying topology configuration and session-to-thread dispatching.
-- **Open PRs and Contributor Claims**: None.
-- **Decision**: keep.
-- **Reason**: Advanced cloud integration pattern with no upstream equivalent.
 
 ### simple_agent
 
@@ -555,23 +460,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Zero-cloud local persistence recipe for rapid development.
 
-### streaming_authorization
-
-- **Directory**: `examples/streaming_authorization`
-- **Unique Learning Purpose**: Demonstrates securing HTTP streaming endpoints via a custom `authorize` callback. Validates caller authorization once per request before execution starts (revocation affects subsequent requests, not active streams) using demo tokens and return codes (401 unauthenticated, 403 denied with sanitized error JSON, 200 admitted).
-- **References**:
-  - Tests: `tests/contracts/api_baseline.json`, `tests/streaming_auth_support.py`, `tests/test_api_contract.py`, `tests/test_examples_smoke.py`, `tests/test_streaming_authorization.py`, `tests/test_streaming_authorization_example.py`, `tests/test_streaming_authorization_lifetime.py`
-  - Docs: `docs/api-boundary.md`, `docs/api-contract-gate.md`, `docs/api-inventory.json`, `docs/api-inventory.md`, `docs/api.md`, `docs/architecture.md`, `docs/security.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/streaming_authorization/README.md`
-  - Scripts and Tools: `tools/api_contract.py`, `tools/public_api_inventory.py`
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events`
-- **Verification Tier**: Deep contract and lifetime regression tests asserting that the authorization callback runs exactly once before stream execution, admitted streams continue after subsequent policy changes, unauthenticated requests return 401, unauthorized requests return sanitized 403, and abandoned responses never acquire resources.
-- **Open PRs and Contributor Claims**: Contributor-reserved issue #818 has an active contributor claim pending for an offline streaming walkthrough. This inventory and future consolidation must keep clear of that scope.
-- **Decision**: keep.
-- **Reason**: Security architecture reference for authenticated streaming endpoints.
-
 ### tool_calling_agent
 
 - **Directory**: `examples/tool_calling_agent`
@@ -600,7 +488,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `examples/true_streaming_agent/test_client.py`, `tests/e2e/test_true_streaming_e2e.py`, `tests/test_examples_smoke.py`, `tests/test_release_workflow_pins.py`, `tests/test_true_streaming_example.py`
   - Docs: `docs/adapter-reference.md`, `docs/roadmap.md`, `docs/testing-streaming-parity.md`, `docs/usage.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/true_streaming_agent/README.md`, `examples/official_langgraph_basic/README.md`, `examples/streaming_authorization/README.md`
+  - Canonical README: `examples/README.md`, `examples/true_streaming_agent/README.md`, `examples/official_langgraph_basic/README.md`
   - Scripts and Tools: `tools/run_host_smoke.py`
   - CI Workflows: `.github/workflows/e2e-azure.yml`, `.github/workflows/publish.yml`, `host-smoke` in `.github/workflows/ci-test.yml`
   - Makefile: `Makefile` (`make host-smoke`, `make e2e-azure`, `make example-sse-client`, `make example-sse-client-check`)
@@ -630,3 +518,16 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
   - Verified upstream v2 streaming replacement demonstrated on installed candidate wheels and validated on a live Azure host, matching the repository governing rule.
   - Assertions preserved: v1 flat state shape in `invoke` (`{"output": ...}`), v2 wrapped shape in `invoke` (`{"output": {"value": ..., "interrupts": []}}`), v1 bare state snapshots in `stream`, v2 stream parts in `stream` (`{"type": "values", "ns": [], "data": ..., "interrupts": []}`), equivalence of inner payload data between v1 and v2, and rejection of invalid version strings with status 422.
   - Update references in `docs/usage.md`, `mkdocs.yml`, and `examples/README.md`, keeping PR #828's example navigation intact.
+
+
+---
+
+## Consolidation slice 1
+
+| Removed directory | Retained entry point | What was folded in |
+| --- | --- | --- |
+| `local_curl` | `simple_agent` (and `platform_compat_sdk` for Platform curl) | Health/invoke/stream commands with `BASE`/`FUNCTION_KEY`; Platform curl flow |
+| `run_observer`, `run_observer_otel` | `observability_app_insights` | Custom `RunObserver` and `OTelRunObserver` sections; offline payload-redaction proof stays in `tests/test_run_observer_offline_proof_example.py` |
+| `service_bus_sessions` | `service_bus_agent` | `SERVICE_BUS_SESSIONS=true` option and `session_demo.py` |
+| `platform_thread_isolation` | `platform_compat_sdk` | `notebook_agent` graph and `isolation_client.py` |
+| `streaming_authorization` | `true_streaming_agent` | `authz_demo.py`, `authz_policy.py`, `guarded_graph.py` |
