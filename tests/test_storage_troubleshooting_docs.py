@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from azure_functions_langgraph import _handlers
+from azure_functions_langgraph import _execution_plan
 from tests.test_docs_navigation import _anchors
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,7 +121,7 @@ def test_missing_container_row_quotes_what_the_native_route_answers_with() -> No
     row = _row("Missing container")
 
     # When/Then: the row quotes that text from the code, the correlation header and the old symptom
-    assert f"`{_handlers._LOCK_ACQUIRE_FAILED_DETAIL}`" in row
+    assert f"`{_execution_plan.LOCK_ACQUIRE_FAILED_DETAIL}`" in row
     assert "`Graph execution failed`" in row
     assert "`X-Request-ID`" in row
     assert "empty body (0.13.0)" in row
