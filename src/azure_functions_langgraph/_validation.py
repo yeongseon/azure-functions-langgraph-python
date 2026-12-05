@@ -55,7 +55,7 @@ def validate_resume_structure(body: Any, *, max_depth: int, max_nodes: int) -> s
 
 #: Pattern for valid graph names: starts with letter, then letters/digits/
 #: underscores/hyphens, 1–64 characters total.
-_GRAPH_NAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$")
+_GRAPH_NAME_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}")
 
 
 def validate_graph_name(name: str) -> str | None:
@@ -65,7 +65,7 @@ def validate_graph_name(name: str) -> str | None:
     """
     if not name:
         return "Graph name must not be empty"
-    if not _GRAPH_NAME_RE.match(name):
+    if not _GRAPH_NAME_RE.fullmatch(name):
         return (
             f"Invalid graph name {name!r}. "
             "Must start with a letter, contain only letters, digits, "
@@ -82,7 +82,7 @@ def validate_graph_name(name: str) -> str | None:
 _MAX_THREAD_ID_LENGTH = 256
 
 #: Pattern for printable ASCII (space through tilde) — excludes control chars.
-_PRINTABLE_RE = re.compile(r"^[\x20-\x7e]+$")
+_PRINTABLE_RE = re.compile(r"[\x20-\x7e]+")
 
 
 def validate_thread_id(thread_id: str) -> str | None:
@@ -94,7 +94,7 @@ def validate_thread_id(thread_id: str) -> str | None:
         return "Thread ID must not be empty"
     if len(thread_id) > _MAX_THREAD_ID_LENGTH:
         return f"Thread ID exceeds maximum length of {_MAX_THREAD_ID_LENGTH} characters"
-    if not _PRINTABLE_RE.match(thread_id):
+    if not _PRINTABLE_RE.fullmatch(thread_id):
         return "Thread ID must contain only printable ASCII characters"
     return None
 
