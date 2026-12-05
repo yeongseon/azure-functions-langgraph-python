@@ -314,7 +314,7 @@ def _strip(streams: dict[str, Any], mutation: str) -> None:
     if mutation == "empty-comparisons":
         streams["comparisons"] = {}
     elif mutation == "missing-key":
-        del comparisons["v2:True:pause"]
+        del comparisons["v1:True:pause"]
     elif mutation == "false-value":
         comparisons["v1:True:resume"] = False
     elif mutation == "truthy-not-true":
