@@ -101,14 +101,11 @@ def test_unknown_version_is_rejected(compare: Any, handlers: Any) -> None:
 
 
 def _async_handlers() -> dict[str, Any]:
-    """Register the example's async graph (``async_mode=True``) and return its handlers."""
-    from azure_functions_langgraph import LangGraphApp
-
-    module = load_example_file(EXAMPLE_DIR / "async_graph.py", "_versioned_output_async_graph")
-    app = LangGraphApp()
-    app.register(graph=module.compiled_graph, name="async_agent", async_mode=True)
+    """Load the REAL example entrypoint and return its registered ``async_agent`` handlers."""
+    module = load_example_file(EXAMPLE_DIR / "function_app.py", "_versioned_output_function_app")
     by_name = {
-        fn.get_function_name(): fn.get_user_function() for fn in app.function_app.get_functions()
+        fn.get_function_name(): fn.get_user_function()
+        for fn in module.langgraph_app.function_app.get_functions()
     }
     return {route: by_name[f"aflg_async_agent_{route}"] for route in ("invoke", "stream")}
 
@@ -141,13 +138,26 @@ def test_async_mode_invoke_awaits_ainvoke() -> None:
     assert json.loads(resp.get_body()) == {"output": ASYNC_FINAL}
 
 
+def test_async_graph_nodes_are_real_coroutines() -> None:
+    module = load_example_file(EXAMPLE_DIR / "async_graph.py", "_versioned_output_async_graph")
+    assert asyncio.iscoroutinefunction(module.greet)
+    assert asyncio.iscoroutinefunction(module.count)
+
+
 def test_async_mode_stream_emits_buffered_sse_snapshots() -> None:
     handlers = _async_handlers()
+    assert asyncio.iscoroutinefunction(handlers["stream"])
     resp = _async_call(
         handlers["stream"], "stream", {"input": ASYNC_INPUT, "stream_mode": "values"}
     )
     assert resp.status_code == 200
     body = resp.get_body().decode()
-    assert body.count("event: data") == 3
+    data_lines = [ln[len("data: ") :] for ln in body.splitlines() if ln.startswith("data: ")]
+    snapshots = [json.loads(ln) for ln in data_lines[:-1]]
+    assert snapshots == [
+        ASYNC_INPUT,
+        {**ASYNC_INPUT, "history": ["Hello, Ada!"], "last_reply": "Hello, Ada!"},
+        ASYNC_FINAL,
+    ]
+    assert data_lines[-1] == "{}"
     assert body.rstrip().endswith("event: end\ndata: {}")
-    assert json.dumps(ASYNC_FINAL) in body
