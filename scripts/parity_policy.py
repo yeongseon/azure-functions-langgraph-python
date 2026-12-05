@@ -106,6 +106,13 @@ def require_streaming_supplement(
         raise RuntimeError("missing or failed candidate multi-mode evidence")
 
 
+def require_runtime_provenance(environment: dict[str, str]) -> None:
+    if any(
+        not environment.get(name, "").strip() for name in ("python", "azure-functions-langgraph")
+    ):
+        raise RuntimeError("missing runtime provenance")
+
+
 def require_host_provenance(environment: dict[str, str]) -> None:
     worker = json.loads(environment.get("worker_versions", "{}"))
     metadata = {

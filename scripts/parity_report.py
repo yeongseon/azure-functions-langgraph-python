@@ -111,6 +111,7 @@ def require_evidence(
 ) -> Evidence:
     """A missing, malformed, wrong-case, incomplete or failed report is never a pass."""
     evidence = Evidence.model_validate_json(path.read_text())
+    policy.require_runtime_provenance(evidence.environment)
     if case_id == "streaming-updates":
         version = "v1" if evidence.environment.get("artifact_lane") == "published" else "v2"
         expected_inputs = [{**payload, "version": version} for payload in policy.STREAMING_INPUTS]

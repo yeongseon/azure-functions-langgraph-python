@@ -15,6 +15,67 @@ from tests.test_parity_streaming_updates import streaming as streaming
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
 
+@pytest.mark.parametrize(
+    "example",
+    [
+        "official_langgraph_basic",
+        "official_langgraph_calculator",
+        "official_langgraph_streaming",
+        "official_langgraph_parallel",
+    ],
+)
+@pytest.mark.parametrize("artifact_lane", ["published", "candidate"])
+@pytest.mark.parametrize("field", ["python", "azure-functions-langgraph", "both"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_roster_evidence_rejects_missing_or_empty_runtime_versions(
+    streaming: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    example: str,
+    artifact_lane: str,
+    field: str,
+    empty: bool,
+) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    pytest.importorskip("langchain")
+    runner = importlib.import_module("certify_parity")
+    report = importlib.import_module("parity_report")
+    monkeypatch.setenv("AFLG_PARITY_LANE", artifact_lane)
+    if example == "official_langgraph_calculator":
+        blocker = runner.calculator_import_blocker()
+        if blocker is not None:
+            pytest.skip(blocker)
+    # Given genuine handler evidence, mutate only its recorded runtime provenance.
+    evidence = runner.run(example)
+    environment = dict(evidence.environment)
+    fields = ("python", "azure-functions-langgraph") if field == "both" else (field,)
+    for name in fields:
+        if empty:
+            environment[name] = ""
+        else:
+            environment.pop(name)
+    directory = tmp_path / example
+    directory.mkdir()
+    path = directory / "parity.json"
+    path.write_text(evidence.model_copy(update={"environment": environment}).model_dump_json())
+    dependencies = "minimum" if environment["langgraph"] == "1.0.0" else "current"
+    # When handler evidence is accepted, then provenance failure precedes all outcomes.
+    with pytest.raises(RuntimeError, match="runtime provenance"):
+        report.require_evidence(
+            path,
+            evidence.case_id,
+            "registered-handler",
+            dependencies=dependencies,
+            artifact_lane=artifact_lane,
+        )
+    assert (
+        report.manifest_report(
+            tmp_path, (example,), False, dependencies=dependencies, artifact_lane=artifact_lane
+        )
+        is False
+    )
+
+
 @pytest.mark.parametrize("broken", [None, "buffered", "true"])
 def test_published_streaming_exercises_v1_on_both_handlers(
     streaming: ModuleType, monkeypatch: pytest.MonkeyPatch, broken: str | None
