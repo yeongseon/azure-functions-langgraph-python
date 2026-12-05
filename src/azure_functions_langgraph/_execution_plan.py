@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import inspect
+import logging
 from typing import Any, NamedTuple, TypeVar
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -31,8 +32,38 @@ from azure_functions_langgraph._validation import (
     validate_thread_id,
 )
 from azure_functions_langgraph.contracts import InvokeRequest
+from azure_functions_langgraph.observability import (
+    RunContext,
+    RunObserver,
+    finish_context,
+    safe_observer_call,
+)
+
+logger = logging.getLogger(__name__)
 
 VERSION_UNSUPPORTED_STATUS = 422
+LOCK_ACQUIRE_FAILED_DETAIL = "Thread lock could not be acquired"
+
+
+def report_lock_acquire_failure(
+    observer: RunObserver,
+    ctx: RunContext,
+    graph_name: str,
+    exc: Exception,
+    *,
+    redact_errors: bool = False,
+) -> None:
+    """Log a raising lock backend and report a started-then-failed run to the observer."""
+    error = RuntimeError(LOCK_ACQUIRE_FAILED_DETAIL) if redact_errors else exc
+    logger.error(
+        "Graph %s thread lock acquisition failed",
+        graph_name,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    safe_observer_call(observer, "on_run_started", ctx, redact_errors=redact_errors)
+    safe_observer_call(
+        observer, "on_run_failed", finish_context(ctx), error, redact_errors=redact_errors
+    )
 
 
 def decode_invoke_input(
