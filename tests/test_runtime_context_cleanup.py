@@ -468,3 +468,37 @@ async def test_retained_observer_cancellation_is_unmutated_by_propagation(endpoi
     token = scenario.lock.acquire("agent", "owned")
     assert token is not None
     scenario.lock.release("agent", "owned", token)
+
+
+@pytest.mark.parametrize("resume", [False, True])
+async def test_true_stream_setup_failure_reports_separate_sanitized_error(
+    resume: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a true-stream setup that fails with a private canary, for a context run and a resume.
+    def failing_setup(*args: Any, **kwargs: Any) -> Any:
+        if resume:
+            raise RuntimeError("private-cancellation-canary")
+        raise GeneratorExit("private-cancellation-canary")
+
+    monkeypatch.setattr("azure_functions_langgraph.streaming.guard_run_config", failing_setup)
+    scenario = Scenario("asgi", "stream", True)
+    payload: dict[str, Any] = {"config": {"configurable": {"thread_id": "owned"}}}
+    payload["command" if resume else "input"] = {"resume": "go"} if resume else {"value": 3}
+    factory = None if resume else lambda ctx: Dependencies(lambda value: value)
+
+    # When the setup failure unwinds through response preparation.
+    expected = RuntimeError if resume else GeneratorExit
+    with pytest.raises(expected) as raised:
+        await scenario.run(factory, payload=payload)
+
+    # Then exactly one separate, never-raised, sanitized exception was reported.
+    assert "canary" not in "".join(traceback.format_exception(raised.value))
+    (retained,) = scenario.observer.failures
+    assert retained is not raised.value
+    assert "canary" not in "".join(traceback.format_exception(retained))
+    assert retained.__traceback__ is None
+    assert retained.__cause__ is None and retained.__context__ is None
+    if resume:
+        assert str(retained) == "Graph execution failed during interrupt resume"
+    else:
+        assert retained.args == ()
