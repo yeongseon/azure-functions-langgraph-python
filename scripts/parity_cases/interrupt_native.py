@@ -40,14 +40,14 @@ def payloads() -> list[dict[str, JsonValue]]:
     return requests
 
 
-def native_observations(*, legacy_invoke: bool = False) -> list[Observation]:
+def native_observations(*, v3_events: bool = False) -> list[Observation]:
     results = []
     for decision in (True, False):
         module, trace = load_graph()
         graph = module.graph
         thread = "approval-true" if decision else "approval-false"
         config = {"configurable": {"thread_id": thread}}
-        if legacy_invoke:
+        if not v3_events:
             output = graph.invoke(deepcopy(INITIAL), config)
             interrupts = output["__interrupt__"]
             invoke_values = {key: value for key, value in output.items() if key != "__interrupt__"}
@@ -72,7 +72,7 @@ def native_observations(*, legacy_invoke: bool = False) -> list[Observation]:
                 raise
         isolated = graph.get_state(config).values == INITIAL
         before = dict(trace.entries)
-        if legacy_invoke:
+        if not v3_events:
             final = graph.invoke(Command(resume=decision), config)
         else:
             resumed = graph.stream_events(Command(resume=decision), config=config, version="v3")

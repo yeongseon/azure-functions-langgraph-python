@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass, field
 from http.client import HTTPException
 import importlib
-from importlib.metadata import version
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import JsonValue
 
-from .interrupt_features import V3_UNSUPPORTED, native_blocker
+from .interrupt_features import V3_UNSUPPORTED as V3_UNSUPPORTED
+from .interrupt_features import native_blocker
 from .interrupt_graph import handler_transport as handler_transport
 from .interrupt_graph import load_graph as load_graph
 from .interrupt_graph import source_hash
@@ -26,6 +27,9 @@ else:
     from parity_report import Evidence, Observation, compare, fingerprint
 
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
+INVOKE_DRIVER = "invoke(Command(resume=...))"
+V3_DRIVER = "stream_events(version='v3'); initial.output consumed; resumed.output consumed"
+TRANSPORT_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, HTTPException)
 
 
 def hosted_observations(call: Transport) -> list[Observation]:
@@ -146,62 +150,72 @@ def hosted_observations(call: Transport) -> list[Observation]:
     return results
 
 
-def run(call: Transport | None = None) -> Evidence:
-    blocker = native_blocker()
-    native = [] if blocker else native_observations()
-    hosted = [] if blocker else hosted_observations(call or handler_transport())
+@dataclass(frozen=True, slots=True)
+class Result:
+    outcome: Literal["pass", "fail", "blocked"]
+    comparisons: dict[str, bool]
+    fingerprints: dict[str, str]
+    diagnostics: dict[str, JsonValue] = field(default_factory=dict)
+    checks: dict[str, JsonValue] = field(default_factory=dict)
+    blocked_reason: str | None = None
+
+
+def http_v3_events(call: Transport) -> dict[str, JsonValue]:
+    """The adapter has no native HTTP v3 event contract; confirm it refuses the request."""
+    status, _ = call(
+        "stream",
+        {
+            "input": deepcopy(INITIAL),
+            "config": {"configurable": {"thread_id": "http-v3-probe"}},
+            "version": "v3",
+            "stream_mode": "updates",
+        },
+    )
+    return {
+        "status": "unsupported",
+        "contract": "no native HTTP v3 event contract; not verified, not substituted",
+        "rejected": status == 422,
+    }
+
+
+def compared(native: list[Observation], hosted: list[Observation]) -> Result:
     comparisons = compare(native, hosted)
     native_fingerprint = fingerprint([o.model_dump(mode="json") for o in native])
     hosted_fingerprint = fingerprint([o.model_dump(mode="json") for o in hosted])
-    matches = all(comparisons.values()) and native_fingerprint == hosted_fingerprint
-    try:
-        streams: dict[str, JsonValue] = stream_parity(call or handler_transport())
-    except (HTTPException, OSError, UnicodeDecodeError) as error:
-        streams = {
-            "outcome": "fail",
-            "comparisons": {"complete": False},
-            "error": type(error).__name__,
-        }
-    diagnostics: dict[str, JsonValue] = {"streams": streams}
-    matches = matches and streams["outcome"] == "pass"
-    if blocker == V3_UNSUPPORTED and version("langgraph") == "1.0.0":
-        diagnostic: dict[str, JsonValue] = {
-            "driver": "invoke(Command(resume=...)); not v3 event parity"
-        }
-        try:
-            legacy = native_observations(legacy_invoke=True)
-            actual = hosted_observations(call or handler_transport())
-            legacy_comparisons = compare(legacy, actual)
-            legacy_fingerprint = fingerprint([o.model_dump(mode="json") for o in legacy])
-            actual_fingerprint = fingerprint([o.model_dump(mode="json") for o in actual])
-            diagnostic.update(
-                outcome="pass"
-                if all(legacy_comparisons.values()) and legacy_fingerprint == actual_fingerprint
-                else "fail",
-                comparisons=dict(legacy_comparisons),
-                fingerprints={"native": legacy_fingerprint, "hosted": actual_fingerprint},
-            )
-        except (
-            ValueError,
-            KeyError,
-            TypeError,
-            AttributeError,
-            RuntimeError,
-            OSError,
-            HTTPException,
-        ) as error:
-            diagnostic.update(
-                outcome="fail", comparisons={"complete": False}, error=type(error).__name__
-            )
-        diagnostics["legacy_invoke"] = diagnostic
-    return Evidence(
-        case_id="interrupt-resume",
-        level="local-host" if call else "registered-handler",
-        outcome="blocked" if blocker else "pass" if matches else "fail",
-        blocked_reason=blocker,
-        diagnostics=diagnostics,
+    return Result(
+        outcome="pass"
+        if all(comparisons.values()) and native_fingerprint == hosted_fingerprint
+        else "fail",
         comparisons=comparisons,
         fingerprints={"native": native_fingerprint, "hosted": hosted_fingerprint},
+        checks={
+            "native_wrong_thread_preserves_original": native[0].events[1],
+            "native_resumed_node_entries": native[0].events[2],
+            "hosted_resume_attempt": hosted[0].events[3],
+            "hosted_negative_statuses": hosted[0].events[0],
+            "structured_interrupt_parity": comparisons["0:output"],
+            "checkpoint_history": (
+                "native pending snapshot retained; native HTTP has no history route"
+            ),
+        }
+        if native and hosted
+        else {},
+    )
+
+
+def evidence(
+    case_id: Literal["interrupt-resume", "interrupt-v3-events"],
+    call: Transport | None,
+    result: Result,
+) -> Evidence:
+    return Evidence(
+        case_id=case_id,
+        level="local-host" if call else "registered-handler",
+        outcome=result.outcome,
+        blocked_reason=result.blocked_reason,
+        diagnostics=result.diagnostics,
+        comparisons=result.comparisons,
+        fingerprints=result.fingerprints,
         environment=importlib.import_module("certify_parity").environment(),
         source_diff=(
             "Remove interactive driver from config assignment onward; attach node-entry "
@@ -209,20 +223,7 @@ def run(call: Transport | None = None) -> Evidence:
         ),
         source_sha256=source_hash(),
         model="none; upstream has no model (no substitution)",
-        checks={}
-        if blocker
-        else {
-            "native_v3_driver": "initial.output consumed; resumed.output consumed",
-            "native_wrong_thread_preserves_original": native[0].events[1],
-            "native_resumed_node_entries": native[0].events[2],
-            "hosted_resume_attempt": hosted[0].events[3],
-            "hosted_negative_statuses": hosted[0].events[0],
-            "structured_interrupt_parity": comparisons["0:output"],
-            "v3_http_event_api": "unsupported; no native stream_events route",
-            "checkpoint_history": (
-                "native pending snapshot retained; native HTTP has no history route"
-            ),
-        },
+        checks=result.checks,
         backend="InMemorySaver",
         inputs=payloads(),
         not_applicable=(
@@ -230,3 +231,66 @@ def run(call: Transport | None = None) -> Evidence:
             "Exactly-once effects and Durable restart certification excluded",
         ),
     )
+
+
+def run(call: Transport | None = None) -> Evidence:
+    """Basic invoke plus Command(resume=...) contract; never needs v3 stream_events."""
+    transport = call or handler_transport()
+    native = native_observations()
+    diagnostics: dict[str, JsonValue] = {}
+    try:
+        result = compared(native, hosted_observations(transport))
+    except TRANSPORT_ERRORS as error:
+        diagnostics["error"] = type(error).__name__
+        empty = fingerprint([])
+        result = Result(
+            "fail", {"complete": False}, {"native": empty, "hosted": empty}, diagnostics
+        )
+    try:
+        diagnostics["streams"] = stream_parity(transport)
+    except (HTTPException, OSError, UnicodeDecodeError) as error:
+        diagnostics["streams"] = {
+            "outcome": "fail",
+            "comparisons": {"complete": False},
+            "error": type(error).__name__,
+        }
+    diagnostics["http_v3_events"] = http_v3_events(transport)
+    checks = {**result.checks, "native_driver": INVOKE_DRIVER}
+    return evidence(
+        "interrupt-resume",
+        call,
+        Result(result.outcome, result.comparisons, result.fingerprints, diagnostics, checks),
+    )
+
+
+def run_v3(call: Transport | None = None) -> Evidence:
+    """Upstream v3 event driver versus hosted result; blocked when v3 is unavailable."""
+    transport = call or handler_transport()
+    diagnostics: dict[str, JsonValue] = {"http_v3_events": http_v3_events(transport)}
+    blocker = native_blocker()
+    if blocker:
+        empty = fingerprint([])
+        result = Result(
+            "blocked",
+            {"complete": False},
+            {"native": empty, "hosted": empty},
+            diagnostics,
+            blocked_reason=blocker,
+        )
+    else:
+        try:
+            compare_result = compared(
+                native_observations(v3_events=True), hosted_observations(transport)
+            )
+        except TRANSPORT_ERRORS as error:
+            diagnostics["error"] = type(error).__name__
+            empty = fingerprint([])
+            compare_result = Result("fail", {"complete": False}, {"native": empty, "hosted": empty})
+        result = Result(
+            compare_result.outcome,
+            compare_result.comparisons,
+            compare_result.fingerprints,
+            diagnostics,
+            {**compare_result.checks, "native_driver": V3_DRIVER},
+        )
+    return evidence("interrupt-v3-events", call, result)

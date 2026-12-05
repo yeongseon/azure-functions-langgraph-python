@@ -9,7 +9,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-from typing import Annotated, ClassVar, Final, Literal, TypedDict
+from typing import Annotated, ClassVar, Final, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -23,6 +23,8 @@ WIRED: Final = {
     "streaming-updates": "official_langgraph_streaming",
     "parallel-send": "official_langgraph_parallel",
 }
+# Separately selectable evidence for one manifest case; never inherits its sibling's outcome.
+SEPARATE: Final = {"interrupt-v3-events": ("interrupt-resume", "official_langgraph_interrupt_v3")}
 DEFERRED: Final = {
     "conversation-postgres": (
         "blocked: no authorized provider or configured Postgres; "
@@ -48,6 +50,7 @@ class Evidence(Record):
         "calculator-tools",
         "functional-task",
         "interrupt-resume",
+        "interrupt-v3-events",
         "streaming-updates",
         "parallel-send",
     ]
@@ -76,6 +79,7 @@ class CaseResult(TypedDict):
     reason: str
     evidence: list[dict[str, JsonValue]]
     source: dict[str, JsonValue]
+    contracts: NotRequired[dict[str, JsonValue]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +133,8 @@ def require_evidence(
             policy.require_streaming_supplement(evidence.diagnostics, evidence.environment, level)
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
+    if case_id in policy.INTERRUPT_CASES:
+        policy.require_interrupt_contract(evidence.model_dump(mode="json"))
     expected = policy.required_comparisons(case_id, level)
     if (
         evidence.case_id != case_id
@@ -168,10 +174,11 @@ def manifest_report(
     manifest = module.load_manifest()
     rows = []
     errors = []
-    if not examples or len(set(examples)) != len(examples) or set(examples) - set(WIRED.values()):
+    selectable = set(WIRED.values()) | {example for _, example in SEPARATE.values()}
+    if not examples or len(set(examples)) != len(examples) or set(examples) - selectable:
         errors.append("empty, duplicate or unknown case selection")
     manifest_examples = {WIRED[case.id] for case in manifest.cases if case.id in WIRED}
-    if set(examples) - manifest_examples:
+    if set(examples) - manifest_examples - {example for _, example in SEPARATE.values()}:
         errors.append("selected case missing from manifest")
     expected_paths = policy.evidence_paths(output, examples, local_host)
     for path in output.rglob("*.json"):
@@ -255,6 +262,46 @@ def manifest_report(
                 complete = False
                 row["status"] = "blocked"
                 row["reason"] = "missing, malformed or failed evidence; not verified"
+        if case.id == "interrupt-resume":
+            separate = SEPARATE["interrupt-v3-events"][1] in examples
+            v3_state, v3_rows = "not requested; separate selection", []
+            if separate:
+                v3_state = "not verified: missing, malformed or failed evidence"
+                try:
+                    for level, filename in (
+                        ("registered-handler", "parity.json"),
+                        *(([("local-host", "local-host.json")]) if local_host else []),
+                    ):
+                        path = output / SEPARATE["interrupt-v3-events"][1] / filename
+                        try:
+                            v3_evidence = require_evidence(
+                                path,
+                                "interrupt-v3-events",
+                                level,
+                                dependencies=dependencies,
+                                artifact_lane=artifact_lane,
+                            )
+                        except BlockedEvidenceError as blocked_error:
+                            v3_evidence = Evidence.model_validate_json(path.read_text())
+                            v3_state = blocked_error.reason
+                            complete = False
+                            v3_rows.append(v3_evidence.model_dump(mode="json"))
+                            break
+                        v3_rows.append(v3_evidence.model_dump(mode="json"))
+                        v3_state = "pass"
+                except (OSError, ValueError, RuntimeError):
+                    complete = False
+                if v3_state != "pass":
+                    row["status"], row["reason"] = "blocked", v3_state
+                row["evidence"].extend(v3_rows)
+            base = [item for item in row["evidence"] if item["case_id"] == "interrupt-resume"]
+            streams = base[0]["diagnostics"].get("streams") if base else None
+            row["contracts"] = {
+                "invoke_resume": base[0]["outcome"] if base else "not selected",
+                "streams": streams.get("outcome") if isinstance(streams, dict) else "not selected",
+                "v3_events": v3_state,
+                "hosted_http_v3": "unsupported; no native HTTP v3 event contract",
+            }
         rows.append(row)
     (output / "parity-summary.json").write_text(
         json.dumps(

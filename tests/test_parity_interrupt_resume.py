@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import importlib
+from importlib.metadata import version
 import json
 from pathlib import Path
 from types import ModuleType
@@ -23,33 +24,24 @@ def approval(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
-@pytest.fixture(params=[False, True], ids=["v3", "legacy-invoke"])
-def legacy_invoke(request: pytest.FixtureRequest, approval: ModuleType) -> bool:
-    legacy = bool(request.param)
-    if not legacy:
+@pytest.fixture(params=[False, True], ids=["invoke", "v3-events"])
+def v3_events(request: pytest.FixtureRequest, approval: ModuleType) -> bool:
+    """The invoke contract always executes; the upstream v3 event contract needs its driver."""
+    selected = bool(request.param)
+    if selected:
         require_v3(approval)
-    return legacy
+    return selected
 
 
 def require_v3(approval: ModuleType) -> None:
     reason = approval.native_blocker()
     if reason:
-        if approval.version("langgraph") == "1.0.0" and reason in (
+        if version("langgraph") == "1.0.0" and reason in (
             approval.V3_UNSUPPORTED,
             "blocked: pinned approval driver requires graph.stream_events(version='v3')",
         ):
             pytest.skip(reason)
         pytest.fail(reason)
-
-
-@pytest.fixture
-def comparable_approval(
-    approval: ModuleType, legacy_invoke: bool, monkeypatch: pytest.MonkeyPatch
-) -> ModuleType:
-    if legacy_invoke:
-        monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
-        monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
-    return approval
 
 
 class Comparison(BaseModel):
@@ -61,15 +53,11 @@ class Comparison(BaseModel):
 
 def comparison(
     approval: ModuleType,
+    v3_events: bool,
     call: Callable[[str, dict[str, JsonValue]], tuple[int, str]] | None = None,
 ) -> Comparison:
-    evidence = approval.run(call).model_dump(mode="json")
-    if "legacy_invoke" in evidence["diagnostics"]:
-        assert evidence["outcome"] == "blocked"
-        assert evidence["blocked_reason"] == approval.V3_UNSUPPORTED
-        assert evidence["comparisons"] == {"complete": False}
-        return Comparison.model_validate(evidence["diagnostics"]["legacy_invoke"])
-    return Comparison.model_validate(evidence)
+    produce = approval.run_v3 if v3_events else approval.run
+    return Comparison.model_validate(produce(call).model_dump(mode="json"))
 
 
 @pytest.mark.parametrize(
@@ -113,11 +101,11 @@ def test_interrupt_stream_corruption_fails_comparison(
 
 @pytest.mark.parametrize("index,status", [(0, "approved"), (1, "rejected")])
 def test_native_command_resumes_original_graph(
-    approval: ModuleType, legacy_invoke: bool, index: int, status: str
+    approval: ModuleType, v3_events: bool, index: int, status: str
 ) -> None:
     # Given the unchanged official graph with its own in-memory checkpointer.
     # When the selected native driver pauses and resumes on the same thread.
-    observation = approval.native_observations(legacy_invoke=legacy_invoke)[index]
+    observation = approval.native_observations(v3_events=v3_events)[index]
     # Then the interrupt, pending state and final decision remain observable.
     assert observation.output == {
         "initial": {
@@ -152,11 +140,10 @@ def test_native_http_resumes_explicit_commands(
         assert {"negative_http_statuses": [422, 422, 200]} in observation.events
 
 
-def test_explicit_resume_matches_native_execution(comparable_approval: ModuleType) -> None:
-    approval = comparable_approval
+def test_explicit_resume_matches_native_execution(approval: ModuleType, v3_events: bool) -> None:
     # Given equivalent original graph/checkpointer implementations.
     # When native Command execution is compared with native HTTP transport.
-    evidence = comparison(approval)
+    evidence = comparison(approval, v3_events)
     # Then both valid decisions match actual output, pending/final state and node re-entry.
     assert evidence.outcome == "pass"
     assert all(evidence.comparisons.values())
@@ -177,10 +164,9 @@ def test_explicit_resume_matches_native_execution(comparable_approval: ModuleTyp
     ],
 )
 def test_initial_response_corruption_fails_parity(
-    comparable_approval: ModuleType, corruption: str
+    approval: ModuleType, v3_events: bool, corruption: str
 ) -> None:
     # Given the real transport with only the initial response corrupted.
-    approval = comparable_approval
     real_call = approval.handler_transport()
 
     def corrupt_initial(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
@@ -207,15 +193,14 @@ def test_initial_response_corruption_fails_parity(
         return status, body
 
     # When all later resume/state calls still succeed.
-    evidence = comparison(approval, corrupt_initial)
+    evidence = comparison(approval, v3_events, corrupt_initial)
 
     # Then corrupt initial evidence cannot certify parity.
     assert evidence.outcome == "fail"
     assert not all(evidence.comparisons.values())
 
 
-def test_saved_final_state_mismatch_fails_parity(comparable_approval: ModuleType) -> None:
-    approval = comparable_approval
+def test_saved_final_state_mismatch_fails_parity(approval: ModuleType, v3_events: bool) -> None:
     real_call = approval.handler_transport()
 
     def corrupt_state(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
@@ -227,7 +212,7 @@ def test_saved_final_state_mismatch_fails_parity(comparable_approval: ModuleType
                 body = json.dumps(decoded)
         return status, body
 
-    evidence = comparison(approval, corrupt_state)
+    evidence = comparison(approval, v3_events, corrupt_state)
 
     assert evidence.outcome == "fail"
     assert evidence.comparisons["1:output"] is False
@@ -236,9 +221,8 @@ def test_saved_final_state_mismatch_fails_parity(comparable_approval: ModuleType
 
 @pytest.mark.parametrize("replacement", ["", "different-interrupt-id"])
 def test_corrupt_interrupt_identity_fails_parity(
-    comparable_approval: ModuleType, replacement: str
+    approval: ModuleType, v3_events: bool, replacement: str
 ) -> None:
-    approval = comparable_approval
     real_call = approval.handler_transport()
 
     def corrupt_interrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
@@ -250,7 +234,7 @@ def test_corrupt_interrupt_identity_fails_parity(
             body = json.dumps(decoded)
         return status, body
 
-    evidence = comparison(approval, corrupt_interrupt)
+    evidence = comparison(approval, v3_events, corrupt_interrupt)
 
     assert evidence.outcome == "fail"
     assert evidence.comparisons["0:events"] is False
@@ -273,7 +257,7 @@ def test_missing_capability_blocks_requested_v3_evidence(
 ) -> None:
     reason = "blocked: compiled approval graph does not implement stream_events(version='v3')"
     monkeypatch.setattr(approval, "native_blocker", lambda: reason)
-    evidence = approval.run()
+    evidence = approval.run_v3()
     assert evidence.outcome == "blocked"
     assert evidence.blocked_reason == reason
     assert evidence.comparisons == {"complete": False}
@@ -282,34 +266,61 @@ def test_missing_capability_blocks_requested_v3_evidence(
     path.write_text(evidence.model_dump_json())
     report = importlib.import_module("parity_report")
     with pytest.raises(report.BlockedEvidenceError, match="compiled approval graph"):
-        report.require_evidence(path, "interrupt-resume", "registered-handler")
+        report.require_evidence(path, "interrupt-v3-events", "registered-handler")
 
 
-def test_unrelated_blocker_does_not_run_legacy_comparison(
+def test_baseline_contract_passes_without_v3_driver(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a graph that lacks stream_events entirely, as on the declared LangGraph floor.
+    graph_type = type(approval.load_graph()[0].graph)
+    monkeypatch.setattr(graph_type, "stream_events", None, raising=False)
+    # When the invoke contract and the v3 contract are produced independently.
+    baseline, v3 = approval.run(), approval.run_v3()
+    # Then missing v3 never fails the invoke contract and never lends it evidence.
+    assert baseline.outcome == "pass"
+    assert baseline.checks["native_driver"] == "invoke(Command(resume=...))"
+    assert baseline.diagnostics["streams"]["outcome"] == "pass"
+    assert v3.outcome == "blocked"
+    assert v3.checks == {}
+    assert baseline.diagnostics["http_v3_events"] == v3.diagnostics["http_v3_events"]
+    assert v3.diagnostics["http_v3_events"]["status"] == "unsupported"
+
+
+def test_invoke_contract_never_executes_v3_driver(approval: ModuleType) -> None:
+    from unittest.mock import MagicMock
+
+    graph_type = type(approval.load_graph()[0].graph)
+    driver = MagicMock(side_effect=AssertionError("invoke evidence must not use v3"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(graph_type, "stream_events", driver, raising=False)
+        assert approval.run().outcome == "pass"
+    driver.assert_not_called()
+
+
+def test_unrelated_blocker_blocks_only_requested_v3(
     approval: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reason = "blocked: pinned v3 approval driver does not expose structured interrupt values"
     monkeypatch.setattr(approval, "native_blocker", lambda: reason)
-    monkeypatch.setattr(approval, "version", lambda name: "1.0.0")
-    evidence = approval.run()
+    evidence = approval.run_v3()
     assert evidence.outcome == "blocked"
     assert evidence.blocked_reason == reason
     assert evidence.comparisons == {"complete": False}
-    assert "legacy_invoke" not in evidence.diagnostics
-    assert evidence.diagnostics["streams"]["outcome"] == "pass"
+    assert approval.run().outcome == "pass"
 
 
 @pytest.mark.parametrize("operation", ["state", "trace"])
 def test_failed_http_status_fails_comparison(
-    comparable_approval: ModuleType, operation: str
+    approval: ModuleType, v3_events: bool, operation: str
 ) -> None:
-    real_call = comparable_approval.handler_transport()
+    real_call = approval.handler_transport()
 
     def corrupt_status(route: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
         status, body = real_call(route, payload)
         return (503 if route == operation else status), body
 
-    evidence = comparison(comparable_approval, corrupt_status)
+    evidence = comparison(approval, v3_events, corrupt_status)
 
     assert evidence.outcome == "fail"
     assert evidence.comparisons["0:error"] is False
@@ -325,7 +336,7 @@ def test_original_driver_executes_v3_for_initial_and_resume(approval: ModuleType
     with patch.object(
         graph_type, "stream_events", autospec=True, side_effect=graph_type.stream_events
     ) as driver:
-        evidence = approval.run()
+        evidence = approval.run_v3()
 
     assert evidence.outcome == "pass"
     assert len(driver.call_args_list) == 5

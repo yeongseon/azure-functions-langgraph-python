@@ -26,6 +26,10 @@ FIXTURES: Final = {
         "interrupt-original.txt",
         "4613f5a37c441c989a7376758aed7366346c81e5f79bf728bea32ff7d4f35cde",
     ),
+    "interrupt-v3-events": (
+        "interrupt-original.txt",
+        "4613f5a37c441c989a7376758aed7366346c81e5f79bf728bea32ff7d4f35cde",
+    ),
     "streaming-updates": (
         "streaming_updates.txt",
         "8e268abd9694744e2b54f851adc8736bc6c33c35896bb2456397ce57b88c82df",
@@ -51,6 +55,36 @@ CI_ROSTER: Final = {
     )
     for lane in ("published", "candidate")
 }
+
+
+INTERRUPT_CASES: Final = frozenset({"interrupt-resume", "interrupt-v3-events"})
+INVOKE_DRIVER: Final = "invoke(Command(resume=...))"
+
+
+def require_interrupt_contract(evidence: dict[str, JsonValue]) -> None:
+    """Keep the invoke, per-version stream, upstream v3 and hosted v3 contracts distinct."""
+    diagnostics = evidence["diagnostics"]
+    checks = evidence["checks"]
+    if not isinstance(diagnostics, dict) or not isinstance(checks, dict):
+        raise RuntimeError("malformed interrupt contract evidence")
+    http_v3 = diagnostics.get("http_v3_events")
+    if (
+        not isinstance(http_v3, dict)
+        or http_v3.get("status") != "unsupported"
+        or http_v3.get("rejected") is not True
+    ):
+        raise RuntimeError("hosted HTTP v3 must be recorded as unsupported and rejected")
+    if evidence["outcome"] == "blocked":
+        return
+    driver = checks.get("native_driver")
+    streams = diagnostics.get("streams")
+    if evidence["case_id"] == "interrupt-resume":
+        if driver != INVOKE_DRIVER or not (
+            isinstance(streams, dict) and streams.get("outcome") == "pass"
+        ):
+            raise RuntimeError("baseline invoke and per-version stream contracts must pass")
+    elif not (isinstance(driver, str) and driver.startswith("stream_events(version='v3')")):
+        raise RuntimeError("an invoke result is not upstream v3 event evidence")
 
 
 def required_comparisons(case_id: str, level: str) -> set[str]:
