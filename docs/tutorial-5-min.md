@@ -87,7 +87,7 @@ pip install -r requirements.txt
 This installs the **published** `azure-functions-langgraph` from PyPI (pinned in
 `requirements.txt`), not your checkout. To test unreleased changes, run `make build`
 in the checkout, install the requirements first, then install the candidate wheel
-over them (`pip install ../../dist/*.whl`; confirm with `pip freeze | grep functions-langgraph`)
+over them (`pip install ../../dist/<the wheel file that make build printed>`, for example `azure_functions_langgraph-<version>-py3-none-any.whl`; keep only one wheel in `dist/`, and confirm with `pip freeze | grep functions-langgraph`)
 and treat the result as candidate behavior, not published-package behavior. Installing
 the wheel after the requirements avoids a resolver conflict with the requirements
 file's version range.
@@ -177,9 +177,11 @@ data: {}
 > **Local calls are not authenticated; deployed calls are.** `func start` does not
 > enforce function keys (unless started with `--enableAuth`), so no key is needed above,
 > while the deployed app requires one (Step 5). The empty `AzureWebJobsStorage` is
-> likewise a local HTTP-only convenience, not a deployment setting. Error bodies carry
-> a `request_id` and a generic `detail`; graph exception text goes only to the host log,
-> so keep secrets out of exception messages.
+> likewise a local HTTP-only convenience, not a deployment setting. Errors the
+> adapter produces for a failed graph run carry a `request_id` and a generic `detail`
+> (stream errors use an `error` frame instead); graph exception text goes only to the host
+> log, so keep secrets out of exception messages. Host-level key denials have their own
+> response and are not adapter errors.
 
 > The [`simple_agent` README](../examples/simple_agent/#against-a-deployed-function-app)
 > shows these same calls against a deployed app via `BASE=` and `FUNCTION_KEY=`.
@@ -346,8 +348,9 @@ example's `requirements.txt` (Core Tools + curl), run
 - [Start from your own project](getting-started.md#start-from-a-new-functions-project): scaffold with `func init` and add the graph
 - **Pick an optional capability only when you need it:** use the
   [decision table](configuration.md#choose-an-optional-capability): checkpointer for
-  persistence, `StreamingLangGraphApp` for incremental streaming (multiple modes and
-  context are covered in [Usage](usage.md#multiple-modes-and-subgraphs)), `async_runs="durable"`
+  persistence, `StreamingLangGraphApp` for incremental streaming (multiple modes are covered in
+  [Usage](usage.md#multiple-modes-and-subgraphs), server-owned runtime context in
+  [Usage](usage.md#server-owned-runtime-context)), `async_runs="durable"`
   for long runs
 - **LangChain / Deep Agents graphs:** see the verified rows in the
   [compatibility matrix](upstream-compatibility.md#native-http-api-boundary); no separate tutorial path
