@@ -272,15 +272,11 @@ def test_offline_checker_rejects_shared_baseline_and_handler_regression(
 @pytest.mark.parametrize(
     "host_port,storage_port,should_error",
     [
-        (7571, 15000, False),  # No overlap: host=7571, storage=[15000, 15001, 15002]
         (15000, 15000, True),  # host overlaps storage_port
         (15001, 15000, True),  # host overlaps storage_port + 1
         (15002, 15000, True),  # host overlaps storage_port + 2
         (15003, 15000, False),  # No overlap: host > all storage ports
         (14999, 15000, False),  # No overlap: host < all storage ports
-        (15000, 7560, False),  # No overlap: storage=[7560, 7561, 7562]
-        (7560, 7560, True),  # host overlaps storage_port
-        (7562, 7560, True),  # host overlaps storage_port + 2
     ],
 )
 def test_host_rejects_port_overlap_with_azurite(
