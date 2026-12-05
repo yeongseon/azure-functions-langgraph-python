@@ -8,18 +8,17 @@ production-oriented Azure Functions app:
 | --- | --- | --- |
 | 1 | [`azure_openai_agent`](../azure_openai_agent/) | A **real** Azure OpenAI chat agent (API-key or Managed Identity auth). |
 | 2 | [`conversation_memory`](../conversation_memory/) | **State across requests** via a checkpointer keyed by `thread_id`. |
-| 3 | [`managed_identity_storage`](../managed_identity_storage/) | Azure-native **durable** storage + Managed Identity wiring. |
+| 3 | [Managed Identity storage](#settings-variants) *(a settings variant of this example)* | Azure-native **durable** storage + Managed Identity wiring. |
 | **4** | **`production_persistent_agent`** *(this example)* | A **real agent whose memory survives restarts and scale-out**, on Azure Blob, with Managed Identity in prod and Azurite locally. |
 
 The result: a genuine Azure OpenAI agent that **remembers each conversation
 across process restarts and across Function instances**, because its state lives
 in Azure Blob Storage rather than in memory.
 
-> Prefer to keep learning with the deterministic building blocks? This example
-> **adds** a live-model composition; it does not replace
-> [`persistent_agent_blob_table`](../persistent_agent_blob_table/) or
-> [`managed_identity_storage`](../managed_identity_storage/), which stay
-> hermetic (echo, no LLM) for storage-focused testing.
+> **Settings variants, not separate apps.** Blob + Table with a connection
+> string, Managed Identity, SQLite, Postgres and Cosmos DB are all selected by
+> app settings of this one Function App (see [Settings variants](#settings-variants)).
+> With `AGENT_MODEL_MODE=fake` every variant is hermetic (no LLM, no credentials).
 
 ## Architecture at a glance
 
@@ -150,6 +149,91 @@ sessions in production.
 > not a bare `{"role", "content"}` pair. The state endpoint returns
 > `{"values", "next", "metadata"}`.
 
+## Settings variants
+
+One Function App, several checkpointer/identity configurations. Pick one by app
+settings; the graph, auth levels and routes do not change.
+
+| Variant | Settings | Install |
+| --- | --- | --- |
+| **Blob** (default) | `AZURE_STORAGE_CONNECTION_STRING` (Azurite) | in `requirements.txt` |
+| **Blob + Table**, connection string | add `LANGGRAPH_ENABLE_PLATFORM=true`, `LANGGRAPH_AUTO_CREATE_STORAGE=true` | in `requirements.txt` |
+| **Managed Identity** (Blob, or Blob + Table) | `AZURE_STORAGE_BLOB_ACCOUNT_URL` (+ `AZURE_TABLE_ENDPOINT` with Platform) instead of the connection string | in `requirements.txt` |
+| **SQLite** (local / single instance) | `LANGGRAPH_CHECKPOINT_BACKEND=sqlite`, `LANGGRAPH_SQLITE_PATH`, `LANGGRAPH_SQLITE_SETUP` | `azure-functions-langgraph[sqlite]` |
+| **Postgres** | `LANGGRAPH_CHECKPOINT_BACKEND=postgres`, `LANGGRAPH_POSTGRES_CONNECTION_STRING`, `LANGGRAPH_POSTGRES_SETUP` | `azure-functions-langgraph[postgres]` |
+| **Cosmos DB** | `LANGGRAPH_CHECKPOINT_BACKEND=cosmos`, `AZURE_COSMOS_ENDPOINT`, `COSMOS_KEY`, `LANGGRAPH_COSMOS_DATABASE`, `LANGGRAPH_COSMOS_CONTAINER` | `azure-functions-langgraph[cosmos]` |
+
+The non-Blob variants are built by [`checkpoint_backends.py`](checkpoint_backends.py)
+with the package's bundled factories; the Blob lease lock
+(`LANGGRAPH_ENABLE_DISTRIBUTED_LOCK`) only applies to the Blob backend.
+
+### Blob + Table with a connection string (Azurite)
+
+```json
+"AZURE_STORAGE_CONNECTION_STRING": "UseDevelopmentStorage=true",
+"LANGGRAPH_ENABLE_PLATFORM": "true",
+"LANGGRAPH_AUTO_CREATE_STORAGE": "true"
+```
+
+Then use the SDK-compatible routes, e.g. `POST /api/threads/{id}/runs/wait` with
+`"assistant_id": "production_persistent_agent"`.
+
+### Managed Identity (Blob + Table)
+
+```bash
+az functionapp config appsettings set --name <function-app> --resource-group <rg> --settings \
+  AZURE_STORAGE_BLOB_ACCOUNT_URL="https://<account>.blob.core.windows.net" \
+  AZURE_TABLE_ENDPOINT="https://<account>.table.core.windows.net" \
+  LANGGRAPH_ENABLE_PLATFORM=true
+```
+
+Grant `Storage Blob Data Contributor` and `Storage Table Data Contributor`. Do not
+set `AZURE_STORAGE_CONNECTION_STRING`: a partial identity configuration (only one
+of the two endpoints) is rejected at startup so a broken rollout cannot silently
+re-enable secret-based auth. Details: [Deploy with Managed Identity](#deploy-to-azure-with-managed-identity).
+
+### SQLite (local development only)
+
+```bash
+pip install "azure-functions-langgraph[sqlite]"
+export LANGGRAPH_CHECKPOINT_BACKEND=sqlite LANGGRAPH_SQLITE_PATH=./checkpoints.sqlite
+func start   # restart it: the same thread_id still sees its earlier turns
+```
+
+SQLite is a single-file, single-instance store: it does not coordinate writers
+across instances (no multi-instance guarantee) and is not production guidance. Use
+a private path on shared machines.
+
+### Postgres
+
+```bash
+pip install "azure-functions-langgraph[postgres]"
+export LANGGRAPH_CHECKPOINT_BACKEND=postgres
+export LANGGRAPH_POSTGRES_CONNECTION_STRING="postgresql://user:pass@host:5432/langgraph?sslmode=require"
+# LANGGRAPH_POSTGRES_SETUP=false when migrations are managed out of band
+```
+
+The initial connection is bounded with `connect_timeout=3`; a missing or empty
+connection string, or an unreachable database, fails startup with a message that
+names the setting and never echoes credentials (see
+[Storage and persistence settings](../../docs/troubleshooting.md#storage-and-persistence-settings)).
+For Azure Database for PostgreSQL always append `?sslmode=require`.
+
+### Cosmos DB (experimental)
+
+```bash
+pip install "azure-functions-langgraph[cosmos]"
+export LANGGRAPH_CHECKPOINT_BACKEND=cosmos
+export AZURE_COSMOS_ENDPOINT="https://<account>.documents.azure.com:443/"
+export COSMOS_KEY="<account-key>"   # an App Setting; never commit it
+```
+
+The database (`LANGGRAPH_COSMOS_DATABASE`, default `langgraph`) and container
+(`LANGGRAPH_COSMOS_CONTAINER`, default `checkpoints`, partition key path
+`/partition_key`) must exist. `COSMOS_KEY` is a wrapper-level convention: the helper
+temporarily maps it to upstream `COSMOSDB_KEY`, emits a `DeprecationWarning`, and the
+process-global credential is not isolated from unrelated threads.
+
 ## Multi-instance & concurrency in production
 
 Durable state is necessary but not sufficient for horizontal scale-out. On
@@ -204,9 +288,9 @@ existing DX helpers and examples**:
 
 | Situation | Backend | Example |
 | --- | --- | --- |
-| Very high write QPS / existing Postgres infra | `create_postgres_checkpointer` | [`postgres_checkpoint_production`](../postgres_checkpoint_production/) |
-| Azure-native, globally distributed, serverless RU | `create_cosmos_checkpointer` | [`cosmos_checkpoint_azure`](../cosmos_checkpoint_azure/) |
-| Local dev / single instance | `create_sqlite_checkpointer` | [`sqlite_checkpoint_local`](../sqlite_checkpoint_local/) |
+| Very high write QPS / existing Postgres infra | `create_postgres_checkpointer` | `LANGGRAPH_CHECKPOINT_BACKEND=postgres` ([settings variants](#settings-variants)) |
+| Azure-native, globally distributed, serverless RU | `create_cosmos_checkpointer` | `LANGGRAPH_CHECKPOINT_BACKEND=cosmos` ([settings variants](#settings-variants)) |
+| Local dev / single instance | `create_sqlite_checkpointer` | `LANGGRAPH_CHECKPOINT_BACKEND=sqlite` ([settings variants](#settings-variants)) |
 
 See [README → DB checkpointer backends](../../README.md#db-checkpointer-backends).
 
@@ -311,8 +395,9 @@ production, also set `AZFUNC_LANGGRAPH_THREAD_STORE=distributed`. The example
 assigns `langgraph_app.thread_store` through the public setter before its final
 `langgraph_app.function_app` access, where the configured Azure Table store is
 validated before routes are built. See
-[`managed_identity_storage`](../managed_identity_storage/) and
-[`platform_compat_sdk`](../platform_compat_sdk/).
+[`platform_compat_sdk`](../platform_compat_sdk/). Platform mode with Managed
+Identity needs **both** `AZURE_STORAGE_BLOB_ACCOUNT_URL` and `AZURE_TABLE_ENDPOINT`;
+setting only one is rejected at startup rather than falling back to a connection string.
 
 ## CI / credential-free runs
 
@@ -371,10 +456,6 @@ Intentionally excluded (kept simple, or belongs elsewhere):
 
 ## See also
 
-- [`managed_identity_storage`](../managed_identity_storage/) — Blob **and** Table
-  wiring for the full Platform layer; the deterministic sibling of this example.
-- [`persistent_agent_blob_table`](../persistent_agent_blob_table/) — same
-  persistence driven by a connection string only.
 - [README → Persistent storage](../../README.md#persistent-storage-v04) and
   [`docs/production-guide.md`](../../docs/production-guide.md) — narrative docs.
 - [Troubleshooting → Storage and persistence settings](../../docs/troubleshooting.md#storage-and-persistence-settings) — verified startup and first-request storage failures.

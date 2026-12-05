@@ -135,10 +135,7 @@ That trade keeps onboarding dependency-free while the concept is what matters.
 For restart-safe and scale-safe memory, keep the exact same graph and swap the
 checkpointer for a durable backend:
 
-- **Azure Blob + Table** → [`persistent_agent_blob_table`](../persistent_agent_blob_table/)
-- **Managed Identity (no secrets in App Settings)** → [`managed_identity_storage`](../managed_identity_storage/)
-- **SQLite (single-instance local/dev)** → [`sqlite_checkpoint_local`](../sqlite_checkpoint_local/)
-- **Postgres (multi-instance prod)** → [`postgres_checkpoint_production`](../postgres_checkpoint_production/)
+- **Azure Blob + Table, Managed Identity, SQLite, Postgres, Cosmos DB** → [`production_persistent_agent` settings variants](../production_persistent_agent/README.md#settings-variants)
 
 ## Concurrency
 

@@ -7,6 +7,8 @@
 #
 # The [azure-blob] extra pulls in azure-storage-blob for the checkpointer; the
 # [azure-table] extra is only needed when LANGGRAPH_ENABLE_PLATFORM=true.
+# For the sqlite / postgres / cosmos variants (LANGGRAPH_CHECKPOINT_BACKEND) add the
+# matching extra, e.g. azure-functions-langgraph[sqlite]; see README "Settings variants".
 
 azure-functions
 azure-functions-langgraph[azure-blob,azure-table,azure-identity]>=0.14.2,<0.15

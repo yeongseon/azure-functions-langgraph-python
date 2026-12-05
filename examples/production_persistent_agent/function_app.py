@@ -5,7 +5,9 @@ Wiring responsibilities live **here**, not in ``graph.py``:
 * Build an Azure Blob ``ContainerClient`` — Managed Identity
   (``DefaultAzureCredential``) in production, connection string (Azurite) for
   local dev — using the same partial-config guard as
-  [`managed_identity_storage`](../managed_identity_storage/).
+  the README's Managed Identity section.
+* (Settings variant) ``LANGGRAPH_CHECKPOINT_BACKEND=sqlite|postgres|cosmos`` swaps the
+  checkpointer via ``checkpoint_backends.py``; Blob remains the default.
 * Wrap it in ``AzureBlobCheckpointSaver`` so graph state is durable and
   Azure-native.
 * Compile the graph *with* that checkpointer and register it.
@@ -28,21 +30,27 @@ import logging
 import os
 import platform
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final
 import uuid
 
 import azure.functions as func
-from azure.core.exceptions import AzureError
-from azure.storage.blob import ContainerClient
+from checkpoint_backends import build_checkpointer
 from graph import build_graph
 
 from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph.checkpointers.azure_blob import AzureBlobCheckpointSaver
 from azure_functions_langgraph.locks import ThreadLock
 
+if TYPE_CHECKING:
+    from azure.storage.blob import ContainerClient
+
 logger = logging.getLogger(__name__)
 
 _TRUTHY = {"1", "true", "yes", "on"}
+
+# Checkpointer backend variant: blob (default) | sqlite | postgres | cosmos.
+# Only the checkpointer changes; see checkpoint_backends.py and the README.
+_BACKEND = os.environ.get("LANGGRAPH_CHECKPOINT_BACKEND", "blob").strip().lower() or "blob"
 
 _BLOB_CONTAINER = os.environ.get("LANGGRAPH_BLOB_CONTAINER", "langgraph-checkpoints")
 
@@ -75,6 +83,9 @@ def _build_container_client() -> ContainerClient:
     Managed Identity when ``AZURE_STORAGE_BLOB_ACCOUNT_URL`` is set (production),
     otherwise a connection string (Azurite / local dev).
     """
+    # Imported here so the sqlite/postgres/cosmos variants do not need azure-storage-blob.
+    from azure.storage.blob import ContainerClient
+
     if _BLOB_ACCOUNT_URL:
         # SECURITY: a Managed Identity account URL is present, so never silently
         # fall back to a connection-string secret — that would mask a broken MI
@@ -97,8 +108,6 @@ def _build_container_client() -> ContainerClient:
     return ContainerClient.from_connection_string(_CONN_STRING, _BLOB_CONTAINER)
 
 
-container_client = _build_container_client()
-
 # LANGGRAPH_AUTO_CREATE_STORAGE bootstraps the checkpoint container at cold
 # start. Convenient for Azurite/local dev; in production pre-create the
 # container instead and leave this unset (see README).
@@ -106,18 +115,39 @@ _AUTO_CREATE_STORAGE = (
     os.environ.get("LANGGRAPH_AUTO_CREATE_STORAGE", "false").strip().lower() in _TRUTHY
 )
 
-if _AUTO_CREATE_STORAGE:
-    try:
-        if not container_client.exists(connection_timeout=3, read_timeout=3, retry_total=0):
-            container_client.create_container(connection_timeout=3, read_timeout=3, retry_total=0)
-    except AzureError:
-        raise RuntimeError(
-            "Azure Blob Storage failed to verify or create the checkpoint container at cold start. "
-            "Pre-create the container and unset LANGGRAPH_AUTO_CREATE_STORAGE, "
-            "or check Managed Identity RBAC propagation (Storage Blob Data Contributor)."
-        ) from None
+# SECURITY: reject partial Managed Identity config. Falling back to the
+# connection string when only one of the two MI endpoints is set would mask a
+# broken production MI rollout and quietly re-enable secret-based auth.
+if _ENABLE_PLATFORM and _BACKEND == "blob" and bool(_BLOB_ACCOUNT_URL) != bool(_TABLE_ENDPOINT):
+    raise RuntimeError(
+        "Partial Managed Identity configuration: set BOTH "
+        "AZURE_STORAGE_BLOB_ACCOUNT_URL and AZURE_TABLE_ENDPOINT to use "
+        "Managed Identity, or unset both and use "
+        "AZURE_STORAGE_CONNECTION_STRING for Azurite/local dev. "
+        "Set them in local.settings.json (local) or Function App settings (Azure)."
+    )
 
-checkpointer = AzureBlobCheckpointSaver(container_client=container_client)
+
+container_client: ContainerClient | None = None
+if _BACKEND == "blob":
+    from azure.core.exceptions import AzureError
+
+    container_client = _build_container_client()
+    if _AUTO_CREATE_STORAGE:
+        try:
+            if not container_client.exists(connection_timeout=3, read_timeout=3, retry_total=0):
+                container_client.create_container(
+                    connection_timeout=3, read_timeout=3, retry_total=0
+                )
+        except AzureError:
+            raise RuntimeError(
+                "Azure Blob Storage failed to verify or create the checkpoint container at "
+                "cold start. Pre-create the container and unset LANGGRAPH_AUTO_CREATE_STORAGE, "
+                "or check Managed Identity RBAC propagation (Storage Blob Data Contributor)."
+            ) from None
+    checkpointer = AzureBlobCheckpointSaver(container_client=container_client)
+else:
+    checkpointer = build_checkpointer(_BACKEND)
 
 # Compile the SAME graph definition WITH durable persistence attached.
 compiled_graph = build_graph().compile(checkpointer=checkpointer)
@@ -125,7 +155,8 @@ compiled_graph = build_graph().compile(checkpointer=checkpointer)
 # Build the distributed thread lock (reusing the checkpoint container) before
 # constructing the app, so native endpoints coordinate writes across instances.
 thread_lock: ThreadLock | None = None
-if _ENABLE_DISTRIBUTED_LOCK:
+# The Blob lease lock needs the Blob container, so it applies to the blob backend only.
+if _ENABLE_DISTRIBUTED_LOCK and container_client is not None:
     from azure_functions_langgraph.locks import AzureBlobLeaseThreadLock
 
     # The container already exists (pre-created in prod, or bootstrapped above via
@@ -166,7 +197,7 @@ if _ENABLE_PLATFORM:
         )
 
     if _AUTO_CREATE_STORAGE:
-        from azure.core.exceptions import ResourceExistsError
+        from azure.core.exceptions import AzureError, ResourceExistsError
 
         try:
             table_client.create_table(connection_timeout=3, read_timeout=3, retry_total=0)

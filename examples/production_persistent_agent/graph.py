@@ -7,7 +7,7 @@ three preceding examples into one production-oriented deployment:
    agent (API-key or Managed Identity / Entra ID auth).
 2. [`conversation_memory`](../conversation_memory/) — graph **state** across
    requests via a checkpointer keyed by ``thread_id``.
-3. [`managed_identity_storage`](../managed_identity_storage/) — that state made
+3. Managed Identity storage (a settings variant of this example) — that state made
    **durable and Azure-native** on ``AzureBlobCheckpointSaver``, wired with
    ``DefaultAzureCredential`` (Managed Identity) in production and a
    connection-string fallback for local [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite).
@@ -40,10 +40,9 @@ Requirements::
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from model_config import ModelMode, load_azure_openai_config, load_model_mode
-from typing import TypedDict
 
 MODEL_MODE = load_model_mode()
 
@@ -112,7 +111,8 @@ try:
 except ImportError as exc:  # pragma: no cover - defensive import guard
     raise ImportError(
         "langgraph and langchain-core are required for this example. Install with: "
-        "pip install azure-functions-langgraph langgraph langchain-core langchain-openai azure-identity"
+        "pip install azure-functions-langgraph langgraph langchain-core "
+        "langchain-openai azure-identity"
     ) from exc
 
 
