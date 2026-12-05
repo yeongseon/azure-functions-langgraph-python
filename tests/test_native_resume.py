@@ -588,3 +588,27 @@ async def test_stream_resume_stops_before_execution_on_known_ownership_loss(
     }
     assert lock.released == lock.acquired
     assert len(lock.acquired) == 1
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_invoke_resume_stops_before_execution_on_known_ownership_loss(
+    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool
+) -> None:
+    from tests.ownership_guard_support import GuardableLock
+
+    graph = approval_graph()
+    app.register(graph, "approval", async_mode=async_mode)
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "lost-before-invoke-resume"}}
+    await invoke(app, {"input": {"status": "pending"}, "config": config}, async_mode, "invoke")
+    lock = GuardableLock(trip_on=1)
+    app.thread_lock = lock
+    app._function_app = None
+    response = await invoke(
+        app, {"command": {"resume": True}, "config": config}, async_mode, "invoke"
+    )
+    assert response.status_code == 500
+    assert graph.get_state({"configurable": {"thread_id": "lost-before-invoke-resume"}}).values == {
+        "status": "pending"
+    }
+    assert lock.released == lock.acquired
+    assert len(lock.acquired) == 1

@@ -956,6 +956,8 @@ class StreamingLangGraphApp:
                     run_config, guard = guard_run_config(
                         thread_lock, reg.name, lock_thread_id, lock_token, config
                     )
+                    if request.command is not None:
+                        check_ownership_guard(guard)
                     if is_async:
                         result = await method(
                             decode_invoke_input(request),
