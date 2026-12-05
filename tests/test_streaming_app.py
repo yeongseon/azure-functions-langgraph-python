@@ -886,14 +886,30 @@ class TestHandleInvoke:
     async def test_finite_set_output_encoding_is_unchanged(self) -> None:
         class Graph(FakeAsyncGraph):
             async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
-                return {"n": {1.5}, "f": frozenset({2}), "t": (1, 2), "d": deque([1, 2])}
+                return {
+                    "n": {1.5},
+                    "f": frozenset({2}),
+                    "t": (1, 2),
+                    "d": deque([1, 2]),
+                    "g": (x for x in [1.5]),
+                    "i": iter([2]),
+                    "m": map(int, ["3"]),
+                }
 
         app, reg = _app_with(Graph())
         resp = await app._handle_invoke(
             FakeRequest({"input": {}}), reg, True, JSONResponse, RecordingObserver(), _lock(app)
         )
         assert resp.status_code == 200
-        assert json.loads(resp.body)["output"] == {"n": [1.5], "f": [2], "t": [1, 2], "d": [1, 2]}
+        assert json.loads(resp.body)["output"] == {
+            "n": [1.5],
+            "f": [2],
+            "t": [1, 2],
+            "d": [1, 2],
+            "g": [1.5],
+            "i": [2],
+            "m": [3],
+        }
 
     async def test_async_success(self) -> None:
         app, reg = _app_with(FakeAsyncGraph())

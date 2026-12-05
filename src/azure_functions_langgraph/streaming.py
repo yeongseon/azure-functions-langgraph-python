@@ -263,8 +263,11 @@ def _inspect_default(value: Any) -> Any:
     """Expose every container Pydantic's JSON dump expands to the finite check.
 
     Pydantic expands any sized collection (set, frozenset, deque, ...), while the shared fallback
-    would stringify it before finiteness is checked. Iterators are not expanded (consuming them
-    would be lossy); other values defer to the shared fallback.
+    would stringify it before finiteness is checked. One-shot iterators (generators, iterators,
+    ``map``) are NOT inspected because consuming them would change the output; Pydantic expands
+    them during final encoding, so a non-finite value inside one is still rewritten to ``null``
+    (known limit; LangGraph state normally holds materialized values). Other values defer to the
+    shared fallback.
     """
     if isinstance(value, Collection) and not isinstance(
         value, (str, bytes, bytearray, BaseModel, BaseMessage)

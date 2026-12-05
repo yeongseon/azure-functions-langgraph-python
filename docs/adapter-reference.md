@@ -1092,6 +1092,13 @@ sanitized error/end frame and emit `on_run_failed`. State error responses carry
 a `null` `request_id` and fire no run callbacks. Clients that previously
 received `null` for such a value now receive an error.
 
+Non-finite floats are rejected inside dicts, lists, tuples, sets, frozensets,
+deques, models, dataclasses and messages. Known limit: one-shot iterators
+(generators, iterators, `map`) in graph output cannot be inspected without
+consuming them; Pydantic encodes them after expansion, so a non-finite value
+inside one is still rewritten to `null`. LangGraph state normally holds
+materialized values, not iterators.
+
 ```json
 {
     "input": {
