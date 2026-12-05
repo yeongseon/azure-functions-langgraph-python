@@ -259,6 +259,13 @@ def _validate_request(
     return request
 
 
+def _inspect_default(value: Any) -> Any:
+    """Expose set/frozenset elements to the finite check; defer to the shared fallback otherwise."""
+    if isinstance(value, (set, frozenset)):
+        return list(value)
+    return json.loads(dumps(value))
+
+
 def _finite_invoke_output(output: Any) -> Any:
     """Dump with Pydantic's JSON encoding after rejecting NaN/Infinity as classic invoke does.
 
@@ -266,7 +273,7 @@ def _finite_invoke_output(output: Any) -> Any:
     the Python-mode dump is checked with ``json.dumps(allow_nan=False)`` first.
     """
     response = InvokeResponse(output=output)
-    dumps(response.model_dump(mode="python"), allow_nan=False)
+    json.dumps(response.model_dump(mode="python"), default=_inspect_default, allow_nan=False)
     return json.loads(response.model_dump_json())["output"]
 
 

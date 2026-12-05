@@ -243,6 +243,10 @@ class _FloatModel(BaseModel):
     n: float
 
 
+class _SetModel(BaseModel):
+    n: set[float]
+
+
 class RecordingObserver:
     """Records lifecycle callbacks for assertions."""
 
@@ -830,8 +834,22 @@ class TestHandleInvoke:
             lambda v: {"nested": [{"n": v}]},
             lambda v: {"value": _FloatModel(n=v)},
             lambda v: {"msg": AIMessage(content="x", additional_kwargs={"n": v})},
+            lambda v: {"n": {v}},
+            lambda v: {"n": frozenset({v})},
+            lambda v: {"n": (1, (v,))},
+            lambda v: {"n": [{"k": {v}}]},
+            lambda v: {"value": _SetModel(n={v})},
         ],
-        ids=["plain", "nested-model", "message-kwargs"],
+        ids=[
+            "plain",
+            "nested-model",
+            "message-kwargs",
+            "set",
+            "frozenset",
+            "tuple",
+            "set-in-list-dict",
+            "set-in-model",
+        ],
     )
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
     async def test_non_finite_output_is_sanitized_failure_not_null(
@@ -851,7 +869,21 @@ class TestHandleInvoke:
         assert body["request_id"] == resp.headers["X-Request-ID"]
         assert body["request_id"] == observer.contexts[0].run_id
         assert b"Infinity" not in resp.body and b"NaN" not in resp.body
+        assert body["error"] == "error"
+        assert body["detail"] == "Graph execution failed"
         assert observer.events == ["started", "failed"]
+
+    async def test_finite_set_output_encoding_is_unchanged(self) -> None:
+        class Graph(FakeAsyncGraph):
+            async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
+                return {"n": {1.5}, "f": frozenset({2}), "t": (1, 2)}
+
+        app, reg = _app_with(Graph())
+        resp = await app._handle_invoke(
+            FakeRequest({"input": {}}), reg, True, JSONResponse, RecordingObserver(), _lock(app)
+        )
+        assert resp.status_code == 200
+        assert json.loads(resp.body)["output"] == {"n": [1.5], "f": [2], "t": [1, 2]}
 
     async def test_async_success(self) -> None:
         app, reg = _app_with(FakeAsyncGraph())
