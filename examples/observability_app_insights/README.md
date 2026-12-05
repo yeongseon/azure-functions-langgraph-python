@@ -5,12 +5,10 @@ Application Insights** using the package's built-in, dependency-free
 [`LoggingRunObserver`](../../src/azure_functions_langgraph/observability.py)
 (issue #407).
 
-It is the natural next step after [`run_observer/`](../run_observer/):
-
-| Example | What it shows |
-| --- | --- |
-| [`run_observer`](../run_observer/) | How to **write your own** `RunObserver` from the lifecycle contract. |
-| **`observability_app_insights`** (this one) | How to use the **built-in** `LoggingRunObserver` and query the telemetry in App Insights with KQL. |
+This is the single observability example. It also covers the two variants that
+used to be separate apps (`run_observer`, `run_observer_otel`): see
+[Writing your own observer](#writing-your-own-observer) and
+[OpenTelemetry spans](#opentelemetry-spans) below.
 
 ## What you get
 
@@ -194,3 +192,84 @@ traces
 | `host.json` | Enables the App Insights sampling defaults. |
 | `requirements.txt` | Runtime dependencies. |
 | `local.settings.json.example` | Local settings template. |
+
+## Writing your own observer
+
+Any object with `on_run_started`, `on_run_completed`, `on_run_failed` and
+`on_run_rejected` satisfies the `RunObserver` protocol. Log only correlation
+identifiers and timing from the `RunContext` (graph name, endpoint, run id,
+thread id, `started_at_ns`/`ended_at_ns`), never payloads, config or secrets.
+Custom failure callbacks receive the raw exception, which may contain user data;
+log only its class name.
+
+```python
+import logging
+
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.observability import RunContext, RunRejectedReason
+
+logger = logging.getLogger("run_observer.example")
+
+
+class MyObserver:
+    def on_run_started(self, ctx: RunContext) -> None:
+        logger.info("run.started graph=%s run_id=%s", ctx.graph_name, ctx.run_id)
+
+    def on_run_completed(self, ctx: RunContext) -> None:
+        logger.info("run.completed graph=%s run_id=%s", ctx.graph_name, ctx.run_id)
+
+    def on_run_failed(self, ctx: RunContext, exc: BaseException) -> None:
+        logger.error("run.failed run_id=%s error=%s", ctx.run_id, type(exc).__name__)
+
+    def on_run_rejected(self, ctx: RunContext, reason: RunRejectedReason) -> None:
+        logger.warning("run.rejected run_id=%s reason=%s", ctx.run_id, reason)
+
+
+langgraph_app = LangGraphApp(observer=MyObserver())
+```
+
+Observer callbacks are isolated: an exception inside an observer is swallowed and
+logged and never changes the HTTP response or thread-lock release. Omit
+`observer=` and the app uses a no-op observer.
+
+The offline proof that observer telemetry carries no request payloads (success,
+failure and rejection, including exception messages, formatted tracebacks and
+extra log fields) lives in the repository tests and needs no Azure resources:
+
+```bash
+pytest tests/test_run_observer_offline_proof_example.py --no-cov
+```
+
+## OpenTelemetry spans
+
+`OTelRunObserver` maps each native run to one OpenTelemetry span
+(`langgraph.run.invoke` / `.stream`) carrying only the safe `RunContext`
+correlation fields, with `StatusCode.OK` on completion, `StatusCode.ERROR` plus
+the exception class on failure, and a short span tagged with the reason on
+rejection. It lives behind the `otel` extra and does **not** configure a
+`TracerProvider` or exporter; that is operator-owned (Application Insights
+integration, the OpenTelemetry distro, or an OTLP exporter).
+
+```bash
+pip install "azure-functions-langgraph[otel]" "opentelemetry-sdk>=1.20,<2"
+```
+
+```python
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.observability_otel import OTelRunObserver
+
+provider = TracerProvider()  # local demo only; use your production exporter
+provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
+trace.set_tracer_provider(provider)
+
+langgraph_app = LangGraphApp(observer=OTelRunObserver())
+```
+
+With the console exporter, `func start` prints spans such as
+`{"name": "langgraph.run.invoke", "status": {"status_code": "OK"}, ...}`; a
+malformed request yields `"langgraph.status": "rejected"` and
+`"langgraph.reject_reason": "invalid_request"` with `StatusCode.ERROR`.

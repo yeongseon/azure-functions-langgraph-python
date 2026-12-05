@@ -1,4 +1,4 @@
-"""Offline smoke test for examples/service_bus_sessions (issue #823)."""
+"""Offline smoke test for the examples/service_bus_agent session option (issue #823)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 from tests.example_imports import load_example_file
 
-EXAMPLE_DIR = Path(__file__).resolve().parent.parent / "examples" / "service_bus_sessions"
+EXAMPLE_DIR = Path(__file__).resolve().parent.parent / "examples" / "service_bus_agent"
 
 
 @pytest.fixture
@@ -48,8 +48,18 @@ def test_unsupported_exclusive_topologies_are_rejected(demo: dict[str, Any]) -> 
 def test_function_app_registers_session_enabled_trigger(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ServiceBusConnection", "offline-binding-setting")
     monkeypatch.setenv("SERVICE_BUS_QUEUE_NAME", "sessions-q")
+    monkeypatch.setenv("SERVICE_BUS_SESSIONS", "true")
     module = load_example_file(EXAMPLE_DIR / "function_app.py", "_examples_sb_sessions_app")
-    reg = module.langgraph_app._sb_registrations["service_bus_sessions"]
+    reg = module.langgraph_app._sb_registrations["service_bus_agent"]
     assert reg.session is True
     assert reg.queue_name == "sessions-q"
     assert reg.binding_kwargs["is_sessions_enabled"] is True
+
+
+def test_function_app_defaults_to_plain_queue_trigger(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ServiceBusConnection", "offline-binding-setting")
+    monkeypatch.delenv("SERVICE_BUS_SESSIONS", raising=False)
+    module = load_example_file(EXAMPLE_DIR / "function_app.py", "_examples_sb_agent_app")
+    reg = module.langgraph_app._sb_registrations["service_bus_agent"]
+    assert reg.session is False
+    assert reg.queue_name == "langgraph-jobs"
