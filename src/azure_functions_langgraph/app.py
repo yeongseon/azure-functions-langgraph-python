@@ -38,6 +38,7 @@ from azure_functions_langgraph._topology import (
     optional_route_auth_message,
 )
 from azure_functions_langgraph._validation import (
+    snapshot_allowed_configurable_keys,
     validate_graph_name,
 )
 from azure_functions_langgraph.authorization import AuthorizationContext, ThreadAuthorizer
@@ -387,7 +388,7 @@ class LangGraphApp:
             auth_level=auth_level,
             request_model=request_model,
             response_model=response_model,
-            allowed_configurable_keys=frozenset(allowed_configurable_keys),
+            allowed_configurable_keys=snapshot_allowed_configurable_keys(allowed_configurable_keys),
             native_json=native_json,
             context_factory=context_factory,
         )

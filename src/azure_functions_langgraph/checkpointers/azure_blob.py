@@ -418,7 +418,12 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
         if limit is not None and limit <= 0:
             return
         remaining = limit
-        config_checkpoint_ns = self._config_checkpoint_ns(config) if config else None
+        # Upstream savers treat an absent ``checkpoint_ns`` as "every namespace" in ``list``.
+        configurable = config.get("configurable") if config else None
+        raw_checkpoint_ns = (
+            configurable.get("checkpoint_ns") if isinstance(configurable, dict) else None
+        )
+        config_checkpoint_ns = None if raw_checkpoint_ns is None else str(raw_checkpoint_ns)
         config_checkpoint_id = get_checkpoint_id(config) if config else None
         before_checkpoint_id = get_checkpoint_id(before) if before else None
 
@@ -1427,7 +1432,12 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
         if limit is not None and limit <= 0:
             return
         remaining = limit
-        config_checkpoint_ns = self._config_checkpoint_ns(config) if config else None
+        # Upstream savers treat an absent ``checkpoint_ns`` as "every namespace" in ``list``.
+        configurable = config.get("configurable") if config else None
+        raw_checkpoint_ns = (
+            configurable.get("checkpoint_ns") if isinstance(configurable, dict) else None
+        )
+        config_checkpoint_ns = None if raw_checkpoint_ns is None else str(raw_checkpoint_ns)
         config_checkpoint_id = get_checkpoint_id(config) if config else None
         before_checkpoint_id = get_checkpoint_id(before) if before else None
 

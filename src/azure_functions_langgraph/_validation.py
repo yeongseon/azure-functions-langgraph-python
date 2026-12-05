@@ -10,7 +10,7 @@ format (``ErrorResponse`` vs ``_platform_error``).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import re
 from typing import Any
 
@@ -197,6 +197,20 @@ def validate_native_config(
         if configurable.keys() - ({"thread_id"} | allowed_configurable_keys):
             return "Unapproved config.configurable field"
     return None
+
+
+def snapshot_allowed_configurable_keys(keys: Iterable[str]) -> frozenset[str]:
+    """Freeze a registration's client-selectable ``configurable`` keys.
+
+    A bare string is rejected: iterating it would silently allow single
+    characters instead of the intended key name.
+    """
+    if isinstance(keys, (str, bytes)):
+        raise TypeError(
+            "allowed_configurable_keys must be a collection of key names, "
+            f"not a single {type(keys).__name__}; wrap it, e.g. {{'locale'}}"
+        )
+    return frozenset(keys)
 
 
 # ---------------------------------------------------------------------------
