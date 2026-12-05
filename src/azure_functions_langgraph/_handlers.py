@@ -20,6 +20,7 @@ import azure.functions as func
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
+    LOCK_ACQUIRE_FAILED_DETAIL,
     VERSION_UNSUPPORTED_STATUS,
     Rejection,
     admit_request_structure,
@@ -31,6 +32,7 @@ from azure_functions_langgraph._execution_plan import (
     prepare_context,
     prepare_context_async,
     prepare_stream_kwargs,
+    report_lock_acquire_failure,
     safe_execution_error,
 )
 from azure_functions_langgraph._json import (
@@ -122,9 +124,6 @@ def _error_response(
     )
 
 
-_LOCK_ACQUIRE_FAILED_DETAIL = "Thread lock could not be acquired"
-
-
 def _lock_acquire_failed(
     observer: RunObserver,
     ctx: RunContext,
@@ -134,17 +133,8 @@ def _lock_acquire_failed(
     redact_errors: bool = False,
 ) -> func.HttpResponse:
     """Report a raising lock backend as a started-then-failed run with the standard 500."""
-    error = RuntimeError(_LOCK_ACQUIRE_FAILED_DETAIL) if redact_errors else exc
-    logger.error(
-        "Graph %s thread lock acquisition failed",
-        graph_name,
-        exc_info=(type(error), error, error.__traceback__),
-    )
-    safe_observer_call(observer, "on_run_started", ctx, redact_errors=redact_errors)
-    safe_observer_call(
-        observer, "on_run_failed", finish_context(ctx), error, redact_errors=redact_errors
-    )
-    return _error_response(500, _LOCK_ACQUIRE_FAILED_DETAIL, ctx.run_id)
+    report_lock_acquire_failure(observer, ctx, graph_name, exc, redact_errors=redact_errors)
+    return _error_response(500, LOCK_ACQUIRE_FAILED_DETAIL, ctx.run_id)
 
 
 _LOCK_RELEASE_FAILED_DETAIL = "Thread lock could not be released"
@@ -433,6 +423,8 @@ def handle_invoke(
     execution_error: BaseException | None = None
     try:
         run_config, guard = guard_run_config(thread_lock, reg.name, thread_id, lock_token, config)
+        if request.command is not None:
+            check_ownership_guard(guard)
         result = method(
             decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
         )
@@ -794,6 +786,8 @@ async def handle_invoke_async(
             run_config, guard = guard_run_config(
                 thread_lock, reg.name, lock_thread_id, lock_token, config
             )
+            if request.command is not None:
+                check_ownership_guard(guard)
             result = await method(
                 decode_invoke_input(request), config=run_config, **version_kwargs, **context_kwargs
             )

@@ -53,6 +53,7 @@ from langgraph.types import Command
 from pydantic import JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
+    LOCK_ACQUIRE_FAILED_DETAIL,
     VERSION_UNSUPPORTED_STATUS,
     Rejection,
     admit_request_structure,
@@ -63,6 +64,7 @@ from azure_functions_langgraph._execution_plan import (
     plan_run_config,
     prepare_context_async,
     prepare_stream_kwargs,
+    report_lock_acquire_failure,
     safe_execution_error,
     validate_optional_model,
 )
@@ -956,6 +958,8 @@ class StreamingLangGraphApp:
                     run_config, guard = guard_run_config(
                         thread_lock, reg.name, lock_thread_id, lock_token, config
                     )
+                    if request.command is not None:
+                        check_ownership_guard(guard)
                     if is_async:
                         result = await method(
                             decode_invoke_input(request),
@@ -1001,6 +1005,16 @@ class StreamingLangGraphApp:
                 status_code=200,
             )
         except BaseException as exc:
+            if not started and isinstance(exc, Exception):
+                # Only the lock acquisition can raise before the run starts.
+                report_lock_acquire_failure(
+                    observer,
+                    ctx,
+                    reg.name,
+                    exc,
+                    redact_errors="context" in context_kwargs,
+                )
+                return self._json_error(JSONResponse, 500, LOCK_ACQUIRE_FAILED_DETAIL, ctx.run_id)
             invoke_error = (
                 execution_error if isinstance(exc, Exception) and execution_error else exc
             )
@@ -1159,7 +1173,17 @@ class StreamingLangGraphApp:
         lock_thread_id = thread_id if has_cp else None
         lock_token: str | None = None
         if lock_thread_id is not None:
-            lock_token = await acquire_thread_lock(thread_lock, reg.name, lock_thread_id)
+            try:
+                lock_token = await acquire_thread_lock(thread_lock, reg.name, lock_thread_id)
+            except Exception as exc:
+                report_lock_acquire_failure(
+                    observer,
+                    ctx,
+                    reg.name,
+                    exc,
+                    redact_errors="context" in version_kwargs,
+                )
+                return self._json_error(JSONResponse, 500, LOCK_ACQUIRE_FAILED_DETAIL, ctx.run_id)
             if lock_token is None:
                 return self._reject(
                     JSONResponse,
