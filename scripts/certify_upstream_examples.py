@@ -26,6 +26,7 @@ if __name__ == "__main__":
             "official_langgraph_functional",
             "official_langgraph_interrupt",
             "official_langgraph_streaming",
+            "official_langgraph_parallel",
         ),
     )
     parser.add_argument("--parity", action="store_true")

@@ -270,3 +270,42 @@ def test_relative_output_directory_keeps_inventory_interpreter_executable(
     _CERTIFY.certify(config)
 
     assert (tmp_path / "evidence/official_langgraph_basic/wheel-identity.json").exists()
+
+
+@pytest.mark.parametrize(
+    "example", ["official_langgraph_parallel", "official_langgraph_calculator"]
+)
+def test_parity_summary_preserves_model_provenance(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, example: str
+) -> None:
+    wheel = tmp_path / "candidate.whl"
+    wheel.write_bytes(b"test wheel")
+    model = (
+        "original deterministic nodes" if example.endswith("parallel") else "CalculatorModel fake"
+    )
+    monkeypatch.setattr(_CERTIFY, "_install", lambda *args: None)
+    monkeypatch.setattr(_CERTIFY, "_certify_negative_fixture", lambda *args: None)
+
+    def run(command: list[str], **kwargs: Any) -> str:
+        if "--evidence" in command:
+            Path(command[command.index("--evidence") + 1]).write_text(json.dumps({"model": model}))
+        return '{"version": "test-wheel"}'
+
+    monkeypatch.setattr(_CERTIFY, "_run", run)
+    config = parse_args(
+        [
+            "candidate",
+            "--wheel",
+            str(wheel),
+            "--parity",
+            "--examples",
+            example,
+            "--output-dir",
+            str(tmp_path / "reports"),
+        ]
+    )
+    _CERTIFY._certify_examples(config)
+    # Then the artifact retains report provenance rather than inventing a provider blocker.
+    assert (
+        config.output_dir / example / "real-model-construction.txt"
+    ).read_text().strip() == model

@@ -66,7 +66,16 @@ def stage_gate(app: Path, true_streaming: bool) -> None:
 
 def probe(port: int, key: str, true_streaming: bool) -> dict[str, bool]:
     from certify_upstream_host import request_text
-    from parity_cases.streaming_updates import parse_sse, payloads
+    from parity_cases.streaming_updates import graph, parse_sse, payloads, stream_v2_blocker
+
+    payload = payloads()[0]
+    if stream_v2_blocker() is not None:
+        payload = {**payload, "version": "v1"}
+    kwargs = {"version": "v2"} if payload["version"] == "v2" else {}
+    expected = [
+        {"event": "data", "data": json.loads(json.dumps(part))}
+        for part in graph().stream(payload["input"], stream_mode="updates", **kwargs)
+    ] + [{"event": "end", "data": {}}]
 
     first = Event()
     frames: list[str] = []
@@ -78,7 +87,7 @@ def probe(port: int, key: str, true_streaming: bool) -> dict[str, bool]:
             connection.request(
                 "POST",
                 "/api/graphs/delivery/stream",
-                json.dumps(payloads()[0]),
+                json.dumps(payload),
                 {"Content-Type": "application/json", "x-functions-key": key},
             )
             response = connection.getresponse()
@@ -88,7 +97,9 @@ def probe(port: int, key: str, true_streaming: bool) -> dict[str, bool]:
                 raise RuntimeError("delivery probe did not receive SSE")
             while line := response.readline():
                 frames.append(line.decode())
-                if line.startswith(b"data: ") and not first.is_set():
+                if line in (b"\n", b"\r\n") and not first.is_set():
+                    if parse_sse("".join(frames)) != expected[:1]:
+                        raise RuntimeError("first dispatched frame is not the expected update")
                     before_release.append(not released.is_set())
                     first.set()
 
@@ -108,7 +119,7 @@ def probe(port: int, key: str, true_streaming: bool) -> dict[str, bool]:
     events = parse_sse("".join(frames))
     return {
         "delivery_gate": before_release == [true_streaming],
-        "delivery_complete": len(events) == 3 and events[-1] == {"event": "end", "data": {}},
+        "delivery_complete": events == expected,
     }
 
 

@@ -2,11 +2,30 @@
 
 from __future__ import annotations
 
+import json
 from typing import Final
 
 from pydantic import JsonValue, RootModel, ValidationError
 
 JSON: Final = RootModel[JsonValue]
+
+
+def parse_sse(body: str) -> list[JsonValue]:
+    """Parse finite data/error/end evidence, discarding only error correlation IDs."""
+    events: list[JsonValue] = []
+    frames = body.replace("\r\n", "\n").split("\n\n")
+    if frames[-1]:
+        raise RuntimeError("unterminated SSE frame")
+    for frame in frames[:-1]:
+        event_line, data_line = frame.splitlines()
+        if not data_line.startswith("data: "):
+            raise RuntimeError("malformed SSE frame")
+        name = event_line.removeprefix("event: ") if event_line.startswith("event: ") else "message"
+        data = json.loads(data_line.removeprefix("data: "))
+        if name == "error" and not isinstance(data.pop("request_id", None), str):
+            raise RuntimeError("missing error correlation id")
+        events.append({"event": name, "data": data})
+    return events
 
 
 def stream_frames(body: str) -> list[JsonValue]:

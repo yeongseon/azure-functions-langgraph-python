@@ -293,13 +293,18 @@ manifest evidence is never promoted to evidence for the current wheel.
 The default parity selection includes Functional API; wheels lacking the opt-in
 native JSON contract still emit blocked evidence and fail the aggregate.
 The existing published and candidate CI jobs instead select an explicit roster:
-`official_langgraph_basic official_langgraph_calculator official_langgraph_streaming`.
+`official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel`.
 Each runs `--dependencies minimum` and `--dependencies current` in isolated installs.
 The minimum lane reuses the compatibility constraints `langgraph==1.0.0` and
 `langgraph-prebuilt<1.0.9`; current resolves `langgraph>=1.0,<2.0`.
 Basic and calculator must pass. Updates/v2 must pass where supported; only the
 minimum lane's exact, execution-probed legacy-envelope blocker is accepted, and
 it remains `blocked`, never verified. A new blocker on current dependencies fails.
+Parallel Send must pass both lanes. Candidate streaming additionally requires the
+existing nested fake-model comparisons, even when the official v2 driver is blocked.
+The published roster retains its legacy streaming contract, not candidate-only modes.
+These CI commands exercise installed handlers, not Core Tools; local-host evidence
+is collected separately with `--local-host`.
 The candidate runs recorded below passed Functional API on both lanes, but
 interrupt/resume was blocked on minimum. Adding `official_langgraph_functional`
 to only the **candidate** roster is a follow-up under #1111, dependent on #1177's
@@ -405,9 +410,8 @@ this regression check adds no publisher, release gate or paid CI deployment.
 The explicit interrupt selection below now supports structured interrupts and resume
 commands; the earlier unsupported-transport result is retained as historical evidence.
 Other unwired cases: conversation/Postgres is `blocked`
-(provider authorization and equivalent database fixtures absent). Parallel Send has
-[standalone native/registered-handler probes](#official-parallel-send-standalone-parity),
-but stays `unverified` in the shared aggregate until roster integration is completed.
+(provider authorization and equivalent database fixtures absent). Parallel Send now has
+[shared native/handler/host probes](#official-parallel-send-standalone-parity).
 Functional API parity now uses `native_json=True` and checks scalar input/output,
 same-thread null continuation, scalar state and structured invalid-envelope errors.
 The scalar input/null replay rejection and scalar state loss in its earlier
@@ -447,18 +451,105 @@ and error frames must all fail. A sibling/reducer permutation must still pass.
 The standalone typed report records comparisons, fingerprints, source pin and
 full resolved package inventory, without recording environment-variable values.
 
-Classification: deterministic original graph, **baseline-only** with a passed
-registered-handler comparison, not `substituted-partial` or `local-host verified`.
+Classification: deterministic original graph, with candidate **local-host verified**
+evidence on both LangGraph lanes below, not `substituted-partial`.
 Checkpoint state/history, nested namespaces and interrupt/resume are not applicable
 to this stateless selection. Existing calculator routing coverage remains unchanged.
-The new tests can also be discovered by the existing whole-suite installed-wheel
-lane, which imports only `scripts/`, not `src/`; that is not a recorded wheel run.
-Dedicated published/candidate certifier selection, real Core Tools execution and
-the aggregate/CI-gating roster require **separate follow-up work**, including
-`scripts/parity_report.py` / `parity_policy.py` and example-job roster changes.
-Those files and workflows are intentionally untouched. The aggregate still marks
-this case unverified rather than treating standalone evidence as gate evidence.
+Select `official_langgraph_parallel` in the existing certifier. The same pinned
+source is staged under `LangGraphApp`; the shared report requires all seven
+comparisons and matching fingerprints. Missing host evidence, altered causal
+ordering, mismatched fingerprints and unexpected skips fail. The four published
+and candidate CI parity commands include Send after both candidate host lanes passed;
+CI remains installed-handler coverage, not a recurring host or Azure gate.
 **Azure not covered: no authorization; no cloud calls were run.**
+
+#### Streaming and Send candidate evidence (2026-12-05)
+
+Candidate adapter **0.16.0**, built from base `c84fd9c` with harness-only changes,
+wheel SHA-256 `9892920bce2291c0205e232a7f7f83fbbf4c5ea45e27bcb12cc706b191f07104`,
+ran through installed handlers and independent Core Tools workers. Python was
+**3.11.15**, Core Tools **4.8.0**, Azurite **3.35.0**. Both lanes resolved
+azure-functions **1.26.0**, langchain-core **1.9.1**, Pydantic **2.14.4** and the
+streaming extension **1.0.1**. These are minimum/current **LangGraph** lanes,
+not all-package floors.
+
+| Lane | LangGraph / prebuilt / checkpoint / SDK | Send | Streaming |
+| --- | --- | --- | --- |
+| Current | 1.2.25 / 1.1.3 / 4.3.2 / 0.4.14 | Handler and buffered host pass | Official updates/v2 and nested fake-model implicit, version 1 and version 2 traces pass on buffered and true-streaming hosts |
+| Minimum | 1.0.0 / 1.0.8 / 2.1.2 / 0.2.15 | Handler and buffered host pass | Official v2 remains blocked; separate implicit/explicit-v1 nested traces and v1 delivery probes pass on both hosts |
+
+The nested fixture reuses `streaming_modes.py`: updates+custom, messages with
+subgraphs, combined modes and explicit `subgraphs: false`. Native and hosted
+traces compare event type, namespace identity/depth, message chunks/metadata,
+typed custom payloads and ordering. Only generated identifiers are canonicalized.
+The model also emits split tool-call arguments and a stable call ID; corruption
+of either fails the comparison. This is fake-model message/chunk serialization,
+not provider token timing or tool execution certification. The unchanged official graph separately covers success and sanitized
+error/end framing. The callback gate proves the first update arrives before the
+second node can finish only on true streaming; classic SSE waits for release.
+This timing proof uses the official graph, not a claim about every message chunk.
+
+On minimum, `stream(..., version="v2")` emits two legacy dictionaries without
+`type/ns/data`. Reports retain the exact probe and `comparisons={"complete":false}`;
+v1 results never populate the v2 fingerprint. Every requested host report is still
+validated, including its transport and `diagnostics.legacy_v1_delivery`. Candidate
+supplemental mismatches fail even alongside this allowed blocker. Explicit v2 must
+return 422 on minimum, including true streaming; silently returned v1 frames fail.
+The report requires every mode/subgraph scenario, not just one success per version.
+`--ci-roster` rejects omitted cases while targeted local selections remain available.
+Published wheels use an explicit **updates/v1** contract on both minimum and
+current dependencies: native traces, buffered and true-streaming registered
+handlers, success/error/end framing, and separate HTTP v3 rejection results must
+pass. Requested local hosts also require both transport and delivery reports.
+There is no accepted published streaming blocker, including the candidate's
+minimum v2 blocker. Published reports record v1 inputs and cannot satisfy the
+candidate v2 policy. No multi-mode, message/subgraph or resume claim is inferred.
+The four-case published minimum reproduction resolved adapter **0.14.2** and
+failed only streaming's v2 rejection, not Basic, calculator, or Send. Both
+published dependency lanes pass after selecting this explicit v1 contract.
+
+Candidates still require explicit hosted v2 rejection when the native
+minimum probe is blocked. The handler report records buffered and true-streaming
+rejections separately; each requested local-host report records its own rejection
+alongside separate legacy-v1 delivery evidence. Send reports carry the artifact
+lane too, and host provenance requires nonempty Python and adapter versions that
+match the worker inventory. The unchanged deterministic Send contract remains
+required in both lanes: output/reducer multiplicity, state and causal phases.
+
+`parity_policy.CI_ROSTER` is keyed by artifact lane (`published`, `candidate`),
+and `_parse_upstream_arguments` enforces exact selection for `args.lane`.
+Both entries currently contain Basic, calculator, streaming and Send. For a
+**candidate-only** Functional/interrupt addition, keep the published entry unchanged
+and add a case only to the candidate
+entry only once its required minimum/current evidence policy is implemented.
+Update both candidate `CERTIFY_ARGS` steps in `ci-test.yml`, not the published
+steps, and update `test_ci_commands_preserve_complete_parity_selection` to assert
+the per-job roster. The parser regression already proves candidate-only promotion
+cannot alter published selection. Retain fail-hard step checks (no skipping except cancellation) and exact
+current/minimum lane assertion. Extend the missing-case parser tests for both
+artifact lanes; never replace exact roster equality with subset acceptance or
+allow the aggregate to ignore unselected/missing required reports. This is the
+handoff path for #1178, not a promotion of either case in this change.
+
+The separate upstream `stream_events(version="v3")` probe raises
+`NotImplementedError` on 1.0.0. On 1.2.25 it yields three `values` protocol events
+and the expected final topic/joke output. Upstream documents typed projections
+for messages, values, output, subgraphs and interrupts; these are not the v2
+`StreamPart` wire shape. Native HTTP v3 remains **unsupported**: `/stream` rejects
+`version="v3"` with 422. No event projection or dependency-floor change is made.
+
+```bash
+make build
+make certify-examples-candidate WHEEL=/absolute/path/to/candidate.whl \
+  CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_streaming official_langgraph_parallel --local-host --host-port 23781 --storage-port 23880 --output-dir /path/to/fresh/current'
+# Repeat with --dependencies minimum and different free ports/output directory.
+```
+
+Reports record wheel identity, installed versions, matching worker inventories and
+owned-process cleanup. No new published-wheel or Azure execution is claimed. Send
+has no nested subgraph: namespace evidence belongs to the streaming fixture, not
+the Send graph. Stream resume/Functional evidence remains in its separate sections;
+disconnect/cancellation remains reserved work under #818.
 
 #### Official interrupt and resume local findings
 

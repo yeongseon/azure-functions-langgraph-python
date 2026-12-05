@@ -58,7 +58,9 @@ def test_ignored_version_keyword_is_blocked(
     )
 
 
-@pytest.mark.parametrize("mutation", ["payload", "order", "terminal", "event", "missing", "error"])
+@pytest.mark.parametrize(
+    "mutation", ["payload", "order", "terminal", "event", "missing", "error", "delimiter"]
+)
 def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) -> None:
     # Given a real transport with corrupted stream evidence.
     blocker = streaming.stream_v2_blocker()
@@ -74,19 +76,25 @@ def test_mismatched_stream_never_passes(streaming: ModuleType, mutation: str) ->
         if mutation == "payload":
             body = body.replace("ice cream and cats", "wrong topic")
         elif mutation == "order":
-            body = "\n\n".join(reversed(frames))
+            body = "\n\n".join(reversed(frames)) + "\n\n"
         elif mutation == "terminal":
-            body = "\n\n".join(frames[:-1])
+            body = "\n\n".join(frames[:-1]) + "\n\n"
         elif mutation == "event":
             body = body.replace("event: data", "event: updates")
         elif mutation == "missing":
             body = "event: end\ndata: {}\n\n"
+        elif mutation == "delimiter":
+            body = body[:-1]
         else:
             body = body.replace("stream processing failed", "wrong error")
         return status, body
 
     # When comparing those events, then no mutation can pass.
-    assert streaming.run(corrupt).outcome == "fail"
+    if mutation == "delimiter":
+        with pytest.raises(RuntimeError, match="unterminated"):
+            streaming.run(corrupt)
+    else:
+        assert streaming.run(corrupt).outcome == "fail"
 
 
 @pytest.mark.parametrize("transport", ["buffered_transport", "true_transport"])
@@ -106,7 +114,17 @@ def test_multi_mode_nested_messages_match_upstream(
 
 @pytest.mark.parametrize(
     "mutation",
-    ["namespace", "message", "custom", "order", "types", "payload-id", "split-namespace"],
+    [
+        "namespace",
+        "message",
+        "custom",
+        "order",
+        "types",
+        "payload-id",
+        "split-namespace",
+        "tool-args",
+        "tool-id",
+    ],
 )
 def test_multi_mode_trace_detects_lost_structure(streaming: ModuleType, mutation: str) -> None:
     # Given valid streams with one independently meaningful corruption.
@@ -125,6 +143,10 @@ def test_multi_mode_trace_detects_lost_structure(streaming: ModuleType, mutation
             )
         elif mutation == "message":
             body = body.replace('"content": "h"', '"content": "wrong"')
+        elif mutation == "tool-args":
+            body = body.replace("Seoul", "wrong")
+        elif mutation == "tool-id":
+            body = body.replace("weather-call", "wrong")
         elif mutation == "custom":
             body = body.replace('"progress": [1, true, null]', '"progress": "lost"')
         elif mutation == "types":
@@ -176,34 +198,133 @@ def test_normalization_preserves_ordinary_update_ids(streaming: ModuleType) -> N
     assert modes.normalize(events) == events
 
 
-@pytest.mark.parametrize("filename", ["parity.json", "local-host.json", "local-host-true.json"])
+@pytest.mark.parametrize(
+    "filename", [None, "parity.json", "local-host.json", "local-host-true.json"]
+)
 def test_missing_transport_evidence_is_blocked(
-    streaming: ModuleType, tmp_path: Path, filename: str
+    streaming: ModuleType, tmp_path: Path, filename: str | None
 ) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
     # Given all evidence except one requested transport.
     report = importlib.import_module("parity_report")
     directory = tmp_path / streaming.EXAMPLE
     directory.mkdir()
+    baseline = streaming.run()
     for name in {"parity.json", "local-host.json", "local-host-true.json"} - {filename}:
-        evidence = streaming.run().model_dump(mode="json")
+        evidence = baseline.model_dump(mode="json")
         if name != "parity.json":
             evidence["level"] = "local-host"
-            evidence["comparisons"].pop("true_events", None)
-            evidence["comparisons"].update(delivery_gate=True, delivery_complete=True)
+            if evidence["outcome"] == "blocked":
+                evidence["diagnostics"]["http_v2_rejection"] = {"hosted": True}
+                evidence["diagnostics"]["legacy_v1_delivery"] = {
+                    "delivery_gate": True,
+                    "delivery_complete": True,
+                }
+            else:
+                evidence["comparisons"].pop("true_events", None)
+                evidence["comparisons"].pop("unsupported_v3_true_rejected", None)
+                evidence["comparisons"].update(delivery_gate=True, delivery_complete=True)
+            evidence["environment"].update(
+                worker_versions=json.dumps(evidence["environment"]),
+                core_tools="test",
+                azurite="test",
+                cleanup="test",
+            )
             evidence["environment"]["transport"] = (
                 "true HTTP streaming" if name == "local-host-true.json" else "buffered SSE"
             )
         (directory / name).write_text(json.dumps(evidence))
     # When reporting the selected local-host case, then missing evidence blocks it.
-    assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True) is False
+    lane = "minimum" if baseline.environment["langgraph"] == "1.0.0" else "current"
+    assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True, dependencies=lane) is (
+        filename is None
+    )
     result = json.loads((tmp_path / "parity-summary.json").read_text())
     case = next(row for row in result["cases"] if row["id"] == "streaming-updates")
-    assert case["status"] == "blocked"
+    assert case["status"] == (
+        "local-host verified" if filename is None and lane == "current" else "blocked"
+    )
 
 
-def test_buffered_evidence_cannot_impersonate_true_streaming(
-    streaming: ModuleType, tmp_path: Path
+def test_sse_field_names_preserve_leading_whitespace(streaming: ModuleType) -> None:
+    assert streaming.parse_sse(" event: end\ndata: {}\n\n") == [{"event": "message", "data": {}}]
+
+
+@pytest.mark.parametrize("suffix", ["event: data\ndata: {", "event: data\ndata: {}\n"])
+def test_sse_rejects_partial_frame_after_end(streaming: ModuleType, suffix: str) -> None:
+    # Given a valid end followed by an incomplete frame, no consumer may drop the suffix.
+    with pytest.raises(RuntimeError, match="unterminated"):
+        streaming.parse_sse("event: end\ndata: {}\n\n" + suffix)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["empty", "legacy-v2", "mode", "namespace", "tool-chunks", "text-chunks"]
+)
+def test_matching_incomplete_supplemental_traces_fail(
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
+    modes = importlib.import_module("parity_cases.streaming_modes")
+    payload = next(
+        p
+        for p in modes.payloads()
+        if p.get("version") is None
+        and isinstance(p["stream_mode"], list)
+        and "messages" in p["stream_mode"]
+    )
+    events = modes.native(payload)
+    if mutation == "empty":
+        events = []
+    elif mutation == "legacy-v2":
+        payload = {**payload, "version": "v2"}
+    elif mutation == "mode":
+        events = [event for event in events if event[1] != "custom"]
+    elif mutation == "namespace":
+        events = [[[], *event[1:]] for event in events]
+    elif mutation == "tool-chunks":
+        for event in events:
+            if event[1] == "messages":
+                event[2][0]["data"]["tool_call_chunks"] = []
+    else:
+        events = [
+            event
+            for event in events
+            if event[1] != "messages" or not event[2][0]["data"]["content"]
+        ]
+    monkeypatch.setattr(modes, "payloads", lambda: [payload])
+    monkeypatch.setattr(modes, "native", lambda *args, **kwargs: events)
+    body = (
+        "".join(f"event: data\ndata: {json.dumps(event)}\n\n" for event in events)
+        + "event: end\ndata: {}\n\n"
+    )
+    # When native and HTTP traces share the same regression, scenario expectations still fail.
+    assert not modes.compare_modes(lambda *args: (200, body))
+
+
+@pytest.mark.parametrize("transport", ["buffered_transport", "true_transport"])
+def test_handler_accepting_v3_fails_certification(
+    streaming: ModuleType, monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    original = getattr(streaming, transport)()
+
+    def accepts_v3(operation: str, payload: dict[str, Any]) -> tuple[int, str]:
+        return (
+            (200, "event: end\ndata: {}\n\n")
+            if payload.get("version") == "v3"
+            else original(operation, payload)
+        )
+
+    monkeypatch.setattr(streaming, transport, lambda: accepts_v3)
+    assert streaming.run().outcome == "fail"
+
+
+@pytest.mark.parametrize("transport", ["true HTTP streaming", "buffered SSE"])
+def test_buffered_evidence_cannot_impersonate_true_streaming(
+    streaming: ModuleType, tmp_path: Path, transport: str
+) -> None:
+    pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    if streaming.stream_v2_blocker() is not None:
+        pytest.skip("v2 transport reports unavailable; minimum reports tested separately")
     # Given valid reports but the same buffered transport in both host files.
     report = importlib.import_module("parity_report")
     directory = tmp_path / streaming.EXAMPLE
@@ -212,12 +333,23 @@ def test_buffered_evidence_cannot_impersonate_true_streaming(
     (directory / "parity.json").write_text(json.dumps(data))
     data["level"] = "local-host"
     data["comparisons"].pop("true_events", None)
+    data["comparisons"].pop("unsupported_v3_true_rejected", None)
     data["comparisons"].update(delivery_gate=True, delivery_complete=True)
     data["environment"]["transport"] = "buffered SSE"
+    data["environment"].update(
+        worker_versions=json.dumps(data["environment"]),
+        core_tools="test",
+        azurite="test",
+        cleanup="test",
+    )
     for name in ("local-host.json", "local-host-true.json"):
+        if name == "local-host-true.json":
+            data["environment"]["transport"] = transport
         (directory / name).write_text(json.dumps(data))
     # When aggregating, then buffered SSE cannot prove true-streaming coverage.
-    assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True) is False
+    assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True) is (
+        transport == "true HTTP streaming"
+    )
 
 
 def test_delivery_gate_holds_second_node_until_client_releases(streaming: ModuleType) -> None:

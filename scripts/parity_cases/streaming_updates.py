@@ -1,4 +1,4 @@
-"""Official updates/v2 parity, without invoke or a provider/model substitution."""
+"""Official updates parity: published v1 and candidate v2 are separate contracts."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from typing import Final
 import anyio
 import azure.functions as func
 from certify_upstream_examples import BASELINES, load_file
+from parity_cases.stream_frames import parse_sse as parse_sse
 from parity_report import Evidence, Observation, compare, fingerprint
 from pydantic import JsonValue
 
 from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph.protocols import LangGraphLike
-from azure_functions_langgraph.streaming import StreamingLangGraphApp
 
 EXAMPLE: Final = "official_langgraph_streaming"
 SOURCE: Final = BASELINES / "streaming_updates.txt"
@@ -39,42 +39,33 @@ def payloads() -> list[dict[str, JsonValue]]:
         {
             "input": value,
             "stream_mode": "updates",
-            "version": "v2",
+            "version": "v1" if os.environ.get("AFLG_PARITY_LANE") == "published" else "v2",
             "config": {},
         }
         for value in inputs
     ]
 
 
+def stream_v2_probe() -> list[JsonValue]:
+    return json.loads(
+        json.dumps(
+            list(graph().stream({"topic": "ice cream"}, stream_mode="updates", version="v2"))
+        )
+    )
+
+
 def stream_v2_blocker() -> str | None:
     """Probe emitted v2 envelopes; older graphs may silently accept version in kwargs."""
-    stream = getattr(graph(), "stream")
-    parts = list(stream({"topic": "ice cream"}, stream_mode="updates", version="v2"))
-    if parts != [
-        {"type": "updates", "ns": (), "data": {"refine_topic": {"topic": "ice cream and cats"}}},
+    if stream_v2_probe() != [
+        {"type": "updates", "ns": [], "data": {"refine_topic": {"topic": "ice cream and cats"}}},
         {
             "type": "updates",
-            "ns": (),
+            "ns": [],
             "data": {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
         },
     ]:
         return "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
     return None
-
-
-def parse_sse(body: str) -> list[JsonValue]:
-    """Strictly parse our finite SSE contract; only correlation IDs are discarded."""
-    events: list[JsonValue] = []
-    for frame in body.replace("\r\n", "\n").strip().split("\n\n"):
-        event_line, data_line = frame.splitlines()
-        if not event_line.startswith("event: ") or not data_line.startswith("data: "):
-            raise RuntimeError("malformed SSE frame")
-        name = event_line.removeprefix("event: ")
-        data = json.loads(data_line.removeprefix("data: "))
-        if name == "error" and not isinstance(data.pop("request_id", None), str):
-            raise RuntimeError("missing error correlation id")
-        events.append({"event": name, "data": data})
-    return events
 
 
 def native() -> list[Observation]:
@@ -85,7 +76,10 @@ def native() -> list[Observation]:
         try:
             stream = getattr(graph(), "stream")
             for part in stream(
-                payload["input"], payload["config"], stream_mode="updates", version="v2"
+                payload["input"],
+                payload["config"],
+                stream_mode="updates",
+                version=payload["version"],
             ):
                 events.append({"event": "data", "data": json.loads(json.dumps(part))})
         except TypeError:
@@ -158,6 +152,8 @@ class Request:
 def true_transport(*, async_mode: bool = False, bound: bool = False) -> Transport:
     from parity_cases.streaming_modes import graph as modes_graph
 
+    from azure_functions_langgraph.streaming import StreamingLangGraphApp
+
     app = StreamingLangGraphApp()
     app.register(graph=graph(), name="parity", async_mode=async_mode)
     modes = modes_graph()
@@ -192,32 +188,60 @@ def true_transport(*, async_mode: bool = False, bound: bool = False) -> Transpor
 
 def run(call: Transport | None = None) -> Evidence:
     from certify_parity import environment
-    from parity_cases.streaming_modes import compare_modes
+    from parity_cases.streaming_modes import mode_checks, v3_capability
 
-    blocker = stream_v2_blocker()
-    supports_v2 = blocker is None
-    native_trace = native() if supports_v2 else []
-    buffered = hosted(call or buffered_transport()) if supports_v2 else []
+    candidate = os.environ.get("AFLG_PARITY_LANE", "candidate") == "candidate"
+    blocker = stream_v2_blocker() if candidate else None
+    baseline_supported = blocker is None
+    native_trace = native() if baseline_supported else []
+    buffered = hosted(call or buffered_transport()) if baseline_supported else []
     comparisons = compare(native_trace, buffered)
+    v2_rejection: dict[str, JsonValue] = {}
+    if blocker:
+        status, _ = (call or buffered_transport())("stream", payloads()[0])
+        v2_rejection["hosted" if call else "buffered"] = status == 422
+        if call is None:
+            status, _ = true_transport()("stream", payloads()[0])
+            v2_rejection["true"] = status == 422
     supplemental: dict[str, JsonValue] = {}
-    if supports_v2:
-        if os.environ.get("AFLG_PARITY_LANE") != "published":
-            supplemental["multi_mode_events"] = compare_modes(call or buffered_transport())
+    if candidate:
+        v3_status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
+        supplemental = {
+            "multi_mode_events": dict(mode_checks(call or buffered_transport())),
+            "unsupported_v3_rejected": v3_status == 422,
+        }
+        if blocker:
+            supplemental["unsupported_v2_rejected"] = v2_rejection["hosted" if call else "buffered"]
+        if call is None:
+            supplemental["multi_mode_true_events"] = dict(mode_checks(true_transport()))
+            status, _ = true_transport()("stream", {**payloads()[0], "version": "v3"})
+            supplemental["unsupported_v3_true_rejected"] = status == 422
+            if blocker:
+                supplemental["unsupported_v2_true_rejected"] = v2_rejection["true"]
+    supplemental_pass = all(
+        bool(value) and all(item is True for item in value.values())
+        if isinstance(value, dict)
+        else value is True
+        for value in supplemental.values()
+    )
+    if baseline_supported:
         status, _ = (call or buffered_transport())("stream", {**payloads()[0], "version": "v3"})
         comparisons["unsupported_v3_rejected"] = status == 422
         if call is None:
-            if os.environ.get("AFLG_PARITY_LANE") != "published":
-                supplemental["multi_mode_true_events"] = compare_modes(true_transport())
+            status, _ = true_transport()("stream", {**payloads()[0], "version": "v3"})
+            comparisons["unsupported_v3_true_rejected"] = status == 422
             comparisons["true_events"] = all(
                 compare(native_trace, hosted(true_transport())).values()
             )
     return Evidence(
         case_id="streaming-updates",
         level="local-host" if call else "registered-handler",
-        outcome="blocked"
-        if not supports_v2
+        outcome="fail"
+        if not supplemental_pass or not all(v2_rejection.values())
+        else "blocked"
+        if not baseline_supported
         else "pass"
-        if all(comparisons.values()) and all(supplemental.values())
+        if all(comparisons.values())
         else "fail",
         blocked_reason=blocker,
         comparisons=comparisons,
@@ -225,24 +249,20 @@ def run(call: Transport | None = None) -> Evidence:
             "native": fingerprint([r.model_dump(mode="json") for r in native_trace]),
             "hosted": fingerprint([r.model_dump(mode="json") for r in buffered]),
         },
-        environment=environment(),
+        environment={**environment(), "artifact_lane": "candidate" if candidate else "published"},
         source_diff="",
         source_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
         model="none; original deterministic nodes, no substitution",
         inputs=payloads(),
         diagnostics={
-            "stream_v2_probe": json.loads(
-                json.dumps(
-                    list(
-                        getattr(graph(), "stream")(
-                            {"topic": "ice cream"}, stream_mode="updates", version="v2"
-                        )
-                    )
-                )
-            )
-        }
-        if blocker
-        else {"supplemental_fake_model": supplemental},
+            "supplemental_fake_model": supplemental,
+            "event_stream_v3": v3_capability(),
+            **(
+                {"stream_v2_probe": stream_v2_probe(), "http_v2_rejection": v2_rejection}
+                if blocker
+                else {}
+            ),
+        },
     )
 
 

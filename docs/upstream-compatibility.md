@@ -20,11 +20,13 @@ for three scenarios: basic StateGraph, calculator tools with a deterministic fak
 model, and streaming updates (version v2). That roster enforces passing behavior
 for basic StateGraph and calculator tools across both dependency lanes, while streaming
 updates must pass on current dependencies and is accepted as a probed blocker on
-the minimum lane (LangGraph 1.0.0). It does not gate parallel Send, Postgres
-conversation memory, Functional API tasks, or interrupt resume. The parallel
-Send scenario has standalone registered-handler parity tests on main, but its
-integration into the shared CI parity gate roster remains separate follow-up
-work.
+the minimum lane (LangGraph 1.0.0). The roster now also gates parallel Send on
+both lanes after candidate installed-wheel Core Tools comparisons passed. Candidate
+streaming requires separate nested fake-model implicit/v1 traces on minimum and
+implicit, version 1 and version 2 traces on current. The official minimum v2 result remains blocked.
+CI roster runs are installed-handler evidence, not local-host or Azure evidence.
+Postgres conversation memory, Functional API tasks and interrupt resume are not
+added to this roster by the streaming/Send work.
 
 Candidate `0.16.0` built from main `ec1f614` was additionally checked under
 Core Tools on 2026-12-04: Functional API passed minimum and current LangGraph;
@@ -125,6 +127,15 @@ Azure certification is claimed. See [wire migration](usage.md#stream-input-and-r
 
 ## Representative Scenario Matrix
 
+CI artifact lanes have separate stream contracts. Published-wheel onboarding
+requires explicit updates/v1, success/error/end frames and v3 rejection on both
+registered handlers on minimum and current dependencies; no blocked streaming
+report is accepted. Candidate certification retains updates/v2, supplemental
+multi-mode/message/subgraph checks, and exact minimum v2 blocker accounting with
+hosted rejection evidence. Both lanes still require the deterministic Send
+output, reducer, state and causal-order comparison. A published v1 pass is not
+v2 or resume evidence. See the [lane policy](testing-streaming-parity.md#what-is-compared).
+
 | Scenario / API | Pinned upstream source | Original model / backend | Original scenario status | Execution evidence | Hosted differences / substitutions | Blocker / limit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `basic-stategraph` | [Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx) (`42bc913`) | None (deterministic `AIMessage`) / stateless | Azure verified | Historical published `0.14.2` on Flex Consumption (`koreacentral`, 2026-11-26, exact deployed packages uncaptured); local wheel `0.14.2` and unit tests | HTTP JSON dict input replaces native `HumanMessage`; buffered SSE instead of incremental delivery | Single Flex plan/region historical check; no persistence or authenticated thread ownership |
@@ -132,8 +143,8 @@ Azure certification is claimed. See [wire migration](usage.md#stream-input-and-r
 | `conversation-postgres` | [Add memory (Postgres sync)](https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx) (`15c95b5`) | Anthropic `claude-haiku-4-5-20251001` / `PostgresSaver` | blocked | None for original Postgres/Anthropic run; separate adaptation with fake model and Azure Blob checkpointer exists | Model replaced with deterministic fake; backend replaced with Azure Blob Saver; `stream_events` replaced with invoke | Blocked: no configured PostgreSQL service or authorized Anthropic access; adaptation does not establish Postgres parity |
 | `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools current `1.2.25` invoke and output version 1 and 2 streams; minimum `1.0.0` legacy invoke/v1 stream diagnostics (2026-12-04 UTC); `docs/testing.md` | Interactive driver removed; explicit HTTP `command.resume`; scoped ID normalization; minimum diagnostics never replace v3 evidence | Minimum v3 blocked and aggregate fails (#1160); v2 rejected on minimum; returned thread metadata/replay not verified; no cross-execution ID equality or HTTP v3/history route; published-wheel and Azure not run |
 | `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools invoke and scalar/null streams on minimum `1.0.0` (v1) and current `1.2.25` (output versions 1 and 2), 2026-12-04 UTC; `docs/testing-functional-task.md` | Entrypoint registered directly with opt-in `native_json=True`; scalar JSON payload; full type-sensitive stream comparison | Opt-in required; minimum v2 rejected; completed same-thread continuation only, no hosted historical replay/task-write inspection; candidate-only roster follow-up depends on #1177's candidate/published policy distinction, not applied here; published-wheel and Azure not run |
-| `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | Local Core Tools passed for both buffered SSE and true HTTP streaming on candidate `0.15.0` (2026-12-03) | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp` | Local Core Tools only; Azure deployment not covered; token streaming was not exercised by this deterministic scenario; version="v3" streaming is not supported |
-| `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | baseline-only | Standalone registered-handler parity tests in `tests/test_parity_parallel_send.py` and `scripts/parity_cases/parallel_send.py` | Interactive script runner omitted; graph registered under `LangGraphApp` and invoked with JSON input | Registered-handler baseline only; no Core Tools host run, aggregate CI-gating roster integration, or Azure deployment claimed |
+| `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | [Candidate 0.16.0 installed handlers and both Core Tools transports](testing.md#streaming-and-send-candidate-evidence-2026-12-05) (2026-12-05): current 1.2.25 v2 passes; minimum 1.0.0 v2 blocked with separate v1 delivery. Published 0.14.2 handlers and both hosts pass the distinct v1 contract on both dependency lanes | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp`; supplemental nested messages/tool-call chunks use a fake model | Local only; no Azure evidence. Published v1 never substitutes for candidate v2; no original-provider tokens or HTTP v3 support |
+| `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | local-host verified | Candidate 0.16.0 and published 0.14.2 installed handlers and buffered Core Tools on LangGraph 1.0.0 and 1.2.25; both CI rosters include Send | Unchanged pinned graph registered under `LangGraphApp` and invoked with JSON input | Causal phases and reducer membership, not sibling completion order; no nested Send graph or Azure evidence |
 
 ## Adoption Scenario Matrix
 
@@ -484,6 +495,26 @@ added no cloud, stream resume, arbitrary stream JSON input, or event-stream v3
 support; stream input/resume is verified separately above. See
 [wire migration](usage.md#stream-migration).
 
+#### Candidate streaming completion (2026-12-05)
+
+The newer run on base `c84fd9c`, candidate **0.16.0**, verifies installed handlers
+and buffered/true Core Tools on both **1.0.0** and **1.2.25**. Minimum uses
+implicit and explicit **v1** supplemental comparisons and a separately labeled
+v1 delivery probe; official updates/v2 stays blocked with its exact legacy-envelope
+probe. Current compares implicit, version 1 and version 2. Candidate aggregation now requires the
+supplemental results and validates every requested host file even when v2 is blocked.
+Published CI retains the old baseline contract, without claiming candidate modes.
+See [wheel digest, dependency inventories and reproduction](testing.md#streaming-and-send-candidate-evidence-2026-12-05).
+
+Upstream **v3** is evaluated separately: 1.0.0 raises `NotImplementedError`;
+1.2.25 emits three `values` protocol events with the expected final topic/joke.
+Its [typed event projections](https://docs.langchain.com/oss/python/langgraph/event-streaming)
+are a different client contract from `stream(version="v2")`. HTTP v3 is
+**unsupported**, with 422 rejection, not projected onto SSE. Message evidence uses
+a deterministic fake model, including split tool-call arguments and call IDs;
+provider streaming and tool execution are not certified. The
+delivery gate concerns first-update arrival, not token timing. No Azure evidence.
+
 ---
 
 ### Parallel Send Routing (`parallel-send`)
@@ -491,7 +522,7 @@ support; stream input/resume is verified separately above. See
 - **Upstream source**: [LangChain Send API guide](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx), revision `e54c90a1e8f39064161d9ccffe17eda0e5585d40`.
 - **License**: MIT. Copyright (c) 2025 LangChain.
 - **Original contract**: Graph fans out multiple tasks via `Send("generate_joke", {"subject": s})` for each generated subject, aggregating joke strings through an `operator.add` reducer before returning a fixed selected joke ("penguins").
-- **Status on main**: **baseline-only**.
+- **Status on main**: **local-host verified** on both recorded candidate LangGraph lanes.
 
 #### Original versus Hosted Comparison
 
@@ -520,7 +551,7 @@ from azure_functions_langgraph import LangGraphApp
 langgraph_app = LangGraphApp()
 langgraph_app.register(graph=graph, name="parallel_send")
 
-# Handled via in-process registered handler testing
+# Shared registered-handler and installed-wheel Core Tools comparison
 # POST /api/graphs/parallel_send/invoke
 # Body: {"input": {"topic": "jokes"}}
 # Response: {"output": {"topic": "jokes", "subjects": [...], "jokes": [...], "best_selected_joke": "penguins"}}
@@ -535,10 +566,13 @@ langgraph_app.register(graph=graph, name="parallel_send")
 ```bash
 # Run standalone parallel Send parity tests
 make test
+make certify-examples-candidate WHEEL=/absolute/path/to/candidate.whl \
+  CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_parallel --local-host --host-port 23781 --storage-port 23880 --output-dir /path/to/fresh/evidence'
 ```
 
 - **Recorded evidence**: `tests/test_parity_parallel_send.py` and `scripts/parity_cases/parallel_send.py` compare native LangGraph execution and registered-handler endpoints. The test suite exercises invoke output, intermediate `values` execution states (initial input, generated subjects, the reduced state containing all three jokes, and the final selector), and causal ordering across the `updates` stream (`generate_topics` followed by three distinct `generate_joke` contributions, then `best_joke`). Upstream source code is retained unchanged in `scripts/upstream_baselines/parallel_send.txt` with its license notice in `scripts/upstream_baselines/parallel_send.LICENSE`.
-- **Limitations**: Evidence covers the registered-handler baseline only, not a local Functions Core Tools host run. This scenario is not part of the shared CI parity gate roster (`certify_primary_examples.py --examples`), so the aggregate certifier still reports it unverified pending follow-up roster integration. Nested subgraphs, namespace variants, checkpointer persistence, and Azure cloud deployment are not claimed.
+- **Candidate local-host evidence**: Candidate 0.16.0 on base `c84fd9c` passed installed-handler and buffered Core Tools comparisons on LangGraph 1.0.0 and 1.2.25. Exact wheel digest and versions are in [the testing guide](testing.md#streaming-and-send-candidate-evidence-2026-12-05). All seven comparisons, fingerprints and pinned fixture digest are required by the shared report. Send joins both dependency lanes in the published/candidate CI handler roster; no new published-wheel run is claimed here.
+- **Limitations**: No checkpointer persistence, sibling completion ordering, wall-clock parallel overlap or Azure claim. Nested namespace evidence is the existing streaming fake-model fixture, not a modified Send graph. The original fixed selector remains unchanged.
 
 ## Evidence Hierarchy and Verification Boundaries
 

@@ -756,16 +756,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: >-
           make certify-examples-published HATCH=python CERTIFY_PYTHON=python
-          CERTIFY_ARGS='--parity --dependencies minimum
-          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming
+          CERTIFY_ARGS='--parity --ci-roster --dependencies minimum
+          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel
           --output-dir /tmp/opencode/examples-published/parity-minimum'
 
       - name: Compare published wheel on current LangGraph
         if: ${{ !cancelled() }}
         run: >-
           make certify-examples-published HATCH=python CERTIFY_PYTHON=python
-          CERTIFY_ARGS='--parity --dependencies current
-          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming
+          CERTIFY_ARGS='--parity --ci-roster --dependencies current
+          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel
           --output-dir /tmp/opencode/examples-published/parity-current'
 
       - name: Upload resolver reports and installed versions
@@ -830,7 +830,7 @@ jobs:
           wheels=(compatibility-dist/*.whl)
           test "${#wheels[@]}" -eq 1
           make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="${wheels[0]}" \
-            CERTIFY_ARGS='--parity --dependencies minimum --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming --output-dir /tmp/opencode/examples-candidate/parity-minimum'
+            CERTIFY_ARGS='--parity --ci-roster --dependencies minimum --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel --output-dir /tmp/opencode/examples-candidate/parity-minimum'
 
       - name: Compare candidate wheel on current LangGraph
         if: ${{ !cancelled() }}
@@ -838,7 +838,7 @@ jobs:
           wheels=(compatibility-dist/*.whl)
           test "${#wheels[@]}" -eq 1
           make certify-examples-candidate HATCH=python CERTIFY_PYTHON=python WHEEL="${wheels[0]}" \
-            CERTIFY_ARGS='--parity --dependencies current --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming --output-dir /tmp/opencode/examples-candidate/parity-current'
+            CERTIFY_ARGS='--parity --ci-roster --dependencies current --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel --output-dir /tmp/opencode/examples-candidate/parity-current'
 
       - name: Upload resolver reports and installed versions
         if: ${{ !cancelled() }}

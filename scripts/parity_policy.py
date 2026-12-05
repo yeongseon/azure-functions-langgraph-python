@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Final
 
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
+from pydantic import JsonValue
 
 FIXTURES: Final = {
     "basic-stategraph": (
@@ -28,8 +30,156 @@ FIXTURES: Final = {
         "streaming_updates.txt",
         "8e268abd9694744e2b54f851adc8736bc6c33c35896bb2456397ce57b88c82df",
     ),
+    "parallel-send": (
+        "parallel_send.txt",
+        "6496d5108891e5274963956dfe521ceb16f1be3eab733693e4617baa347063e9",
+    ),
 }
 BASELINES: Final = Path(__file__).resolve().parent / "upstream_baselines"
+STREAMING_INPUTS: Final = [
+    {"input": value, "stream_mode": "updates", "version": "v2", "config": {}}
+    for value in ({"topic": "ice cream"}, {"topic": 7})
+]
+CI_ROSTER: Final = {
+    lane: frozenset(
+        {
+            "official_langgraph_basic",
+            "official_langgraph_calculator",
+            "official_langgraph_streaming",
+            "official_langgraph_parallel",
+        }
+    )
+    for lane in ("published", "candidate")
+}
+
+
+def required_comparisons(case_id: str, level: str) -> set[str]:
+    fields = {"output", "error", "events"}
+    if case_id == "functional-task":
+        return {"invoke", "continuation", "state", "missing_input", "both_keys"}
+    if case_id == "parallel-send":
+        return {f"0:{field}" for field in fields} | {
+            "hosted_causal_order",
+            "values_complete",
+            "updates_complete",
+            "final_state",
+        }
+    expected = {f"{index}:{field}" for index in range(2) for field in fields}
+    if case_id == "streaming-updates":
+        expected |= {"unsupported_v3_rejected"}
+        expected |= (
+            {"true_events", "unsupported_v3_true_rejected"}
+            if level == "registered-handler"
+            else {
+                "delivery_gate",
+                "delivery_complete",
+            }
+        )
+    return expected
+
+
+def require_streaming_supplement(
+    diagnostics: dict[str, JsonValue], environment: dict[str, str], level: str
+) -> None:
+    versions = ["implicit", "v1"]
+    if environment.get("langgraph") != "1.0.0":
+        versions.append("v2")
+    cases: dict[str, JsonValue] = {
+        f"{version}:{scenario}": True
+        for version in versions
+        for scenario in (
+            "updates+custom:default",
+            "updates+custom+messages:True",
+            "updates:False",
+            "messages:True",
+        )
+    }
+    expected: dict[str, JsonValue] = {"multi_mode_events": cases, "unsupported_v3_rejected": True}
+    if environment.get("langgraph") == "1.0.0":
+        expected["unsupported_v2_rejected"] = True
+    if level == "registered-handler":
+        expected["multi_mode_true_events"] = cases
+        expected["unsupported_v3_true_rejected"] = True
+        if environment.get("langgraph") == "1.0.0":
+            expected["unsupported_v2_true_rejected"] = True
+    if diagnostics.get("supplemental_fake_model") != expected:
+        raise RuntimeError("missing or failed candidate multi-mode evidence")
+
+
+def require_runtime_provenance(environment: dict[str, str]) -> None:
+    if any(
+        not environment.get(name, "").strip() for name in ("python", "azure-functions-langgraph")
+    ):
+        raise RuntimeError("missing runtime provenance")
+
+
+def require_host_provenance(environment: dict[str, str]) -> None:
+    worker = json.loads(environment.get("worker_versions", "{}"))
+    metadata = {
+        "platform",
+        "transport",
+        "artifact_lane",
+        "worker_versions",
+        "scope",
+        "date",
+        "versions",
+        "core_tools",
+        "azurite",
+        "cleanup",
+    }
+    if (
+        not environment.get("core_tools")
+        or not environment.get("azurite")
+        or not environment.get("cleanup")
+        or not isinstance(worker, dict)
+        or any(
+            not environment.get(name)
+            for name in ("python", "azure-functions-langgraph", "langgraph", "langgraph-prebuilt")
+        )
+        or any(
+            worker.get(name) != value for name, value in environment.items() if name not in metadata
+        )
+    ):
+        raise RuntimeError("missing or mismatched worker provenance")
+
+
+def accepted_streaming_blocker(evidence: dict[str, JsonValue], dependencies: str) -> bool:
+    environment = evidence["environment"]
+    diagnostics = evidence["diagnostics"]
+    return (
+        dependencies == "minimum"
+        and evidence["case_id"] == "streaming-updates"
+        and evidence["outcome"] == "blocked"
+        and evidence["blocked_reason"]
+        == "blocked: installed LangGraph lacks stream version=v2 envelopes (type/ns/data)"
+        and isinstance(environment, dict)
+        and environment.get("artifact_lane") == "candidate"
+        and environment.get("langgraph") == "1.0.0"
+        and evidence["comparisons"] == {"complete": False}
+        and evidence["fingerprints"]
+        == {
+            "native": hashlib.sha256(b"[]").hexdigest(),
+            "hosted": hashlib.sha256(b"[]").hexdigest(),
+        }
+        and evidence["inputs"] == STREAMING_INPUTS
+        and isinstance(diagnostics, dict)
+        and diagnostics.get("http_v2_rejection")
+        == (
+            {"buffered": True, "true": True}
+            if evidence["level"] == "registered-handler"
+            else {"hosted": True}
+        )
+        and diagnostics.get("stream_v2_probe")
+        == [
+            {"refine_topic": {"topic": "ice cream and cats"}},
+            {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
+        ]
+        and (
+            evidence["level"] == "registered-handler"
+            or diagnostics.get("legacy_v1_delivery")
+            == {"delivery_gate": True, "delivery_complete": True}
+        )
+    )
 
 
 def require_fixture(case_id: str, source_sha256: str) -> None:

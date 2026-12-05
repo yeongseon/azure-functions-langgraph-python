@@ -1,5 +1,7 @@
 """Shared native/handler/host probes; deterministic fixtures only, no provider calls."""
 
+# allow: SIZE_OK - basic/calculator source identity and execution comparison form one baseline.
+
 from __future__ import annotations
 
 import ast
@@ -127,6 +129,10 @@ def graph(example: str, native: bool) -> LangGraphLike:
 
 
 def payloads(example: str) -> list[dict[str, JsonValue]]:
+    if example == "official_langgraph_parallel":
+        from parity_cases.parallel_send import payload
+
+        return [payload()]
     if example == "official_deep_agents":
         from parity_cases.deep_agents import payloads as deep_payloads
 
@@ -246,6 +252,10 @@ def hosted_observations(example: str, call: Transport) -> list[Observation]:
 
 
 def run(example: str, call: Transport | None = None) -> Evidence | AgentEvidence | DeepEvidence:
+    if example == "official_langgraph_parallel":
+        from parity_cases.parallel_send import run as run_parallel
+
+        return run_parallel(call)
     if example == "official_deep_agents":
         from parity_cases.deep_agents import run as run_deep
 
