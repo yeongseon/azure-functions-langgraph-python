@@ -4,8 +4,8 @@ This guide walks you through deploying a LangGraph agent as Azure Functions HTTP
 
 ## Prerequisites
 
-- Python 3.11+
-- Azure Functions Core Tools installed
+- Python 3.11+ (the commands below use `python`; use `python3.11` if no `python` alias exists)
+- [Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local) v4 (`func`) and `curl`
 - `azure-functions-langgraph` installed (see [Installation](installation.md))
 
 ## Start from a new Functions project
@@ -58,11 +58,7 @@ class AgentState(TypedDict):
 ```python
 def chat(state: AgentState) -> dict:
     user_msg = state["messages"][-1]["content"]
-    return {
-        "messages": state["messages"] + [
-            {"role": "assistant", "content": f"Echo: {user_msg}"}
-        ]
-    }
+    return {"messages": state["messages"] + [{"role": "assistant", "content": f"Echo: {user_msg}"}]}
 ```
 
 ## Step 3: Build and compile the graph
@@ -103,11 +99,7 @@ class AgentState(TypedDict):
 
 def chat(state: AgentState) -> dict:
     user_msg = state["messages"][-1]["content"]
-    return {
-        "messages": state["messages"] + [
-            {"role": "assistant", "content": f"Echo: {user_msg}"}
-        ]
-    }
+    return {"messages": state["messages"] + [{"role": "assistant", "content": f"Echo: {user_msg}"}]}
 
 
 builder = StateGraph(AgentState)

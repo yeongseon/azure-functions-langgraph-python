@@ -6,7 +6,7 @@ Two nodes (`greet` -> `farewell`) connected sequentially.
 ## Prerequisites
 
 - [Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local) v4+
-- Python 3.11+
+- Python 3.11+ and `curl`
 
 ## Run locally
 
@@ -25,7 +25,7 @@ curl -X POST http://localhost:7071/api/graphs/simple_agent/invoke \
   -d '{"input": {"messages": [{"role": "human", "content": "World"}], "greeting": ""}}'
 
 # Stream the agent response
-curl -X POST http://localhost:7071/api/graphs/simple_agent/stream \
+curl -N -X POST http://localhost:7071/api/graphs/simple_agent/stream \
   -H "Content-Type: application/json" \
   -d '{"input": {"messages": [{"role": "human", "content": "World"}], "greeting": ""}}'
 

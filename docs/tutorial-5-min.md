@@ -85,9 +85,12 @@ pip install -r requirements.txt
 ```
 
 This installs the **published** `azure-functions-langgraph` from PyPI (pinned in
-`requirements.txt`), not your checkout. To test unreleased changes, install a
-candidate wheel explicitly (`pip install ../../dist/*.whl`) and treat the result as
-candidate behavior, not published-package behavior.
+`requirements.txt`), not your checkout. To test unreleased changes, run `make build`
+in the checkout, install the requirements first, then install the candidate wheel
+over them (`pip install ../../dist/<the wheel file that make build printed>`, for example `azure_functions_langgraph-<version>-py3-none-any.whl`; keep only one wheel in `dist/`, and confirm with `pip freeze | grep functions-langgraph`)
+and treat the result as candidate behavior, not published-package behavior. Installing
+the wheel after the requirements avoids a resolver conflict with the requirements
+file's version range.
 
 > The example's `local.settings.json` sets `AzureWebJobsStorage` to an empty
 > value, which is enough for local HTTP-only runs. No storage emulator is needed
@@ -153,6 +156,32 @@ curl -sN -X POST http://localhost:7071/api/graphs/simple_agent/stream \
   -H "Accept: text/event-stream" \
   -d '{"input": {"messages": [{"role": "human", "content": "World"}], "greeting": ""}}'
 ```
+
+The stream call prints one `event: data` frame per graph step (the input state,
+the state after `greet`, then the final state) followed by `event: end`:
+
+```text
+event: data
+data: {"messages": [{"role": "human", "content": "World"}], "greeting": ""}
+
+event: data
+data: {"messages": [{"role": "human", "content": "World"}], "greeting": "Hello, World!"}
+
+event: data
+data: {"messages": [{"role": "human", "content": "World"}, {"role": "assistant", "content": "Hello, World! Goodbye!"}], "greeting": "Hello, World!"}
+
+event: end
+data: {}
+```
+
+> **Local calls are not authenticated; deployed calls are.** `func start` does not
+> enforce function keys (unless started with `--enableAuth`), so no key is needed above,
+> while the deployed app requires one (Step 5). The empty `AzureWebJobsStorage` is
+> likewise a local HTTP-only convenience, not a deployment setting. Errors the
+> adapter produces for a failed graph run carry a `request_id` and a generic `detail`
+> (stream errors use an `error` frame instead); graph exception text goes only to the host
+> log, so keep secrets out of exception messages. Host-level key denials have their own
+> response and are not adapter errors.
 
 > The [`simple_agent` README](../examples/simple_agent/#against-a-deployed-function-app)
 > shows these same calls against a deployed app via `BASE=` and `FUNCTION_KEY=`.
@@ -303,6 +332,11 @@ shown above. That job runs the current source, not the package version pinned in
 `requirements.txt`. If the example or the endpoint contract changes, those checks
 fail — so the commands here cannot silently drift out of date.
 
+A maintainer also ran every command of Steps 1 to 4 by hand on 2026-12-05 against the
+candidate wheel (see [measured first-run timings](onboarding-baseline.md#maintainer-verification-2026-12-05)):
+the outputs above matched. That was a local verification, not a newcomer walkthrough and
+not an Azure run; Step 5 was not re-run.
+
 To repeat the host boot by hand against the package version pinned in the
 example's `requirements.txt` (Core Tools + curl), run
 [`tools/smoke_tutorial.sh`](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/tools/smoke_tutorial.sh).
@@ -312,6 +346,14 @@ example's `requirements.txt` (Core Tools + curl), run
 - [Configuration](configuration.md) — auth levels, per-graph overrides, route prefix; [choose an optional capability](configuration.md#choose-an-optional-capability) for streaming, persistence or Durable
 - [Usage Guide](usage.md) — full endpoint reference and request/response formats
 - [Start from your own project](getting-started.md#start-from-a-new-functions-project): scaffold with `func init` and add the graph
+- **Pick an optional capability only when you need it:** use the
+  [decision table](configuration.md#choose-an-optional-capability): checkpointer for
+  persistence, `StreamingLangGraphApp` for incremental streaming (multiple modes are covered in
+  [Usage](usage.md#multiple-modes-and-subgraphs), server-owned runtime context in
+  [Usage](usage.md#server-owned-runtime-context)), `async_runs="durable"`
+  for long runs
+- **LangChain / Deep Agents graphs:** see the verified rows in the
+  [compatibility matrix](upstream-compatibility.md#native-http-api-boundary); no separate tutorial path
 - **Optional, only when you need them:**
     - [Deployment (advanced guide)](deployment.md): Premium, Blob/Table storage, `platform_compat`
     - [Production Guide](production-guide.md): persistence, distributed locks, Managed Identity, hardening

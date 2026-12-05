@@ -104,6 +104,34 @@ The measured command was `PATH=<clean-venv>/bin:$PATH make host-smoke
 HOST_PYTHON=<clean-venv>/bin/python`; the runner imports the installed wheel,
 not an editable package. It retains existing polling, assertions and cleanup.
 
+### Maintainer verification 2026-12-05
+
+A hand-run of the tutorial's local Steps 1 to 4 against the **candidate** wheel,
+to check the existing first-run path for stale commands. It is a maintainer
+verification, not a newcomer stopwatch walkthrough, and not an Azure run.
+
+Provenance: Linux x86_64 shared workstation, six Intel Core i5-9400F CPUs, 1-minute
+load average about 15 throughout (heavily loaded, so numbers are noisy); Python 3.11.15,
+pip 24.0, Core Tools 4.8.0, Azurite 3.35.0; candidate `azure-functions-langgraph`
+0.16.0 built by `make build` from `d0a9aea` (wheel SHA-256
+`b91d8d2f57ae6ea897215b7b4fc8c19993b7ff26f8887ba28d2a4710842073b8`), `azure-functions`
+1.26.0, `langgraph` 1.2.25, `langchain-core` 1.9.1. `func start --port 7072` ran in
+`examples/simple_agent` with its own `host.json` and empty `AzureWebJobsStorage`.
+
+- **Install** (fresh venv, candidate wheel plus the example's requirements, venv creation included): 11.7 s with `pip --no-cache-dir`; 31.6 s with the populated pip cache. The cached run was slower, but the cause was not isolated (machine load and run order were not controlled); the two runs are not comparable.
+- **First health / first invoke** (one hand-run, polling every 0.25 s): health 200 after 4.88 s, first invoke response complete at 4.92 s since launch (the invoke request itself took 0.030 s).
+- **`make host-smoke`** with a venv from `pip install "<wheel>[dev]"`, five sequential passes (three tests each, all passed). Tutorial first health 5.193 / 4.695 / 4.686 / 5.192 / 5.193 s (median 5.192 s, range 4.686–5.193 s); first invoke 5.234 / 4.730 / 4.721 / 5.231 / 5.233 s (median 5.231 s, range 4.721–5.234 s).
+- **Commands checked**: README Quick Start app (invoke `200` with `{"output": {"message": "hello"}}`), tutorial health, invoke and stream, the example README's local and `BASE`/`CODE` calls, and the error cases (invalid JSON `400`, missing `input` `422`, unapproved config `400`, graph exception `500` with only `Graph execution failed` and a `request_id`). Outputs matched the documented samples. A canary string placed in a graph exception message and in an environment variable did not appear in the HTTP body; the exception text appears in the host log, as the troubleshooting page says.
+- **Prerequisites actually needed**: `python3.11`, `func` v4, `curl`, network for PyPI and the extension bundle; `git` and `bash` only for the clone and the shell syntax. `make host-smoke` additionally needs Azurite and a venv with the `dev` extra (it includes `requests`).
+- **Not run**: Azure deployment (Step 5), a cold Core Tools extension-bundle cache, a literal newcomer walkthrough.
+
+The tutorial installs the **published** line from `requirements.txt`
+(`>=0.14.2,<0.15`, which resolves to 0.14.2); these measurements used the candidate
+0.16.0 wheel installed over it, so they describe candidate behavior.
+Historical built-wheel Azure results (for example 0.14.2 on Flex Consumption in
+[upstream compatibility](upstream-compatibility.md)) are historical and are not
+certification of this commit.
+
 ### Frozen historical timings
 
 | Step | Cold package cache | Warm package cache |
