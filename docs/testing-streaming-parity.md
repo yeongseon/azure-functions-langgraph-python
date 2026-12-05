@@ -113,7 +113,9 @@ The published onboarding reproduction resolved adapter **0.14.2**, not 0.16.0.
 Its minimum LangGraph run failed the candidate-era v2 rejection requirement on
 both handlers; Basic, calculator and Send already passed. The corrected minimum
 and current four-case published runs pass with explicit v1 streaming inputs.
-This installed-wheel handler evidence is not candidate v2 or Azure certification.
+Published local-host reruns also pass both streaming delivery probes and buffered
+Send on both dependency lanes. These installed-wheel handler and Core Tools runs
+are not candidate v2 or Azure certification.
 
 The [candidate 0.16.0 record](testing.md#streaming-and-send-candidate-evidence-2026-12-05)
 is the current recorded evidence for streaming and Send. It distinguishes current
