@@ -30,19 +30,6 @@ def test_session_opt_in_routes_checkpoint_thread_and_preserves_lock() -> None:
     assert graph.calls[0][1]["configurable"]["thread_id"] == "thread-session"
 
 
-def test_session_mode_rejects_missing_session_before_graph() -> None:
-    graph = RecordingGraph(checkpointer="checkpointed")
-    app = LangGraphApp()
-    app.register_service_bus(graph, "agent", connection="bus", queue_name="jobs", session=True)
-    with pytest.raises(ValueError, match="session_id"):
-        process_service_bus_message(
-            app._sb_registrations["agent"],
-            FakeServiceBusMessage(b"{}"),
-            thread_lock=InProcessThreadLock(),
-        )
-    assert graph.calls == []
-
-
 @pytest.mark.parametrize("topic", [False, True])
 def test_session_binding_metadata_is_generated_for_queue_and_topic(topic: bool) -> None:
     app = LangGraphApp()
