@@ -84,6 +84,7 @@ from azure_functions_langgraph._topology import (
 from azure_functions_langgraph._validation import (
     ValidationErrorDetail,
     sanitized_validation_errors,
+    snapshot_allowed_configurable_keys,
     validate_body_size,
     validate_graph_name,
 )
@@ -722,7 +723,7 @@ class StreamingLangGraphApp:
             auth_level=auth_level,
             request_model=request_model,
             response_model=response_model,
-            allowed_configurable_keys=frozenset(allowed_configurable_keys),
+            allowed_configurable_keys=snapshot_allowed_configurable_keys(allowed_configurable_keys),
             native_json=native_json,
             context_factory=context_factory,
         )
