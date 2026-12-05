@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from typing import Final
@@ -182,7 +183,10 @@ def run(call: Transport | None = None) -> Evidence:
             "native": fingerprint(baseline.model_dump(mode="json")),
             "hosted": fingerprint(hosted.model_dump(mode="json")),
         },
-        environment=environment(),
+        environment={
+            **environment(),
+            "artifact_lane": os.environ.get("AFLG_PARITY_LANE", "candidate"),
+        },
         source_sha256=SOURCE_SHA256,
         source_diff="Python fence unchanged; same source loaded independently in both lanes",
         model="none; original deterministic joke_map, no substitution",

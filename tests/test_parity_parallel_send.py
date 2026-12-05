@@ -25,6 +25,7 @@ def parallel(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
+    monkeypatch.setenv("AFLG_PARITY_LANE", "candidate")
     return importlib.import_module("parity_cases.parallel_send")
 
 
@@ -39,7 +40,19 @@ def test_parallel_matches_native_output_reducer_state_and_causality(parallel: Mo
 
 
 @pytest.mark.parametrize(
-    "mutation", [None, "missing-host", "causality", "fingerprint", "skipped", "provenance"]
+    "mutation",
+    [
+        None,
+        "missing-host",
+        "causality",
+        "fingerprint",
+        "skipped",
+        "provenance",
+        "empty-worker",
+        "python",
+        "azure-functions-langgraph",
+        "lane",
+    ],
 )
 def test_parallel_shared_report_requires_complete_host_evidence(
     parallel: ModuleType, tmp_path: Path, mutation: str | None
@@ -52,12 +65,24 @@ def test_parallel_shared_report_requires_complete_host_evidence(
     directory.mkdir()
     handler = runner.run(example)
     hosted = runner.run(example, parallel.handler_transport()).model_dump(mode="json")
+    if mutation in {"python", "azure-functions-langgraph"}:
+        hosted["environment"].pop(mutation)
+    if mutation == "lane":
+        hosted["environment"]["artifact_lane"] = "published"
     hosted["environment"].update(
         worker_versions=json.dumps(hosted["environment"]),
         core_tools="test",
         azurite="test",
         cleanup="test",
     )
+    if mutation == "empty-worker":
+        hosted["environment"] = {
+            "worker_versions": "{}",
+            "core_tools": "test",
+            "azurite": "test",
+            "cleanup": "test",
+            "artifact_lane": "candidate",
+        }
     match mutation:
         case "causality":
             hosted["comparisons"]["hosted_causal_order"] = False
@@ -72,9 +97,9 @@ def test_parallel_shared_report_requires_complete_host_evidence(
         (directory / "local-host.json").write_text(json.dumps(hosted))
     lane = "minimum" if handler.environment["langgraph"] == "1.0.0" else "current"
     # When aggregating, then only complete matching evidence passes.
-    assert report.manifest_report(tmp_path, (example,), True, dependencies=lane) is (
-        mutation is None
-    )
+    assert report.manifest_report(
+        tmp_path, (example,), True, dependencies=lane, artifact_lane="candidate"
+    ) is (mutation is None)
 
 
 @pytest.mark.parametrize(
@@ -131,7 +156,11 @@ def test_corrupt_hosted_parallel_result_never_passes(parallel: ModuleType, mutat
         return status, "\n\n".join(frames) + "\n\n"
 
     # When mismatched hosted evidence is compared, then it cannot count as parity.
-    assert parallel.run(corrupt).outcome == "fail"
+    if mutation == "delimiter":
+        with pytest.raises(RuntimeError, match="unterminated"):
+            parallel.run(corrupt)
+    else:
+        assert parallel.run(corrupt).outcome == "fail"
 
 
 def test_parallel_sibling_permutations_preserve_parity(parallel: ModuleType) -> None:
