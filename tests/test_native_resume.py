@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterator
+import dataclasses
 import inspect
 import json
 import logging
@@ -9,16 +12,21 @@ from typing import Literal, TypedDict
 
 import anyio
 import azure.functions as func
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import interrupt
+from langgraph.runtime import Runtime
+from langgraph.types import Command, interrupt
 from pydantic import JsonValue
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph._execution_plan import negotiate_version
+from azure_functions_langgraph.authorization import AuthorizationContext
 from azure_functions_langgraph.contracts import InvokeRequest
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
+from azure_functions_langgraph.streaming_authorization import StreamingAuthorizationContext
 
 
 @pytest.fixture(params=[LangGraphApp, StreamingLangGraphApp], ids=["native", "streaming"])
@@ -46,7 +54,10 @@ def approval_graph() -> CompiledStateGraph[ApprovalState, None, ApprovalState, A
 
 
 async def invoke(
-    app: LangGraphApp | StreamingLangGraphApp, body: dict[str, JsonValue], async_mode: bool
+    app: LangGraphApp | StreamingLangGraphApp,
+    body: dict[str, JsonValue],
+    async_mode: bool,
+    operation: str = "invoke",
 ) -> func.HttpResponse:
     request = func.HttpRequest(
         method="POST", url="https://example.test/invoke", body=json.dumps(body).encode()
@@ -55,13 +66,16 @@ async def invoke(
     handler = next(
         function.get_user_function()
         for function in app.function_app.get_functions()
-        if function.get_function_name() == "aflg_approval_invoke"
+        if function.get_function_name() == f"aflg_approval_{operation}"
     )
     with anyio.fail_after(10):
         if isinstance(app, StreamingLangGraphApp):
             from tests.test_streaming_app import FakeRequest
 
             result = await handler(FakeRequest(body))
+            if hasattr(result, "body_iterator"):
+                frames = "".join([frame async for frame in result.body_iterator])
+                return func.HttpResponse(body=frames, status_code=result.status_code)
             return func.HttpResponse(body=result.body, status_code=result.status_code)
         response: func.HttpResponse = await handler(request) if async_mode else handler(request)
     return response
@@ -312,3 +326,265 @@ async def test_resume_accepts_null_input_alternative(
 
     assert response.status_code == 200
     assert json.loads(response.get_body()) == {"output": {"status": "rejected"}}
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("native_json", [False, True])
+async def test_stream_resume_authorization_context_and_checkpoint_identity(
+    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool, native_json: bool
+) -> None:
+    @dataclasses.dataclass(frozen=True)
+    class Context:
+        tenant: str
+
+    def approve(state: ApprovalState, runtime: Runtime[Context]) -> ApprovalState:
+        decision = interrupt({"question": "Approve?", "details": [False, 0]})
+        return {"status": f"{runtime.context.tenant}:{'approved' if decision else 'rejected'}"}
+
+    child = (
+        StateGraph(ApprovalState, context_schema=Context)
+        .add_node("approve", approve)
+        .add_edge(START, "approve")
+        .compile()
+    )
+    graph = (
+        StateGraph(ApprovalState, context_schema=Context)
+        .add_node("nested", child)
+        .add_edge(START, "nested")
+        .compile(checkpointer=InMemorySaver())
+    )
+    allowed = True
+    factory_calls: list[str | None] = []
+
+    def authorize(context: AuthorizationContext | StreamingAuthorizationContext) -> bool:
+        return allowed
+
+    def factory(context: AuthorizationContext | StreamingAuthorizationContext) -> Context:
+        factory_calls.append(context.thread_id)
+        return Context("trusted-context")
+
+    app.authorize = authorize
+    app.register(
+        graph, "approval", async_mode=async_mode, native_json=native_json, context_factory=factory
+    )
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "stream-decisions"}}
+    versions = ["v1", "v2"] if "version" in inspect.signature(graph.stream).parameters else ["v1"]
+    for version in versions:
+        options: dict[str, JsonValue] = {
+            "version": version,
+            "stream_mode": ["values", "updates"] if native_json else "updates",
+            "subgraphs": native_json,
+            "config": config,
+        }
+        for decision in (True, False):
+            kwargs, error = negotiate_version(graph.stream, version, "approval")
+            assert error is None
+            direct_config: RunnableConfig = {"configurable": {"thread_id": "direct-decisions"}}
+            direct_stream = getattr(graph, "stream")
+            direct = list(
+                direct_stream(
+                    {"status": "pending"},
+                    direct_config,
+                    stream_mode=["values", "updates"] if native_json else "updates",
+                    subgraphs=native_json,
+                    context=Context("trusted-context"),
+                    **kwargs,
+                )
+            )
+            native_interrupt = graph.get_state(direct_config).tasks[0].interrupts[0]
+            paused = await invoke(
+                app, {"input": {"status": "pending"}, **options}, async_mode, "stream"
+            )
+            assert paused.status_code == 200
+            saved = (
+                graph.get_state({"configurable": {"thread_id": "stream-decisions"}})
+                .tasks[0]
+                .interrupts[0]
+            )
+            wire = paused.get_body().decode()
+            assert saved.id in wire
+            assert json.dumps(saved.value) in wire
+
+            def compare_frames(response: func.HttpResponse, direct_json: str) -> None:
+                assert response.get_body().endswith(b"event: end\ndata: {}\n\n")
+                actual = [
+                    json.loads(frame.removeprefix("event: data\ndata: "))
+                    for frame in response.get_body().decode().strip().split("\n\n")[:-1]
+                ]
+                expected = json.loads(direct_json.replace(native_interrupt.id, saved.id))
+                for events in (actual, expected):
+                    for event in events:
+                        namespace = (
+                            event["ns"] if version == "v2" else event[0] if native_json else None
+                        )
+                        if namespace is not None:
+                            namespace[:] = [part.split(":")[0] for part in namespace]
+                assert actual == expected
+
+            compare_frames(paused, json.dumps(direct, default=dataclasses.asdict))
+            before = len(factory_calls)
+            allowed = False
+            denied = await invoke(
+                app, {"command": {"resume": decision}, **options}, async_mode, "stream"
+            )
+            assert denied.status_code == 403
+            assert len(factory_calls) == before
+            assert (
+                graph.get_state({"configurable": {"thread_id": "stream-decisions"}})
+                .tasks[0]
+                .interrupts[0]
+                .id
+                == saved.id
+            )
+            allowed = True
+            resumed = await invoke(
+                app,
+                {"command": {"resume": {saved.id: decision}}, **options},
+                async_mode,
+                "stream",
+            )
+            assert resumed.status_code == 200
+            assert b"event: error" not in resumed.get_body()
+            assert resumed.get_body().endswith(b"event: end\ndata: {}\n\n")
+            direct = list(
+                direct_stream(
+                    Command(resume={native_interrupt.id: decision}),
+                    direct_config,
+                    stream_mode=["values", "updates"] if native_json else "updates",
+                    subgraphs=native_json,
+                    context=Context("trusted-context"),
+                    **kwargs,
+                )
+            )
+            compare_frames(resumed, json.dumps(direct, default=dataclasses.asdict))
+            assert graph.get_state({"configurable": {"thread_id": "stream-decisions"}}).values == {
+                "status": "trusted-context:approved" if decision else "trusted-context:rejected"
+            }
+            assert graph.get_state({"configurable": {"thread_id": "stream-decisions"}}).next == ()
+            assert len(factory_calls) == before + 1
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_stream_admission_matches_invoke_before_execution(
+    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    graph = approval_graph()
+    app.register(graph, "approval", async_mode=async_mode)
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "stream-admission"}}
+    cases: list[dict[str, JsonValue]] = [
+        {},
+        {"input": None},
+        {"input": False},
+        {"input": 0},
+        {"input": {}, "command": {"resume": False}, "config": config},
+        {"command": None},
+        {"command": {"resume": None}, "config": config},
+        {"command": {"resume": False}},
+        {"command": {"resume": False}, "config": {"configurable": {"thread_id": 3}}},
+        {"command": {"resume": float("inf")}, "config": config},
+    ]
+    for key in ("update", "goto", "graph", "private-map-key"):
+        cases.append({"command": {"resume": False, key: "secret-answer"}, "config": config})
+    with caplog.at_level(logging.DEBUG):
+        for payload in cases:
+            expected = await invoke(app, payload, async_mode)
+            actual = await invoke(app, payload, async_mode, "stream")
+            assert actual.status_code == expected.status_code
+            assert actual.status_code in (400, 422)
+            assert (
+                json.loads(actual.get_body())["detail"] == json.loads(expected.get_body())["detail"]
+            )
+    assert "secret-answer" not in caplog.text
+    assert "private-map-key" not in caplog.text
+    assert graph.get_state({"configurable": {"thread_id": "stream-admission"}}).values == {}
+    graph.checkpointer = False
+    disabled = await invoke(
+        app, {"command": {"resume": False}, "config": config}, async_mode, "stream"
+    )
+    assert disabled.status_code == 422
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("cancel", [None, asyncio.CancelledError, GeneratorExit])
+async def test_stream_resume_failure_redacts_answer_without_context(
+    app: LangGraphApp | StreamingLangGraphApp,
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+    cancel: type[BaseException] | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.runtime_context_support import RecordingObserver
+
+    def fail(state: ApprovalState) -> ApprovalState:
+        answer = interrupt({"question": "Answer?"})
+        raise ValueError(answer)
+
+    graph = (
+        StateGraph(ApprovalState)
+        .add_node("fail", fail)
+        .add_edge(START, "fail")
+        .compile(checkpointer=InMemorySaver())
+    )
+    observer = RecordingObserver()
+    app.observer = observer
+    app.register(graph, "approval", async_mode=async_mode)
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "redacted-resume"}}
+    await invoke(app, {"input": {"status": "pending"}, "config": config}, async_mode, "stream")
+    secret = "resume-answer-secret-canary"
+    if cancel:
+
+        def cancel_stream(
+            input: Command[str], config: RunnableConfig, stream_mode: str
+        ) -> Iterator[JsonValue]:
+            if cancel is None:
+                raise AssertionError("cancellation fixture requires an exception type")
+            raise cancel(input.resume)
+
+        monkeypatch.setattr(graph, "astream" if async_mode else "stream", cancel_stream)
+        with pytest.raises(cancel) as cancelled:
+            await invoke(
+                app, {"command": {"resume": secret}, "config": config}, async_mode, "stream"
+            )
+        assert secret not in str(cancelled.value)
+        assert cancelled.value.__suppress_context__
+        assert secret not in caplog.text
+        return
+    with caplog.at_level(logging.DEBUG):
+        response = await invoke(
+            app, {"command": {"resume": secret}, "config": config}, async_mode, "stream"
+        )
+    assert response.status_code == 200
+    assert b"event: error" in response.get_body()
+    assert response.get_body().endswith(b"event: end\ndata: {}\n\n")
+    assert secret not in response.get_body().decode() + caplog.text
+    assert len(observer.failures) == 1
+    error = observer.failures[0]
+    assert str(error) == "Graph execution failed during interrupt resume"
+    assert error.__traceback__ is None
+    assert error.__cause__ is None
+    assert error.__context__ is None
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_stream_resume_stops_before_execution_on_known_ownership_loss(
+    app: LangGraphApp | StreamingLangGraphApp, async_mode: bool
+) -> None:
+    from tests.ownership_guard_support import GuardableLock
+
+    graph = approval_graph()
+    app.register(graph, "approval", async_mode=async_mode)
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "lost-before-resume"}}
+    await invoke(app, {"input": {"status": "pending"}, "config": config}, async_mode, "stream")
+    lock = GuardableLock(trip_on=1)
+    app.thread_lock = lock
+    app._function_app = None
+    response = await invoke(
+        app, {"command": {"resume": True}, "config": config}, async_mode, "stream"
+    )
+    assert b"event: error" in response.get_body()
+    assert b"event: data" not in response.get_body()
+    assert graph.get_state({"configurable": {"thread_id": "lost-before-resume"}}).values == {
+        "status": "pending"
+    }
+    assert lock.released == lock.acquired
+    assert len(lock.acquired) == 1

@@ -154,6 +154,33 @@ class TestStreamRequest:
             StreamRequest.model_validate({"input": {}, "stream_mode": [0] * 1000})
         assert error.value.error_count() == 1
 
+    @pytest.mark.parametrize("custom", [False, True])
+    @pytest.mark.parametrize("native_json", [False, True])
+    def test_stream_inherits_invoke_envelope(self, custom: bool, native_json: bool) -> None:
+        class Input(BaseModel):
+            message: str
+
+        model = build_stream_request_model(Input if custom else None, native_json=native_json)
+        invoke = build_invoke_request_model(Input if custom else None, native_json=native_json)
+        assert model.model_json_schema()["oneOf"] == invoke.model_json_schema()["oneOf"]
+        config = {"configurable": {"thread_id": "t"}}
+        payloads = [
+            {},
+            {"input": None},
+            {"input": {"message": "hi"}},
+            {"command": {"resume": False}, "config": config},
+            {"command": {"resume": False}, "input": None, "config": config},
+            {"input": {"message": "hi"}, "command": None},
+        ]
+        for payload in payloads:
+            try:
+                expected = invoke.model_validate(payload).model_dump(exclude_unset=True)
+            except ValidationError:
+                with pytest.raises(ValidationError):
+                    model.model_validate(payload)
+            else:
+                assert model.model_validate(payload).model_dump(exclude_unset=True) == expected
+
 
 class TestInvokeResponse:
     def test_output(self) -> None:

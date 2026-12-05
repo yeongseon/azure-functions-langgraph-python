@@ -68,7 +68,8 @@ def stage(app: Path) -> None:
         "import json\nimport azure.functions as func\n"
         "from azure_functions_langgraph import LangGraphApp\n"
         "from interrupt_graph import graph\nfrom interrupt_trace import NodeTrace\n"
-        "trace = NodeTrace()\nlanggraph_app = LangGraphApp()\n"
+        "trace = NodeTrace()\nlanggraph_app = LangGraphApp(\n"
+        "    authorize=lambda context: context.thread_id != 'stream-forbidden')\n"
         "langgraph_app.register(graph=graph.with_config(callbacks=[trace]), "
         "name='official_interrupt')\n"
         "app = langgraph_app.function_app\n"
@@ -76,7 +77,7 @@ def stage(app: Path) -> None:
         "def parity_trace(req: func.HttpRequest) -> func.HttpResponse:\n"
         "    ids = {thread: [item.id for task in graph.get_state(\n"
         "        {'configurable': {'thread_id': thread}}).tasks for item in task.interrupts]\n"
-        "        for thread in ('approval-true', 'approval-false')}\n"
+        "        for thread in ('approval-true', 'approval-false', 'stream-v1', 'stream-v2')}\n"
         "    return func.HttpResponse(json.dumps({**trace.entries, 'interrupt_ids': ids}), "
         "mimetype='application/json')\n"
     )

@@ -71,7 +71,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 - `ServiceBusMessageLike()`
 - `StateResponse(values: dict[str, Any] = Field(description='Current state values'), next: list[str] = Field(default_factory=list, description='Next node(s) to execute'), me...`
 - `StatefulGraph()`
-- `StreamRequest(input: dict[str, Any] = Field(description='Input to the graph'), config: dict[str, Any] | None = Field(default=None, description="LangGraph config, e.g. {'c...`
+- `StreamRequest()`
 - `StreamableGraph()`
 - `StreamingLangGraphApp(auth_level: func.AuthLevel = func.AuthLevel.FUNCTION, health_auth_level: func.AuthLevel = func.AuthLevel.ANONYMOUS, health_details_auth_level: func.AuthLeve...`
 - `ThreadContentionError()`

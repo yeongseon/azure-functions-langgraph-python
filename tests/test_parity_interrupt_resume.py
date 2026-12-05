@@ -64,12 +64,51 @@ def comparison(
     call: Callable[[str, dict[str, JsonValue]], tuple[int, str]] | None = None,
 ) -> Comparison:
     evidence = approval.run(call).model_dump(mode="json")
-    if evidence["diagnostics"]:
+    if "legacy_invoke" in evidence["diagnostics"]:
         assert evidence["outcome"] == "blocked"
         assert evidence["blocked_reason"] == approval.V3_UNSUPPORTED
         assert evidence["comparisons"] == {"complete": False}
         return Comparison.model_validate(evidence["diagnostics"]["legacy_invoke"])
     return Comparison.model_validate(evidence)
+
+
+@pytest.mark.parametrize(
+    "true_streaming,async_mode", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_interrupt_stream_matches_direct_upstream(
+    approval: ModuleType, true_streaming: bool, async_mode: bool
+) -> None:
+    if true_streaming:
+        pytest.importorskip("azurefunctions.extensions.http.fastapi")
+    functional = importlib.import_module("parity_cases.functional_task")
+    call = functional.stream_transport(
+        approval.load_graph()[0].graph,
+        native_json=False,
+        true_streaming=true_streaming,
+        async_mode=async_mode,
+    )
+    assert approval.stream_parity(call, inspect_checkpoint=False)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize("corruption", ["prompt", "identity", "terminal", "decision"])
+def test_interrupt_stream_corruption_fails_comparison(
+    approval: ModuleType, corruption: str
+) -> None:
+    call = approval.handler_transport()
+
+    def corrupt(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        status, body = call(operation, payload)
+        if operation == "stream":
+            old, new = {
+                "prompt": ("Transfer $500", "Transfer $900"),
+                "identity": ('"id": "', '"id": "wrong-'),
+                "terminal": ("event: end", "event: data"),
+                "decision": ('"approved"', '"rejected"'),
+            }[corruption]
+            body = body.replace(old, new)
+        return status, body
+
+    assert approval.stream_parity(corrupt)["outcome"] == "fail"
 
 
 @pytest.mark.parametrize("index,status", [(0, "approved"), (1, "rejected")])
@@ -256,7 +295,8 @@ def test_unrelated_blocker_does_not_run_legacy_comparison(
     assert evidence.outcome == "blocked"
     assert evidence.blocked_reason == reason
     assert evidence.comparisons == {"complete": False}
-    assert evidence.diagnostics == {}
+    assert "legacy_invoke" not in evidence.diagnostics
+    assert evidence.diagnostics["streams"]["outcome"] == "pass"
 
 
 @pytest.mark.parametrize("operation", ["state", "trace"])

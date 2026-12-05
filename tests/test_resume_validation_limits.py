@@ -44,10 +44,12 @@ async def test_nonfinite_resume_is_rejected_before_execution(
 
 @pytest.mark.parametrize("async_mode", [False, True])
 @pytest.mark.parametrize("native_json", [False, True])
+@pytest.mark.parametrize("operation", ["invoke", "stream"])
 async def test_deep_resume_returns_safe_depth_error(
     app: LangGraphApp | StreamingLangGraphApp,
     async_mode: bool,
     native_json: bool,
+    operation: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Given a payload deeper than both the admission and Pydantic recursion limits.
@@ -62,6 +64,7 @@ async def test_deep_resume_returns_safe_depth_error(
             app,
             {"command": {"resume": value}, "config": {"configurable": {"thread_id": "t"}}},
             async_mode,
+            operation,
         )
 
     # Then the configured depth error wins without leaking client keys or values.

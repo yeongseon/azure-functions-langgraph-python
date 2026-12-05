@@ -58,7 +58,7 @@ of your own, the Quickstart's section
 [Start from a new Functions project](docs/getting-started.md#start-from-a-new-functions-project)
 shows the scaffolding.
 
-For human-in-the-loop graphs, native `/invoke` also accepts
+For human-in-the-loop graphs, native `/invoke` and `/stream` also accept
 `{"command":{"resume":false},"config":{"configurable":{"thread_id":"conversation-1"}}}`.
 Use the interrupted thread and a graph compiled with a checkpointer. Supply exactly
 one of `input` or `command`; `input: {"resume": true}` remains ordinary graph state.
@@ -67,7 +67,7 @@ Paused runs return HTTP 200 with structured interrupt values and IDs. See
 
 Functional API entrypoints and other non-dictionary graphs can opt in per
 registration: `app.register(workflow, "workflow", native_json=True)`.
-Invoke accepts any JSON `input` (including explicit null continuation), preserves
+Invoke and stream accept any JSON `input` (including explicit null continuation); invoke preserves
 scalar/list output as `{"output":6}`, and preserves scalar state values.
 The default dictionary contract is unchanged. See
 [native JSON inputs and outputs](docs/usage.md#native-json-inputs-and-outputs).

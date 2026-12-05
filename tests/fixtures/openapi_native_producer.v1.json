@@ -195,6 +195,15 @@
       "request_body": {
         "not": {"required": ["context"]},
         "$defs": {
+          "JsonValue": {},
+          "ResumeCommand": {
+            "additionalProperties": false,
+            "description": "Explicit interrupt answer; arbitrary non-null JSON preserves upstream semantics.",
+            "properties": {"resume": {"$ref": "#/$defs/JsonValue", "not": {"type": "null"}}},
+            "required": ["resume"],
+            "title": "ResumeCommand",
+            "type": "object"
+          },
           "ProducerBody": {
             "properties": {
               "value": {
@@ -209,10 +218,39 @@
             "type": "object"
           }
         },
+        "oneOf": [
+          {
+            "properties": {
+              "input": {"$ref": "#/$defs/ProducerBody", "description": "Input to the graph"},
+              "command": {"type": "null"}
+            },
+            "required": ["input"]
+          },
+          {
+            "properties": {
+              "input": {"type": "null"},
+              "command": {"$ref": "#/$defs/ResumeCommand"},
+              "config": {
+                "type": "object", "required": ["configurable"],
+                "properties": {"configurable": {
+                  "type": "object", "required": ["thread_id"],
+                  "properties": {"thread_id": {"type": "string", "minLength": 1}}
+                }}
+              }
+            },
+            "required": ["command", "config"]
+          }
+        ],
         "properties": {
           "input": {
-            "$ref": "#/$defs/ProducerBody",
-            "description": "Input to the graph"
+            "anyOf": [
+              {"$ref": "#/$defs/ProducerBody", "description": "Input to the graph"},
+              {"type": "null"}
+            ]
+          },
+          "command": {
+            "anyOf": [{"$ref": "#/$defs/ResumeCommand"}, {"type": "null"}],
+            "default": null
           },
           "config": {
             "anyOf": [
@@ -261,9 +299,6 @@
             "title": "Version"
           }
         },
-        "required": [
-          "input"
-        ],
         "title": "StreamRequest_ProducerBody",
         "type": "object"
       },

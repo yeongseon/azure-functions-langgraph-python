@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+import dataclasses
 from http.client import HTTPException
 import importlib
 from importlib.metadata import version
@@ -11,9 +12,11 @@ import json
 from typing import TYPE_CHECKING
 
 import azure.functions as func
+from langgraph.types import Command
 from pydantic import JsonValue
 
 from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph._execution_plan import negotiate_version
 
 from .interrupt_features import V3_UNSUPPORTED, native_blocker
 from .interrupt_graph import load_graph, source_hash
@@ -30,7 +33,7 @@ Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
 def handler_transport() -> Transport:
     module, trace = load_graph()
-    app = LangGraphApp()
+    app = LangGraphApp(authorize=lambda context: context.thread_id != "stream-forbidden")
     app.register(graph=module.graph, name="parity")
     handlers = {
         function.get_function_name(): function.get_user_function()
@@ -50,7 +53,7 @@ def handler_transport() -> Transport:
                             ).tasks
                             for item in task.interrupts
                         ]
-                        for thread in ("approval-true", "approval-false")
+                        for thread in ("approval-true", "approval-false", "stream-v1", "stream-v2")
                     },
                 }
             )
@@ -188,6 +191,78 @@ def hosted_observations(call: Transport) -> list[Observation]:
     return results
 
 
+def stream_parity(call: Transport, *, inspect_checkpoint: bool = True) -> dict[str, JsonValue]:
+    from .streaming_updates import parse_sse
+
+    graph = load_graph()[0].graph
+    comparisons: dict[str, JsonValue] = {}
+    for output_version in ("v1", "v2"):
+        kwargs, error = negotiate_version(graph.stream, output_version, "parity")
+        thread = f"stream-{output_version}"
+        config = {"configurable": {"thread_id": thread}}
+        options: dict[str, JsonValue] = {
+            "config": config,
+            "version": output_version,
+            "stream_mode": "updates",
+        }
+        for decision in (True, False):
+            label = f"{output_version}:{decision}"
+            status, body = call("stream", {"input": deepcopy(INITIAL), **options})
+            if error:
+                comparisons[label] = status == 422
+                continue
+            direct = list(graph.stream(deepcopy(INITIAL), config, stream_mode="updates", **kwargs))
+            saved = graph.get_state(config).tasks[0].interrupts[0]
+            expected = json.loads(json.dumps(direct, default=lambda item: dataclasses.asdict(item)))
+            events = parse_sse(body) if status == 200 else []
+            interrupts = []
+            for event in events:
+                if isinstance(event, dict) and event["event"] == "data":
+                    data = event["data"]
+                    if isinstance(data, dict):
+                        payload = data.get("data", data) if output_version == "v2" else data
+                        if isinstance(payload, dict):
+                            interrupts.extend(payload.get("__interrupt__", []))
+            valid = len(interrupts) == 1 and isinstance(interrupts[0], dict)
+            identity = interrupts[0].get("id") if valid else None
+            comparisons[f"{label}:identity"] = isinstance(identity, str) and bool(identity)
+            if inspect_checkpoint:
+                trace_status, trace = call("trace", {})
+                comparisons[f"{label}:checkpoint"] = trace_status == 200 and json.loads(trace).get(
+                    "interrupt_ids", {}
+                ).get(thread) == [identity]
+            normalized = json.loads(json.dumps(events).replace(str(identity), saved.id))
+            comparisons[f"{label}:pause"] = normalized == [
+                *[{"event": "data", "data": part} for part in expected],
+                {"event": "end", "data": {}},
+            ]
+            status, body = call(
+                "stream", {"command": {"resume": {str(identity): decision}}, **options}
+            )
+            resumed = list(
+                graph.stream(
+                    Command(resume={saved.id: decision}), config, stream_mode="updates", **kwargs
+                )
+            )
+            comparisons[f"{label}:resume"] = status == 200 and parse_sse(body) == [
+                *[{"event": "data", "data": part} for part in json.loads(json.dumps(resumed))],
+                {"event": "end", "data": {}},
+            ]
+    for key in ("update", "goto", "graph"):
+        status, _ = call("stream", {"command": {"resume": False, key: {}}, **options})
+        comparisons[f"reject:{key}"] = status == 422
+    if inspect_checkpoint:
+        status, _ = call(
+            "stream",
+            {
+                "command": {"resume": False},
+                "config": {"configurable": {"thread_id": "stream-forbidden"}},
+            },
+        )
+        comparisons["unauthorized"] = status == 403
+    return {"comparisons": comparisons, "outcome": "pass" if all(comparisons.values()) else "fail"}
+
+
 def run(call: Transport | None = None) -> Evidence:
     blocker = native_blocker()
     native = [] if blocker else native_observations()
@@ -196,7 +271,9 @@ def run(call: Transport | None = None) -> Evidence:
     native_fingerprint = fingerprint([o.model_dump(mode="json") for o in native])
     hosted_fingerprint = fingerprint([o.model_dump(mode="json") for o in hosted])
     matches = all(comparisons.values()) and native_fingerprint == hosted_fingerprint
-    diagnostics: dict[str, JsonValue] = {}
+    streams = stream_parity(call or handler_transport())
+    diagnostics: dict[str, JsonValue] = {"streams": streams}
+    matches = matches and streams["outcome"] == "pass"
     if blocker == V3_UNSUPPORTED and version("langgraph") == "1.0.0":
         diagnostic: dict[str, JsonValue] = {
             "driver": "invoke(Command(resume=...)); not v3 event parity"

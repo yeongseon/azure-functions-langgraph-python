@@ -21,6 +21,51 @@
   ],
   "changes": [
     {
+      "id": "removed:azure_functions_langgraph:StreamRequest.base(BaseModel)",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1164"],
+      "rationale": "BaseModel remains an indirect base through InvokeRequest and the shared stream options model. Pydantic construction and methods remain available. The AST gate records direct declarations only."
+    },
+    {
+      "id": "removed:azure_functions_langgraph:StreamRequest.config",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1164"],
+      "rationale": "The same config field, annotation and default are inherited from InvokeRequest; no consumer member is removed."
+    },
+    {
+      "id": "removed:azure_functions_langgraph:StreamRequest.input",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1164"],
+      "migration": "Narrow request.input before indexing: command-only requests have None. See docs/usage.md#stream-input-and-resume-migration.",
+      "rationale": "The field is inherited, not removed, but its type now includes None and its default supports command-only requests."
+    },
+    {
+      "id": "removed:azure_functions_langgraph:StreamRequest.stream_mode",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1163", "#1164"],
+      "migration": "Narrow stream_mode to str or list before string operations; see docs/usage.md#stream-migration.",
+      "rationale": "The shared options base retains the string/list field introduced by #1163. No field is removed, but the earlier widening relative to the baseline remains breaking."
+    },
+    {
+      "id": "removed:azure_functions_langgraph:StreamRequest.version",
+      "baseline": "0.13.0",
+      "classification": "compatible",
+      "refs": ["#1164"],
+      "rationale": "The optional version field remains inherited from the shared stream options base with the same annotation and default."
+    },
+    {
+      "id": "native-http:stream:input-resume",
+      "baseline": "0.13.0",
+      "classification": "breaking",
+      "refs": ["#1164"],
+      "migration": "Reserve top-level command for resume and keep state keys inside input. Native JSON true-stream clients consume raw scalar/list/null events and dataclass interrupt prompts as objects; legacy single-mode repr behavior remains. See docs/usage.md#stream-input-and-resume-migration.",
+      "rationale": "Stream admission now matches invoke. Previously rejected command-only and opted-in scalar/null requests succeed; previously ignored non-null command beside input is rejected. Legacy ordinary frames remain unchanged. Interrupt fields remain intact while dataclass prompt leaves preserve structure."
+    },
+    {
       "id": "changed:azure_functions_langgraph:StreamRequest.stream_mode.default",
       "baseline": "0.13.0",
       "classification": "compatible",
