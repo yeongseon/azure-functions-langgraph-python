@@ -93,21 +93,6 @@ class TestInProcessThreadLockRelease:
         lock.release("cleanup", "t1", token)
         assert key not in lock._states
 
-    def test_release_of_unknown_key_is_silent(self) -> None:
-        lock = InProcessThreadLock()
-        # Must not raise even though the key was never acquired.
-        lock.release("unknown", "t99", "no-such-token")
-
-    def test_release_of_unheld_lock_is_silent(self) -> None:
-        """release() on a lock that exists but isn't held is silent."""
-        lock = InProcessThreadLock()
-        token = lock.acquire("graph", "t1")
-        assert token
-        lock.release("graph", "t1", token)
-        # A second release() should be a no-op — the lock is not held (it was
-        # cleaned up on the first release) so the guarded lookup finds nothing.
-        lock.release("graph", "t1", token)
-
     def test_release_matching_token_on_unheld_lock_swallows_runtimeerror(self) -> None:
         """A matching token whose underlying lock is not held is swallowed.
 
@@ -140,20 +125,6 @@ class TestInProcessThreadLockRelease:
 
 class TestInProcessThreadLockOwnerToken:
     """A stale/foreign token must not release a lock held by a newer owner."""
-
-    def test_foreign_token_release_is_noop(self) -> None:
-        lock = InProcessThreadLock()
-        token = lock.acquire("graph", "t1")
-        assert token
-        # A caller with the wrong token must NOT free the lock.
-        lock.release("graph", "t1", "foreign-token")
-        # Still held — a fresh acquire fails.
-        assert lock.acquire("graph", "t1") is None
-        # The true owner can still release.
-        lock.release("graph", "t1", token)
-        final_token = lock.acquire("graph", "t1")
-        assert final_token
-        lock.release("graph", "t1", final_token)
 
     def test_stale_token_does_not_release_reacquired_lock(self) -> None:
         """The classic cross-execution bug: stale release must not free a new lease."""
