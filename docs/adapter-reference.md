@@ -771,9 +771,8 @@ separately in #598; this package does not infer either value from
 > The package owns the **domain signal** only — not log formatting, App Insights
 > ingestion, OpenTelemetry exporters, sampling, or PII redaction. Observer
 > failures are isolated and never fail a graph run. To write your own observer,
-> see [`examples/run_observer/`](../examples/run_observer/); for an App Insights +
-> KQL walkthrough, see
-> [`examples/observability_app_insights/`](../examples/observability_app_insights/).
+> and for an App Insights + KQL walkthrough, see
+> [`examples/observability_app_insights/`](../examples/observability_app_insights/#writing-your-own-observer).
 
 #### OpenTelemetry observer (optional `otel` extra)
 
@@ -805,7 +804,7 @@ input, output, config, headers, or secrets — and failures record the exception
 > attributes — the operator owns all SDK/exporter wiring. The observer only
 > acquires a tracer via `opentelemetry.trace.get_tracer(...)` and emits spans
 > onto whatever provider is installed. For a runnable local demo with a console
-> exporter, see [`examples/run_observer_otel/`](../examples/run_observer_otel/).
+> exporter, see [`examples/observability_app_insights/`](../examples/observability_app_insights/#opentelemetry-spans).
 
 ## Optional execution surfaces
 

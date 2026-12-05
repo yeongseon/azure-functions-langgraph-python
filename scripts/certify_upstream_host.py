@@ -36,6 +36,7 @@ if __name__ == "__main__":
             "official_langgraph_calculator",
             "official_langgraph_functional",
             "official_langgraph_interrupt",
+            "official_langgraph_interrupt_v3",
             "official_langgraph_streaming",
             "official_langgraph_parallel",
         ),
@@ -343,7 +344,7 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
             "official_langgraph_parallel",
         }:
             stage_adoption_or_functional(args.example, app, env)
-        elif args.example == "official_langgraph_interrupt":
+        elif args.example.startswith("official_langgraph_interrupt"):
             from parity_cases.interrupt_resume import stage as stage_interrupt
 
             stage_interrupt(app)
@@ -458,6 +459,7 @@ def run(args: argparse.Namespace, *, evidence_invalidated: bool = False) -> None
                         "official_deep_agents": "official_deep_agents",
                         "official_langgraph_parallel": "official_parallel",
                         "official_langgraph_interrupt": "official_interrupt",
+                        "official_langgraph_interrupt_v3": "official_interrupt",
                     }.get(args.example, name)
                     probe_payload = payloads(args.example)[0]
                     path = f"/api/graphs/{name}"

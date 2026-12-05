@@ -1,6 +1,12 @@
 """Offline allowed-versus-denied comparison (no network, no LLM key, no Functions host).
 
-Run from this directory:  python demo.py
+Two separate layers guard the route: the Azure Functions host key
+(``auth_level=FUNCTION``; shared application access, NOT a user identity) and the
+``authorize=`` callback in ``authz_policy.py`` (may *this principal* run *this graph*
+on *this thread*). The callback runs once per request, after body validation and
+before any lock, checkpoint or graph work.
+
+Run from this directory:  python authz_demo.py
 It drives the registered ``stream`` route handler with synthetic ASGI requests.
 """
 
@@ -11,11 +17,19 @@ from collections.abc import Awaitable, Callable
 import json
 from typing import cast
 
-from function_app import langgraph_app
-from graph import EXECUTIONS
+from authz_policy import authorize
+import azure.functions as func
+from guarded_graph import EXECUTIONS, compiled_graph
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import Message
+
+from azure_functions_langgraph.streaming import StreamingLangGraphApp
+
+# Wire the hook exactly like function_app.py would; kept out of function_app.py so the
+# deployed true-streaming example stays a single open graph.
+langgraph_app = StreamingLangGraphApp(auth_level=func.AuthLevel.FUNCTION, authorize=authorize)
+langgraph_app.register(graph=compiled_graph, name="guarded_agent")
 
 
 def make_request(token: str | None, thread_id: str | None, message: str = "hello") -> Request:

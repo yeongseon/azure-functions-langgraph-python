@@ -230,6 +230,7 @@ PARITY_EXAMPLES: Final = (
     "official_langgraph_interrupt",
     "official_langgraph_streaming",
     "official_langgraph_parallel",
+    "official_langgraph_interrupt_v3",
 )
 GRAPH_NAMES.update(
     official_langgraph_basic="official_basic",

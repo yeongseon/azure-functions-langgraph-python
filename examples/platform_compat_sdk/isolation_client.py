@@ -3,7 +3,7 @@
 Run alongside ``func start`` in this directory:
 
     pip install langgraph-sdk
-    python sdk_client.py
+    python isolation_client.py
 
 ``run_demo`` takes any ``langgraph-sdk`` sync client, so the test suite drives
 it through an in-process transport with no host and no network.

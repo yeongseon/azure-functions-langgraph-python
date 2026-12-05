@@ -28,9 +28,10 @@ before choosing this example; unsupported lifecycle routes are not added by this
 
 ## Files
 
-- `function_app.py` — registers `echo_agent` with `platform_compat=True`
+- `function_app.py` — registers `echo_agent` and `notebook_agent` with `platform_compat=True`
 - `graph.py` — minimal echo `StateGraph` with an in-memory checkpointer
 - `sdk_client.py` — async script using `langgraph-sdk` to create a thread, run it, and retrieve state
+- `notebook_graph.py` + `isolation_client.py` — second graph (`notebook_agent`) and a client showing thread isolation, see [Thread isolation](#thread-isolation)
 - `host.json`, `local.settings.json.example`, `requirements.txt`
 
 ## Run locally
@@ -65,7 +66,41 @@ The in-memory checkpointer is for this local demonstration only; it does not
 survive host restarts. See [COMPATIBILITY.md](../../COMPATIBILITY.md) for the
 supported SDK surface and storage notes.
 
+## Thread isolation
+
+`isolation_client.py` makes one behaviour explicit against the `notebook_agent`
+graph (each run appends one `note` to the thread's `notes` list and increments
+`turns`; deterministic, no model):
+
+- **Same `thread_id`, repeated** → the thread's state continues across runs.
+- **Different `thread_id`** → separate state; nothing from the other thread is visible.
+
+```bash
+python isolation_client.py   # alongside func start
+```
+
+```text
+thread_a: notes=['alpha-1', 'alpha-2'] turns=2
+thread_b: notes=['beta-1'] turns=1
+```
+
+The offline regression `pytest tests/test_platform_sdk_example.py` drives
+`run_demo` through the in-process SDK-to-Functions bridge, no host needed.
+
+This is **state separation per `thread_id`, not authenticated ownership**:
+anyone who can call the endpoint and knows (or guesses) a `thread_id` can read or
+continue that thread, so put function keys or your own auth in front of it. The
+in-memory checkpointer lives inside one worker process and does **not**
+demonstrate cross-worker durability, restart survival or scale-out; those need a
+**shared** checkpoint store (see
+[`persistent_agent_blob_table`](../persistent_agent_blob_table/) and
+[`production_persistent_agent`](../production_persistent_agent/)).
+
 ## Verify with curl
+
+Drive the whole Platform surface (assistants, threads, `runs/wait`, state). For a
+deployed app set `BASE=https://<app>.azurewebsites.net/api` and append
+`?code=$FUNCTION_KEY`.
 
 ```bash
 # List registered assistants
@@ -75,6 +110,14 @@ curl -s -X POST http://localhost:7071/api/assistants/search \
 # Create a thread
 curl -s -X POST http://localhost:7071/api/threads \
   -H "Content-Type: application/json" -d '{}'
+
+# Create a thread and capture its id, then run and read state on it
+THREAD=$(curl -fsS -X POST http://localhost:7071/api/threads \
+  -H "Content-Type: application/json" -d '{}' | python -c 'import json,sys; print(json.load(sys.stdin)["thread_id"])')
+curl -fsS -X POST "http://localhost:7071/api/threads/$THREAD/runs/wait" \
+  -H "Content-Type: application/json" \
+  -d '{"assistant_id":"echo_agent","input":{"messages":[{"role":"human","content":"hello"}]}}'
+curl -fsS "http://localhost:7071/api/threads/$THREAD/state"
 
 # Threadless run
 curl -s -X POST http://localhost:7071/api/runs/wait \

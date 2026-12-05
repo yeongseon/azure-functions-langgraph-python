@@ -13,9 +13,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-from typing import Any
+import operator
+from typing import Annotated, Any, TypedDict
 
-from graph import build_graph
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
 
 from azure_functions_langgraph import LangGraphApp
 from azure_functions_langgraph.locks import InProcessThreadLock
@@ -23,6 +25,29 @@ from azure_functions_langgraph.triggers.service_bus import (
     ThreadContentionError,
     process_service_bus_message,
 )
+
+# Checkpointed counter graph that makes session/thread mapping visible. Every run
+# appends the incoming ``seen`` items and increments ``turns``; runs sharing a
+# checkpoint ``thread_id`` therefore show ``turns == 2``. Deterministic, no LLM.
+# ``MemorySaver`` is in-process only: use a durable checkpointer for real apps.
+
+
+class SessionState(TypedDict, total=False):
+    seen: Annotated[list[str], operator.add]
+    turns: int
+
+
+def count_turn(state: SessionState) -> dict[str, Any]:
+    return {"turns": state.get("turns", 0) + 1}
+
+
+def build_graph() -> Any:
+    """Return a fresh compiled graph with its own in-memory checkpointer."""
+    builder = StateGraph(SessionState)
+    builder.add_node("count_turn", count_turn)
+    builder.add_edge(START, "count_turn")
+    builder.add_edge("count_turn", END)
+    return builder.compile(checkpointer=MemorySaver())
 
 
 @dataclass
