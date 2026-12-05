@@ -25,6 +25,16 @@ WIRED: Final = {
 }
 # Separately selectable evidence for one manifest case; never inherits its sibling's outcome.
 SEPARATE: Final = {"interrupt-v3-events": ("interrupt-resume", "official_langgraph_interrupt_v3")}
+# Promoted cases whose evidence carries host inventory and artifact-lane provenance.
+PROVENANCE_CASES: Final = frozenset(
+    {
+        "streaming-updates",
+        "parallel-send",
+        "functional-task",
+        "interrupt-resume",
+        "interrupt-v3-events",
+    }
+)
 DEFERRED: Final = {
     "conversation-postgres": (
         "blocked: no authorized provider or configured Postgres; "
@@ -124,9 +134,9 @@ def require_evidence(
     policy.require_fixture(case_id, evidence.source_sha256)
     if dependencies is not None:
         policy.require_dependencies(evidence.environment, dependencies)
-    if level == "local-host":
+    if case_id in PROVENANCE_CASES and level == "local-host":
         policy.require_host_provenance(evidence.environment)
-    if artifact_lane is not None:
+    if case_id in PROVENANCE_CASES and artifact_lane is not None:
         if evidence.environment.get("artifact_lane") != artifact_lane:
             raise RuntimeError("evidence artifact lane mismatch")
         if case_id == "streaming-updates" and artifact_lane == "candidate":
