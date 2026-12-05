@@ -10,7 +10,7 @@ you get the current behavior; set it to `"v2"` to receive LangGraph 1.1+'s
 unified output shapes.
 
 This example also hosts a second graph, `async_agent`, that shows the native
-**async execution surface** (see [Async mode](#async-mode-async_agent) below).
+**async execution surface** (see [Async mode](#async-mode-asyncagent) below).
 
 ## Prerequisites
 

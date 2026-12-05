@@ -49,7 +49,7 @@ replacement locations below.
 | `run_observer/`, `run_observer_otel/` | [`observability_app_insights`](observability_app_insights/README.md#writing-your-own-observer) (custom observer and OpenTelemetry spans) |
 | `service_bus_sessions/` | [`service_bus_agent`](service_bus_agent/README.md#session-enabled-queue-option) (`SERVICE_BUS_SESSIONS=true`, `session_demo.py`) |
 | `platform_thread_isolation/` | [`platform_compat_sdk`](platform_compat_sdk/README.md#thread-isolation) |
-| `async_agent/` | [`versioned_output_agent`](versioned_output_agent/README.md#async-mode-async_agent) (`async_graph.py`, `async_mode=True`) |
+| `async_agent/` | [`versioned_output_agent`](versioned_output_agent/README.md#async-mode-asyncagent) (`async_graph.py`, `async_mode=True`) |
 | `production_auth/` | [`production_persistent_agent`](production_persistent_agent/README.md#per-graph-host-authorization-snippet) (per-graph `auth_level` snippet) |
 | `streaming_authorization/` | [`true_streaming_agent`](true_streaming_agent/README.md#authorization-hook-authorize) |
 

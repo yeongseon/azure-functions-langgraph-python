@@ -120,7 +120,8 @@ def _async_call(handler: Any, route: str, body: dict[str, Any]) -> func.HttpResp
         body=json.dumps(body).encode(),
         headers={"Content-Type": "application/json"},
     )
-    return asyncio.run(handler(request))
+    response: func.HttpResponse = asyncio.run(handler(request))
+    return response
 
 
 ASYNC_INPUT = {"user_text": "Ada", "history": [], "turn_count": 0}
