@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from http.client import HTTPException
 import importlib
 import json
+import os
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import JsonValue
@@ -216,7 +217,10 @@ def evidence(
         diagnostics=result.diagnostics,
         comparisons=result.comparisons,
         fingerprints=result.fingerprints,
-        environment=importlib.import_module("certify_parity").environment(),
+        environment={
+            **importlib.import_module("certify_parity").environment(),
+            "artifact_lane": os.environ.get("AFLG_PARITY_LANE", "candidate"),
+        },
         source_diff=(
             "Remove interactive driver from config assignment onward; attach node-entry "
             "callback only. Graph/schema/checkpointer unchanged."

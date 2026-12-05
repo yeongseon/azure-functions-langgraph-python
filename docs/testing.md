@@ -673,8 +673,14 @@ constraints as the `minimum-dependencies` CI job (`azure-functions==1.21.0`,
 `pydantic==2.7.4`, `langsmith<0.15`, plus `langgraph-prebuilt<1.0.9`), then the built wheel with
 `--no-deps`; `certify_upstream_examples.py --parity` and
 `certify_upstream_host.py --parity` were run from that interpreter. The same suite
-in `tests/test_parity_interrupt_resume.py` executes without skips on that floor in the
-existing minimum-dependencies job. No dependency floor was raised and no adapter
+in `tests/test_parity_interrupt_resume.py` runs in the existing minimum-dependencies
+job. On the exact floor and on the resolver-selected minimum (LangGraph `1.0.0`),
+every invoke-contract case executes, but each `v3-events` parametrization skips
+because the compiled graph has no `stream_events(version='v3')` driver (the skip is
+limited to the two recorded blocker reasons; any other blocker fails). The
+true-streaming stream-parity cases (`true_streaming=True`) skip when the
+`azurefunctions-extensions-http-fastapi` extension is not installed and execute when it
+is; the buffered-SSE cases always execute. On current LangGraph nothing skips for v3. No dependency floor was raised and no adapter
 defect appeared.
 
 The published-wheel lane resolves adapter `0.14.2` from the unchanged example

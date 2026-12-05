@@ -124,9 +124,9 @@ def require_evidence(
     policy.require_fixture(case_id, evidence.source_sha256)
     if dependencies is not None:
         policy.require_dependencies(evidence.environment, dependencies)
-    if case_id in {"parallel-send", "streaming-updates"} and level == "local-host":
+    if level == "local-host":
         policy.require_host_provenance(evidence.environment)
-    if case_id in {"streaming-updates", "parallel-send"} and artifact_lane is not None:
+    if artifact_lane is not None:
         if evidence.environment.get("artifact_lane") != artifact_lane:
             raise RuntimeError("evidence artifact lane mismatch")
         if case_id == "streaming-updates" and artifact_lane == "candidate":
@@ -178,7 +178,10 @@ def manifest_report(
     if not examples or len(set(examples)) != len(examples) or set(examples) - selectable:
         errors.append("empty, duplicate or unknown case selection")
     manifest_examples = {WIRED[case.id] for case in manifest.cases if case.id in WIRED}
-    if set(examples) - manifest_examples - {example for _, example in SEPARATE.values()}:
+    manifest_examples |= {
+        example for parent, example in SEPARATE.values() if WIRED[parent] in manifest_examples
+    }
+    if set(examples) - manifest_examples:
         errors.append("selected case missing from manifest")
     expected_paths = policy.evidence_paths(output, examples, local_host)
     for path in output.rglob("*.json"):
@@ -291,6 +294,7 @@ def manifest_report(
                         v3_state = "pass"
                 except (OSError, ValueError, RuntimeError):
                     complete = False
+                    v3_state = "not verified: missing, malformed or failed evidence"
                 if v3_state != "pass":
                     row["status"], row["reason"] = "blocked", v3_state
                 row["evidence"].extend(v3_rows)

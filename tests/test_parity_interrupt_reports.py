@@ -17,6 +17,19 @@ from tests.test_parity_interrupt_resume import require_v3
 from tests.test_parity_interrupt_resume import v3_events as v3_events
 
 
+def with_host_inventory(evidence: Any) -> None:
+    """Stand in for the Core Tools worker record the real host certification attaches."""
+    env = evidence.environment
+    env.update(
+        worker_versions=json.dumps(
+            {k: v for k, v in env.items() if k not in {"platform", "transport", "artifact_lane"}}
+        ),
+        core_tools="test",
+        azurite="test",
+        cleanup="test",
+    )
+
+
 @pytest.mark.parametrize(
     "failure",
     ["missing", "mismatch", "empty", "wrong-case", "host", "http-v3-claimed", "stream-failed"],
@@ -70,6 +83,8 @@ def test_requested_v3_blocker_fails_aggregate_but_not_invoke_contract(
         ):
             evidence = produce(call)
             evidence.environment.update({"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8"})
+            if call is not None:
+                with_host_inventory(evidence)
             (directory / filename).write_text(evidence.model_dump_json())
 
     def row(*selected: str, complete: bool) -> dict[str, Any]:
@@ -292,3 +307,178 @@ def test_truncated_stream_response_fails_only_stream_contract(
         "comparisons": {"complete": False},
         "error": "IncompleteRead" if failure == "truncated" else "UnicodeDecodeError",
     }
+
+
+def _strip(streams: dict[str, Any], mutation: str) -> None:
+    comparisons = streams["comparisons"]
+    if mutation == "empty-comparisons":
+        streams["comparisons"] = {}
+    elif mutation == "missing-key":
+        del comparisons["v2:True:pause"]
+    elif mutation == "false-value":
+        comparisons["v1:True:resume"] = False
+    elif mutation == "truthy-not-true":
+        comparisons["v1:True:resume"] = 1
+    elif mutation == "extra-key":
+        comparisons["v3:True:pause"] = True
+    elif mutation == "no-versions":
+        del streams["versions"]
+    elif mutation == "v1-unsupported":
+        streams["versions"]["v1"] = {"upstream": "unsupported", "hosted": "rejection-confirmed"}
+    elif mutation == "hosted-failed":
+        streams["versions"]["v2"]["hosted"] = "failed"
+    elif mutation == "no-checkpoint-keys":
+        for key in [k for k in comparisons if k.endswith((":checkpoint", ":pending", ":final"))]:
+            del comparisons[key]
+    elif mutation == "checkpoint-not-inspected":
+        streams["checkpoint_inspection"] = False
+    elif mutation == "missing-unauthorized":
+        del comparisons["unauthorized"]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "empty-comparisons",
+        "missing-key",
+        "false-value",
+        "truthy-not-true",
+        "extra-key",
+        "no-versions",
+        "v1-unsupported",
+        "hosted-failed",
+        "no-checkpoint-keys",
+        "checkpoint-not-inspected",
+        "missing-unauthorized",
+    ],
+)
+def test_hollow_stream_pass_cannot_certify_interrupt_evidence(
+    approval: ModuleType, mutation: str
+) -> None:
+    # Given a valid baseline whose stream diagnostics claim outcome pass.
+    policy = importlib.import_module("parity_policy")
+    evidence = approval.run().model_dump(mode="json")
+    policy.require_interrupt_contract(evidence)
+    # When the per-version proof is hollowed out while the outcome stays pass.
+    _strip(evidence["diagnostics"]["streams"], mutation)
+    evidence["diagnostics"]["streams"]["outcome"] = "pass"
+    # Then the aggregate refuses it.
+    with pytest.raises(RuntimeError, match="per-version stream"):
+        policy.require_interrupt_contract(evidence)
+    evidence["diagnostics"]["streams"] = {"outcome": "pass"}
+    with pytest.raises(RuntimeError, match="per-version stream"):
+        policy.require_interrupt_contract(evidence)
+
+
+@pytest.mark.parametrize("level", ["registered-handler", "local-host"])
+def test_interrupt_evidence_must_match_artifact_lane(
+    approval: ModuleType, tmp_path: Path, level: str
+) -> None:
+    # Given real interrupt evidence produced for the current lane.
+    report = importlib.import_module("parity_report")
+    evidence = approval.run(approval.handler_transport() if level == "local-host" else None)
+    with_host_inventory(evidence)
+    path = tmp_path / "e.json"
+    path.write_text(evidence.model_dump_json())
+    # When another lane is demanded, then provenance rejects it at both levels.
+    lane = evidence.environment.get("artifact_lane")
+    with pytest.raises(RuntimeError, match="artifact lane mismatch"):
+        report.require_evidence(
+            path,
+            "interrupt-resume",
+            level,
+            artifact_lane="published" if lane != "published" else "candidate",
+        )
+
+
+@pytest.mark.parametrize("case", ["interrupt-resume", "functional-task"])
+def test_local_host_evidence_requires_host_inventory(
+    approval: ModuleType, tmp_path: Path, case: str
+) -> None:
+    # Given evidence claiming the local-host level but lacking host inventory.
+    report = importlib.import_module("parity_report")
+    module = (
+        approval
+        if case == "interrupt-resume"
+        else importlib.import_module("parity_cases.functional_task")
+    )
+    evidence = module.run(module.handler_transport()).model_dump(mode="json")
+    evidence["level"] = "local-host"
+    for name in ("core_tools", "azurite", "cleanup"):
+        evidence["environment"].pop(name, None)
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps(evidence))
+    # Then the host inventory check rejects it.
+    with pytest.raises(RuntimeError):
+        report.require_evidence(path, case, "local-host")
+
+
+def _install_manifest_without_parent(monkeypatch: pytest.MonkeyPatch, report: ModuleType) -> None:
+    real = report.importlib.util.spec_from_file_location
+
+    class Loader:
+        def __init__(self, inner: Any) -> None:
+            self.inner = inner
+
+        def create_module(self, spec: Any) -> None:
+            return None
+
+        def exec_module(self, module: ModuleType) -> None:
+            self.inner.exec_module(module)
+            load = module.load_manifest
+
+            def trimmed() -> Any:
+                manifest = load()
+                cases = [c for c in manifest.cases if c.id != "interrupt-resume"]
+                return type("M", (), {"cases": cases})()
+
+            setattr(module, "load_manifest", trimmed)
+
+    def spec(*args: Any, **kwargs: Any) -> Any:
+        found = real(*args, **kwargs)
+        found.loader = Loader(found.loader)
+        return found
+
+    monkeypatch.setattr(report.importlib.util, "spec_from_file_location", spec)
+
+
+def test_v3_selection_requires_its_manifest_parent(
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Given v3 evidence that is invalid, but the parent case removed from the manifest.
+    report = importlib.import_module("parity_report")
+    directory = tmp_path / "official_langgraph_interrupt_v3"
+    directory.mkdir()
+    (directory / "parity.json").write_text("{}")
+    _install_manifest_without_parent(monkeypatch, report)
+    # When only v3 is selected, then the aggregate is not complete.
+    assert report.manifest_report(tmp_path, ("official_langgraph_interrupt_v3",), False) is False
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    assert "selected case missing from manifest" in summary["errors"]
+
+
+def test_v3_pass_is_revoked_when_requested_host_evidence_fails(
+    approval: ModuleType, tmp_path: Path
+) -> None:
+    # Given passing v3 handler evidence and a missing requested host file.
+    if approval.native_blocker():
+        pytest.skip(approval.native_blocker())
+    report = importlib.import_module("parity_report")
+    for name, produce in (
+        ("official_langgraph_interrupt", approval.run),
+        ("official_langgraph_interrupt_v3", approval.run_v3),
+    ):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "parity.json").write_text(produce(None).model_dump_json())
+        if name == "official_langgraph_interrupt":
+            host = produce(approval.handler_transport())
+            with_host_inventory(host)
+            (directory / "local-host.json").write_text(host.model_dump_json())
+    # When the aggregate requests local-host, then v3 reports failure, not pass.
+    selected = ("official_langgraph_interrupt", "official_langgraph_interrupt_v3")
+    assert report.manifest_report(tmp_path, selected, True) is False
+    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    row = next(c for c in summary["cases"] if c["id"] == "interrupt-resume")
+    assert row["contracts"]["v3_events"].startswith("not verified")
+    assert row["status"] == "blocked"
