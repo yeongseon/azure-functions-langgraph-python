@@ -79,6 +79,11 @@ resume. Native task writes/history/replay remain native-only observations. Hoste
 historical checkpoint replay, task-write inspection, re-execution and restart
 recovery are not claimed. No upstream/host mismatch was observed within the
 supported scoped stream contract; the minimum version rejection is explicit.
+Subsequent harness review separates upstream signature capability from hosted
+execution in version diagnostics: `executed` requires both scalar and continuation
+streams to match their complete native traces. A regressed adapter rejecting all
+version 2 calls records hosted failure, not execution. This correction was tested
+with injected adapter admission failure, not a new Core Tools run.
 
 Use the reproduction command below with this wheel and a fresh output root.
 Recorded ports were `24114`/`24214` (current) and `24314`/`24414` (minimum), with
@@ -89,12 +94,14 @@ removed temporary keys/logs/storage. Local `.evidence-current/` and
 **Azure: not run, no authorization.** Historical published failures below are not
 reclassified as current successes.
 
-Roster recommendation under #1111: add `official_langgraph_functional` to the
-**candidate** installed-wheel parity selections for both dependency lanes, with
-existing complete-evidence checks and no blocker exception. Do not add it to the
-published roster until its selected published artifact passes the required
-opt-in contract. #1120 is historical closed work. This PR changes no roster or
-shared report/policy file; their coordinating owner applies any justified addition.
+Roster addition under #1111 is a follow-up, dependent on #1177's shared policy:
+its exact-roster check requires the policy to distinguish **candidate** and
+**published** selections before adding `official_langgraph_functional` to only
+the candidate dependency lanes. Complete-evidence checks remain required, with no
+blocker exception. Published selection still requires the selected published
+artifact to pass the opt-in contract. #1120 is historical closed work. This PR
+changes no roster or shared report/policy file; their coordinating owner handles
+the policy distinction and any justified addition.
 
 ## Candidate local-host evidence, 2026-12-04
 

@@ -183,9 +183,10 @@ Basic and calculator must pass. Updates/v2 must pass where supported; only the
 minimum lane's exact, execution-probed legacy-envelope blocker is accepted, and
 it remains `blocked`, never verified. A new blocker on current dependencies fails.
 The candidate runs recorded below passed Functional API on both lanes, but
-interrupt/resume was blocked on minimum. Functional API qualifies for adding
-`official_langgraph_functional` to the **candidate** roster in both lanes under
-#1111; published-roster promotion requires separate published-wheel evidence.
+interrupt/resume was blocked on minimum. Adding `official_langgraph_functional`
+to only the **candidate** roster is a follow-up under #1111, dependent on #1177's
+policy distinguishing candidate and published selections; published-roster
+promotion requires separate published-wheel evidence.
 The older published example pin lacks the required opt-in. This change leaves
 the roster and policy to their coordinating owner; #1120 is historical closed work.
 No policy exception accepts the interrupt blocker.
@@ -390,8 +391,9 @@ New failing-first regressions exposed two harness gaps, not adapter defects:
 stream state corruption previously passed, and whole-body ID replacement altered
 an unchanged prompt key. The Functional stream numeric-type gap is recorded in
 the [Functional guide](testing-functional-task.md#stream-artifact-follow-up).
-Invoke comparisons retain both decisions, node re-entry and wrong-thread pending
-state preservation. **Hosted-returned thread identity and historical replay remain
+Invoke comparisons retain both decisions, node re-entry and preservation of the
+original thread's pending values after a wrong-thread invoke (not its full pending
+state). **Hosted-returned thread identity and historical replay remain
 unverified**; neither is inferred from the requested thread ID. No exactly-once,
 HTTP v3/history route, Durable restart or persistence claim is added.
 
@@ -411,6 +413,12 @@ version comparisons as unsupported-version rejections, not executed streams.
 The final review subsequently added a truncation-to-failed-diagnostic guard and
 tightened the continuation corruption assertion. Those failure paths were tested
 with injected response truncation, not by disrupting the live Core Tools host.
+Subsequent review corrections also retain that blocker on invalid UTF-8 responses
+with only the exception class recorded. Malformed-command refusal evidence now
+requires the exact sanitized validation location/type, not HTTP 422 alone.
+Version diagnostics separate upstream signature capability from hosted execution;
+`executed` requires every requested pause/resume stream to match complete frames.
+These corrections were tested with injected responses, not a new live-host run.
 Worker/native inventories matched and adapter imports resolved from site-packages.
 The runner stopped its owned host/emulator process groups and removed temporary
 keys/logs/storage. Local reports were under `.evidence-current/` and
