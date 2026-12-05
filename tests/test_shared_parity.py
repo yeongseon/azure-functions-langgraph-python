@@ -399,7 +399,10 @@ def test_selected_roster_rejects_incomplete_or_drifted_evidence(
     assert summary["selected_evidence_complete"] is False
 
 
-@pytest.mark.parametrize("mutation", [None, "reason", "probe", "version", "lane", "comparisons"])
+@pytest.mark.parametrize(
+    "mutation",
+    [None, "reason", "probe", "version", "lane", "comparisons", "inputs", "fingerprints"],
+)
 def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
     parity: Any, tmp_path: Path, mutation: str | None
 ) -> None:
@@ -415,6 +418,11 @@ def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
         ),
         source_sha256="8e268abd9694744e2b54f851adc8736bc6c33c35896bb2456397ce57b88c82df",
         comparisons={"complete": False},
+        fingerprints={"native": parity.fingerprint([]), "hosted": parity.fingerprint([])},
+        inputs=[
+            {"input": value, "stream_mode": "updates", "version": "v2", "config": {}}
+            for value in ({"topic": "ice cream"}, {"topic": 7})
+        ],
         diagnostics={
             "stream_v2_probe": [
                 {"refine_topic": {"topic": "ice cream and cats"}},
@@ -432,6 +440,10 @@ def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
         data["environment"]["langgraph"] = "1.2.25"
     elif mutation == "comparisons":
         data["comparisons"] = {}
+    elif mutation == "inputs":
+        data["inputs"][0]["version"] = "v1"
+    elif mutation == "fingerprints":
+        data["fingerprints"] = {"native": "legacy-trace", "hosted": "legacy-trace"}
     (directory / "parity.json").write_text(json.dumps(data))
 
     complete = manifest_report(

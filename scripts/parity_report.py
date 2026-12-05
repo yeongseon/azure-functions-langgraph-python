@@ -21,13 +21,13 @@ WIRED: Final = {
     "functional-task": "official_langgraph_functional",
     "interrupt-resume": "official_langgraph_interrupt",
     "streaming-updates": "official_langgraph_streaming",
+    "parallel-send": "official_langgraph_parallel",
 }
 DEFERRED: Final = {
     "conversation-postgres": (
         "blocked: no authorized provider or configured Postgres; "
         "legacy fake/Blob checks are not equivalent backend evidence"
     ),
-    "parallel-send": "not wired: reducer membership and causal ordering probes",
 }
 AZURE: Final = "not covered by this change / blocked: no authorization"
 
@@ -49,6 +49,7 @@ class Evidence(Record):
         "functional-task",
         "interrupt-resume",
         "streaming-updates",
+        "parallel-send",
     ]
     level: Literal["registered-handler", "local-host"]
     outcome: Literal["pass", "fail", "blocked"]
@@ -101,24 +102,30 @@ def compare(native: list[Observation], hosted: list[Observation]) -> dict[str, b
 
 
 def require_evidence(
-    path: Path, case_id: str, level: str, *, dependencies: str | None = None
+    path: Path,
+    case_id: str,
+    level: str,
+    *,
+    dependencies: str | None = None,
+    artifact_lane: str | None = None,
 ) -> Evidence:
     """A missing, malformed, wrong-case, incomplete or failed report is never a pass."""
     evidence = Evidence.model_validate_json(path.read_text())
+    if case_id == "streaming-updates" and evidence.inputs != policy.STREAMING_INPUTS:
+        raise RuntimeError("official stream evidence must request updates/v2")
     policy.require_fixture(case_id, evidence.source_sha256)
     if dependencies is not None:
         policy.require_dependencies(evidence.environment, dependencies)
+    if case_id in {"parallel-send", "streaming-updates"} and level == "local-host":
+        policy.require_host_provenance(evidence.environment)
+    if case_id == "streaming-updates" and artifact_lane is not None:
+        if evidence.environment.get("artifact_lane") != artifact_lane:
+            raise RuntimeError("stream evidence artifact lane mismatch")
+        if artifact_lane == "candidate":
+            policy.require_streaming_supplement(evidence.diagnostics, evidence.environment, level)
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")
-    expected = {f"{index}:{field}" for index in range(2) for field in Observation.model_fields}
-    if case_id == "functional-task":
-        expected = {"invoke", "continuation", "state", "missing_input", "both_keys"}
-    if case_id == "streaming-updates":
-        expected |= {"unsupported_v3_rejected"}
-        if level == "registered-handler":
-            expected |= {"true_events"}
-        else:
-            expected |= {"delivery_gate", "delivery_complete"}
+    expected = policy.required_comparisons(case_id, level)
     if (
         evidence.case_id != case_id
         or evidence.level != level
@@ -135,7 +142,12 @@ def require_evidence(
 
 
 def manifest_report(
-    output: Path, examples: tuple[str, ...], local_host: bool, *, dependencies: str = "current"
+    output: Path,
+    examples: tuple[str, ...],
+    local_host: bool,
+    *,
+    dependencies: str = "current",
+    artifact_lane: str | None = None,
 ) -> bool:
     """Inventory all selected manifest cases, never inherit historical evidence status."""
     # The manifest validator remains the only schema authority. Loading by path keeps
@@ -191,7 +203,20 @@ def manifest_report(
                     ),
                 ):
                     path = output / example / filename
-                    evidence = require_evidence(path, case.id, level, dependencies=dependencies)
+                    try:
+                        evidence = require_evidence(
+                            path,
+                            case.id,
+                            level,
+                            dependencies=dependencies,
+                            artifact_lane=artifact_lane,
+                        )
+                    except BlockedEvidenceError:
+                        evidence = Evidence.model_validate_json(path.read_text())
+                        if not policy.accepted_streaming_blocker(
+                            evidence.model_dump(mode="json"), dependencies
+                        ):
+                            raise
                     if case.id == "streaming-updates" and level == "local-host":
                         expected_transport = (
                             "true HTTP streaming"
@@ -201,43 +226,27 @@ def manifest_report(
                         if evidence.environment.get("transport") != expected_transport:
                             raise RuntimeError("missing distinct streaming transport evidence")
                     row["evidence"].append(evidence.model_dump(mode="json"))
+                blocked = any(item["outcome"] == "blocked" for item in row["evidence"])
                 row["status"] = (
-                    "substituted-partial"
+                    "blocked"
+                    if blocked
+                    else "substituted-partial"
                     if case.id == "calculator-tools"
                     else "local-host verified"
                     if local_host
                     else "baseline-only"
                 )
                 row["reason"] = (
-                    "fake-model regression only; original provider blocked: no authorization"
+                    "official updates/v2 blocked; separate legacy evidence is not v2 parity"
+                    if blocked
+                    else "fake-model regression only; original provider blocked: no authorization"
                     if case.id == "calculator-tools"
                     else "native and registered-handler comparison passed"
                 )
             except BlockedEvidenceError as error:
-                blocked = Evidence.model_validate_json(path.read_text())
-                allowed_blocker = (
-                    case.id == "streaming-updates"
-                    and dependencies == "minimum"
-                    and level == "registered-handler"
-                    and not local_host
-                    and error.reason
-                    == (
-                        "blocked: installed LangGraph lacks stream version=v2 envelopes "
-                        "(type/ns/data)"
-                    )
-                    and blocked.environment.get("langgraph") == "1.0.0"
-                    and blocked.comparisons == {"complete": False}
-                    and blocked.diagnostics.get("stream_v2_probe")
-                    == [
-                        {"refine_topic": {"topic": "ice cream and cats"}},
-                        {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
-                    ]
-                )
-                complete = complete and allowed_blocker
+                complete = False
                 row["status"] = "blocked"
                 row["reason"] = error.reason
-                if allowed_blocker:
-                    row["evidence"].append(blocked.model_dump(mode="json"))
             except (OSError, ValueError, RuntimeError):
                 complete = False
                 row["status"] = "blocked"
