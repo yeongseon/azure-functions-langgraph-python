@@ -9,6 +9,7 @@ import pytest
 from starlette.requests import Request
 from starlette.types import Message
 
+from azure_functions_langgraph.app import LangGraphApp
 from azure_functions_langgraph.streaming import StreamingLangGraphApp
 from tests.test_native_run_authorization import Scenario
 
@@ -144,3 +145,12 @@ async def test_registration_snapshots_opt_in_keys(async_mode: bool) -> None:
     keys.add("checkpoint_ns")
     # Then the registration's policy remains immutable and narrowly scoped.
     assert app._registrations["agent"].allowed_configurable_keys == frozenset({"locale"})
+
+
+@pytest.mark.parametrize("app_cls", [StreamingLangGraphApp, LangGraphApp])
+def test_registration_rejects_a_bare_string_allow_list(app_cls: type) -> None:
+    # Given a graph and a single key name passed where a collection is required.
+    graph = Scenario(None, "thread-one").app._registrations["agent"].graph
+    # When registering, then it fails loudly instead of allowing single characters.
+    with pytest.raises(TypeError, match="allowed_configurable_keys"):
+        app_cls().register(graph, "agent", allowed_configurable_keys="locale")
