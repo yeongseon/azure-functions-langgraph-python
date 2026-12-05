@@ -18,9 +18,7 @@
 | Cosmos DB checkpoint | [`cosmos_checkpoint_azure`](cosmos_checkpoint_azure/) | LangGraph Cosmos DB checkpointer wired via `create_cosmos_checkpointer()` with key-based auth. |
 | Managed Identity | [`managed_identity_storage`](managed_identity_storage/) | Same backends wired with `DefaultAzureCredential` for production, with Azurite fallback for local dev. |
 | OpenAPI bridge (isolated) | [`openapi_bridge`](openapi_bridge/) | Minimal echo graph showing `register_with_openapi` wiring in isolation. For the bridge on a **real agent**, see `tool_calling_agent`. |
-| Per-graph auth | [`production_auth`](production_auth/) | Public health + anonymous demo graph alongside a function-key-protected graph. |
-| Versioned output | [`versioned_output_agent`](versioned_output_agent/) | Opt into LangGraph's `version="v2"` unified `GraphOutput` / `StreamPart` shapes via the request contract; `compare_shapes.py` prints v1 vs v2 side by side offline. |
-| Async agent | [`async_agent`](async_agent/) | Serve a graph with `async def` nodes through the native async path (`async_mode=True` → `await ainvoke`/`astream`). |
+| Versioned output and async mode | [`versioned_output_agent`](versioned_output_agent/) | Also hosts a second `async_agent` graph (`async def` nodes served with `async_mode=True` → `await ainvoke`/`astream`). Opt into LangGraph's `version="v2"` unified `GraphOutput` / `StreamPart` shapes via the request contract; `compare_shapes.py` prints v1 vs v2 side by side offline. |
 | Observability | [`observability_app_insights`](observability_app_insights/) | Ship run telemetry to Azure Application Insights with the built-in `LoggingRunObserver`, plus how to write a custom `RunObserver` and wire `OTelRunObserver` spans; structured safe fields plus copy-pasteable KQL queries for run count, latency, error rate, and thread correlation. |
 | Maintenance timer | [`maintenance_timer`](maintenance_timer/) | Timer Trigger that resets stale run locks on `AzureTableThreadStore`. |
 | Service Bus trigger | [`service_bus_agent`](service_bus_agent/) | Drive a graph from an Azure Service Bus **queue** message via `register_service_bus` — one `invoke` per message, exceptions not swallowed. `SERVICE_BUS_SESSIONS=true` binds a session-enabled queue (`session=True`); `session_demo.py` is an offline, synthetic-message demo of session id → checkpoint `thread_id`, rejected topologies, and broker ordering vs package locks vs at-least-once delivery. |
@@ -51,6 +49,8 @@ replacement locations below.
 | `run_observer/`, `run_observer_otel/` | [`observability_app_insights`](observability_app_insights/README.md#writing-your-own-observer) (custom observer and OpenTelemetry spans) |
 | `service_bus_sessions/` | [`service_bus_agent`](service_bus_agent/README.md#session-enabled-queue-option) (`SERVICE_BUS_SESSIONS=true`, `session_demo.py`) |
 | `platform_thread_isolation/` | [`platform_compat_sdk`](platform_compat_sdk/README.md#thread-isolation) |
+| `async_agent/` | [`versioned_output_agent`](versioned_output_agent/README.md#async-mode-asyncagent) (`async_graph.py`, `async_mode=True`) |
+| `production_auth/` | [`production_persistent_agent`](production_persistent_agent/README.md#per-graph-host-authorization-snippet) (per-graph `auth_level` snippet) |
 | `streaming_authorization/` | [`true_streaming_agent`](true_streaming_agent/README.md#authorization-hook-authorize) |
 
 ## Conventions
@@ -167,8 +167,8 @@ Azure is blocked in the new report, never executed.
 - **Deploying to Azure with Managed Identity (no secrets in App Settings)?** → `managed_identity_storage`
 - **Azure-native Cosmos DB checkpoint persistence?** → `cosmos_checkpoint_azure`
 - **Want OpenAPI / Swagger UI on a real agent?** → `tool_calling_agent` (bridge wired into a tool-calling agent); **just the bridge in isolation?** → `openapi_bridge`
-- **Mixing public and private graphs?** → `production_auth`
-- **Serving a graph with async nodes (`await` real I/O)?** → `async_agent`
+- **Mixing public and private graphs?** → the per-graph auth snippet in [`production_persistent_agent`](production_persistent_agent/README.md#per-graph-host-authorization-snippet)
+- **Serving a graph with async nodes (`await` real I/O)?** → `versioned_output_agent` (`async_agent` graph)
 - **Shipping run telemetry to Application Insights (KQL dashboards)?** → `observability_app_insights`
 - **Recovering orphaned run locks automatically?** → `maintenance_timer`
 - **Driving a graph from Service Bus messages (background jobs, decoupled pipelines)?** → `service_bus_agent`
