@@ -188,9 +188,12 @@ The published roster retains its legacy streaming contract, not candidate-only m
 These CI commands exercise installed handlers, not Core Tools; local-host evidence
 is collected separately with `--local-host`.
 The candidate runs recorded below passed Functional API on both lanes, but
-interrupt/resume was blocked on minimum. Under this request's both-cases condition,
-neither case is added to the CI roster by this evidence-only change; Functional
-API independently qualifies for consideration in the roster follow-up #1120.
+interrupt/resume was blocked on minimum. Adding `official_langgraph_functional`
+to only the **candidate** roster is a follow-up under #1111, dependent on #1177's
+policy distinguishing candidate and published selections; published-roster
+promotion requires separate published-wheel evidence.
+The older published example pin lacks the required opt-in. This change leaves
+the roster and policy to their coordinating owner; #1120 is historical closed work.
 No policy exception accepts the interrupt blocker.
 The minimum interrupt probe now records a distinct legacy-invoke diagnostic on
 1.0.0 after the exact execution-probed unsupported-v3 error. Successful invoke
@@ -400,6 +403,90 @@ the Send graph. Stream resume/Functional evidence remains in its separate sectio
 disconnect/cancellation remains reserved work under #818.
 
 #### Official interrupt and resume local findings
+
+**Stream evidence follow-up (#1114/#1115), initial run 2026-12-04 UTC,
+reviewed reruns 2026-12-05 UTC:** candidate
+`0.16.0`, built from runtime source `c84fd9c`, wheel SHA-256
+`9892920bce2291c0205e232a7f7f83fbbf4c5ea45e27bcb12cc706b191f07104`.
+This is a local candidate archive, not evidence for the published `0.16.0` wheel.
+The revised stream diagnostic ran against installed handlers and buffered Core
+Tools `4.8.0` / Azurite `3.35.0` on both resolver-selected lanes:
+
+| Lane | LangGraph / prebuilt / checkpoint / SDK | Interrupt evidence |
+| --- | --- | --- |
+| Current | `1.2.25` / `1.1.3` / `4.3.2` / `0.4.14` | Original v3-driven invoke comparison passes; separate output version 1 and 2 stream diagnostics pass (44 checks per transport) |
+| Minimum LangGraph | `1.0.0` / `1.0.8` / `2.1.2` / `0.2.15` | Legacy invoke and v1 stream pass; v2 requests are rejected, not executed (29 diagnostic checks per transport); requested v3 remains blocked and aggregate exits nonzero |
+
+Common versions: Python `3.11.15`, langchain-core `1.9.1`, Pydantic `2.14.4`,
+azure-functions `1.26.0`, LangSmith `0.16.8`. LangChain resolves to `1.5.2` on
+current and `1.0.2` on minimum. This minimum lane is **not** the exact full
+dependency floor. At that separate floor (core `0.3.67`, SDK `0.2.2`, Pydantic
+`2.7.4`, Azure Functions `1.21.0`), the native v3 method is absent; no legacy-invoke
+diagnostic is substituted for that different blocker. Legacy v1 stream still runs.
+
+Each supported stream version pauses and resumes approval, rejection and integer
+zero on the same version-specific thread, starting a fresh pending checkpoint
+before each decision. It compares full ordered data/end frames, structured prompt,
+nonempty ID against that execution's own pending checkpoint, pending/final saved
+values and next nodes, successful state/trace HTTP status, and cleared pending IDs.
+Only the interrupt record's ID is normalized, never prompt keys or values; IDs
+from independent direct/hosted executions need not match. Missing/empty/null
+commands and forbidden update/goto/graph keys are rejected on **supported v1 while
+pending**. After all refusals, pending values, next nodes and interrupt ID remain
+unchanged, then a valid resume completes. This does not compare checkpoint IDs or
+prove no intermediate checkpoint writes. Denied-thread
+resume returns 403 using the staged authorization hook, distinct from function-key
+refusal. The denied-thread probe does not inspect a live denied checkpoint; the
+separate registered-route regression in `test_native_resume.py` does.
+
+The approval graph intentionally uses upstream truthiness: false and zero reject,
+but that outcome alone does not prove their types. The typed stream-handler
+regression in `test_parity_stream_evidence.py` observes the Command delivered to
+the unchanged graph and preserves ID/value mapping and JSON types with a custom
+request model. Existing native resume/validation suites
+cover other JSON answers, sanitized failures and limits; no boolean-only validation
+was imposed on the unchanged graph.
+
+New failing-first regressions exposed two harness gaps, not adapter defects:
+stream state corruption previously passed, and whole-body ID replacement altered
+an unchanged prompt key. The Functional stream numeric-type gap is recorded in
+the [Functional guide](testing-functional-task.md#stream-artifact-follow-up).
+Invoke comparisons retain both decisions, node re-entry and preservation of the
+original thread's pending values after a wrong-thread invoke (not its full pending
+state). **Hosted-returned thread identity and historical replay remain
+unverified**; neither is inferred from the requested thread ID. No exactly-once,
+HTTP v3/history route, Durable restart or persistence claim is added.
+
+Reproduction uses the two-case command in the Functional guide with fresh output
+directories. These runs used current host/storage ports `24114`/`24214` and minimum
+`24314`/`24414`; the certifier advances ports for the second selected case.
+On 2026-12-05 UTC, after review separated the upstream capability oracle from adapter admission and
+made frame termination strict, both host lanes were rerun with the same archive:
+current `24514`/`24614`, minimum `24714`/`24814`, stored under
+`.evidence-current-reviewed/` and `.evidence-minimum-reviewed/`. Outcomes are
+unchanged; null error payloads now fail diagnostics without erasing the v3 blocker.
+The final December 5 rerun also rejects Unicode frame separators and verifies
+unsupported-version rejection reasons: current ports `24914`/`25014`, minimum
+`25114`/`25214`, reports in `.evidence-current-final/` and `.evidence-minimum-final/`.
+Both cases retain the outcomes above; this final report labels minimum output
+version comparisons as unsupported-version rejections, not executed streams.
+The final review subsequently added a truncation-to-failed-diagnostic guard and
+tightened the continuation corruption assertion. Those failure paths were tested
+with injected response truncation, not by disrupting the live Core Tools host.
+Subsequent review corrections also retain that blocker on invalid UTF-8 responses
+with only the exception class recorded. Malformed-command refusal evidence now
+requires the exact sanitized validation location/type, not HTTP 422 alone.
+Version diagnostics separate upstream signature capability from hosted execution;
+`executed` requires every requested pause/resume stream to match complete frames.
+These corrections were tested with injected responses, not a new live-host run.
+Worker/native inventories matched and adapter imports resolved from site-packages.
+The runner stopped its owned host/emulator process groups and removed temporary
+keys/logs/storage. Local reports were under `.evidence-current/` and
+`.evidence-minimum/` in the evidence worktree; these temporary paths are not durable
+artifacts. The exact wheel identity and scoped results above survive worktree cleanup.
+**Published-wheel: not run. Azure: not run, no authorization.** Interrupt roster
+promotion remains unjustified under the existing v3 policy; passing supplemental
+diagnostics do not turn the minimum blocked result into a pass.
 
 **Minimum-driver boundary (#1160), 2026-12-04:** the approval graph, nodes,
 schema and `InMemorySaver` remain unchanged. Both minimum-lane transport reports

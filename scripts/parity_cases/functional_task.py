@@ -9,17 +9,24 @@ import json
 from pathlib import Path
 import shutil
 from types import ModuleType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import anyio
 import azure.functions as func
-from certify_upstream_examples import BASELINES, ROOT, load_file
-from parity_report import Evidence, fingerprint
 from pydantic import JsonValue
 
 from azure_functions_langgraph import LangGraphApp
-from azure_functions_langgraph._execution_plan import negotiate_version
 from azure_functions_langgraph.protocols import LangGraphLike
+
+if TYPE_CHECKING:
+    from scripts.certify_parity import environment
+    from scripts.certify_upstream_examples import BASELINES, ROOT, load_file
+    from scripts.parity_report import Evidence, fingerprint
+else:
+    from certify_parity import environment
+    from certify_upstream_examples import BASELINES, ROOT, load_file
+    from parity_report import Evidence, fingerprint
+
 
 Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
@@ -69,8 +76,10 @@ def native_probe() -> dict[str, JsonValue]:
 def handler_transport() -> Transport:
     module = workflow()
     app = LangGraphApp()
-    options = {"native_json": True} if "native_json" in signature(app.register).parameters else {}
-    app.register(graph=module.my_workflow, name="parity", **options)
+    if "native_json" in signature(app.register).parameters:
+        app.register(graph=module.my_workflow, name="parity", native_json=True)
+    else:
+        app.register(graph=module.my_workflow, name="parity")
     handlers = {
         function.get_function_name(): function.get_user_function()
         for function in app.function_app.get_functions()
@@ -132,44 +141,12 @@ def stream_transport(
 
 
 def stream_parity(call: Transport) -> dict[str, JsonValue]:
-    from .streaming_updates import parse_sse
+    from .functional_stream import compare_stream
 
-    graph = workflow().my_workflow
-    comparisons: dict[str, JsonValue] = {}
-    for output_version in ("v1", "v2"):
-        kwargs, error = negotiate_version(graph.stream, output_version, "parity")
-        config = {"configurable": {"thread_id": f"functional-stream-{output_version}"}}
-        for label, value in (("scalar", 3), ("continuation", None)):
-            payload: dict[str, JsonValue] = {
-                "input": value,
-                "config": config,
-                "version": output_version,
-                "stream_mode": "values",
-            }
-            status, body = call("stream", payload)
-            key = f"{output_version}:{label}"
-            if error:
-                comparisons[key] = status == 422
-                continue
-            direct = list(graph.stream(value, config, stream_mode="values", **kwargs))
-            expected = [{"event": "data", "data": part} for part in json.loads(json.dumps(direct))]
-            expected.append({"event": "end", "data": {}})
-            try:
-                comparisons[key] = status == 200 and parse_sse(body) == expected
-            except (ValueError, RuntimeError):
-                comparisons[key] = False
-        for label, payload in (
-            ("missing", {}),
-            ("both", {"input": None, "command": {"resume": False}, "config": config}),
-        ):
-            status, _ = call("stream", payload)
-            comparisons[f"{output_version}:{label}"] = status == 422
-    return {"comparisons": comparisons, "outcome": "pass" if all(comparisons.values()) else "fail"}
+    return compare_stream(call, workflow)
 
 
 def run(call: Transport | None = None) -> Evidence:
-    from certify_parity import environment
-
     native = native_probe()
     expected: dict[str, JsonValue] = {
         "output": 6,
