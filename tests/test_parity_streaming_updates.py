@@ -109,7 +109,9 @@ def test_multi_mode_nested_messages_match_upstream(
     modes = importlib.import_module("parity_cases.streaming_modes")
     call = getattr(streaming, transport)(async_mode=async_mode, bound=bound)
     # When driving registered handlers, then v1 arrays/v2 envelopes retain order and namespaces.
-    assert modes.compare_modes(call, async_mode=async_mode, bound=bound)
+    checks = modes.mode_checks(call, async_mode=async_mode, bound=bound)
+    assert checks
+    assert all(checks.values())
 
 
 @pytest.mark.parametrize(
@@ -161,7 +163,7 @@ def test_multi_mode_trace_detects_lost_structure(streaming: ModuleType, mutation
         return status, body
 
     # When comparing, then the corruption must fail rather than normalize away.
-    assert not modes.compare_modes(corrupt)
+    assert not all(modes.mode_checks(corrupt).values())
 
 
 def test_published_baseline_does_not_require_candidate_stream_options(
@@ -297,7 +299,7 @@ def test_matching_incomplete_supplemental_traces_fail(
         + "event: end\ndata: {}\n\n"
     )
     # When native and HTTP traces share the same regression, scenario expectations still fail.
-    assert not modes.compare_modes(lambda *args: (200, body))
+    assert not all(modes.mode_checks(lambda *args: (200, body)).values())
 
 
 @pytest.mark.parametrize("transport", ["buffered_transport", "true_transport"])

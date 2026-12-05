@@ -255,16 +255,6 @@ def mode_checks(
     return checks
 
 
-def compare_modes(
-    call: Callable[[str, dict[str, JsonValue]], tuple[int, str]],
-    *,
-    async_mode: bool = False,
-    bound: bool = False,
-) -> bool:
-    checks = mode_checks(call, async_mode=async_mode, bound=bound)
-    return bool(checks) and all(checks.values())
-
-
 def v3_capability() -> dict[str, JsonValue]:
     """Execute the upstream event API independently; never project it onto HTTP SSE."""
     from parity_cases.streaming_updates import graph as official_graph

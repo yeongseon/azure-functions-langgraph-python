@@ -284,6 +284,65 @@ class TestAcquireRelease:
         assert lock.acquire("graph", "t1") is None
         lock.release("graph", "t1", token)
 
+    def test_blocking_acquire_waits_for_same_instance_holder(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A positive timeout waits for a holder in this process, not only remote ones."""
+        container = MockContainerClient()
+        lock = _make_lock(container)
+        holder_token = lock.acquire("graph", "t1")
+        assert holder_token
+
+        def _fake_sleep(seconds: float) -> None:
+            lock.release("graph", "t1", holder_token)
+
+        monkeypatch.setattr("azure_functions_langgraph.locks.azure_blob.time.sleep", _fake_sleep)
+
+        waiter_token = lock.acquire("graph", "t1", timeout=1.0)
+        assert waiter_token
+        assert waiter_token != holder_token
+        lock.release("graph", "t1", waiter_token)
+
+    def test_same_instance_wait_is_bounded_by_deadline(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A local wait never sleeps past the deadline nor acquires after it."""
+        container = MockContainerClient()
+        lock = _make_lock(container)
+        holder_token = lock.acquire("graph", "t1")
+        assert holder_token
+        real_sleep = time.sleep
+        sleeps: list[float] = []
+
+        def _recording_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+            real_sleep(seconds)
+
+        monkeypatch.setattr(
+            "azure_functions_langgraph.locks.azure_blob.time.sleep", _recording_sleep
+        )
+        # Held through the deadline: returns None, every sleep within the timeout.
+        assert lock.acquire("graph", "t1", timeout=0.01) is None
+        assert sleeps
+        assert all(s <= 0.01 for s in sleeps)
+
+        # Released during the final sleep, i.e. after the deadline: still None.
+        def _release_after_sleep(seconds: float) -> None:
+            real_sleep(seconds)
+            lock.release("graph", "t1", holder_token)
+
+        monkeypatch.setattr(
+            "azure_functions_langgraph.locks.azure_blob.time.sleep", _release_after_sleep
+        )
+        assert lock.acquire("graph", "t1", timeout=0.01) is None
+
+        # timeout=0.0 on a vacant key still acquires immediately.
+        token = lock.acquire("graph", "t1", timeout=0.0)
+        assert token
+        lock.release("graph", "t1", token)
+
     def test_non_blocking_returns_false_on_conflict(self) -> None:
         """When another instance holds the lease, non-blocking acquire returns False."""
         container = MockContainerClient()

@@ -474,25 +474,40 @@ class AzureBlobLeaseThreadLock:
           the lease is acquired or the deadline expires.
 
         A key that is already tracked locally — **including** one whose lease
-        has been marked ``lost`` but not yet released — returns ``None``
-        immediately without hitting Azure, so the original execution retains
-        exclusive local ownership until it releases.
+        has been marked ``lost`` but not yet released — is never acquired
+        without hitting Azure, so the original execution retains exclusive
+        local ownership until it releases. With ``timeout=0.0`` that returns
+        ``None`` immediately; with a positive ``timeout`` the call waits for
+        the local holder to release, exactly as it waits for a remote one.
         """
         key = (graph_name, thread_id)
-        # Fast local check — do not hammer Azure if we already track a lease
-        # (a lost-but-unreleased entry still counts as occupied).
-        with self._active_leases_guard:
-            if self._closed:
-                raise RuntimeError(
-                    "AzureBlobLeaseThreadLock is closed and cannot acquire new leases"
-                )
-            if key in self._active_leases:
+        deadline = time.monotonic() + timeout if timeout > 0.0 else 0.0
+        # Local check: do not hammer Azure if we already track a lease (a
+        # lost-but-unreleased entry still counts as occupied). A positive
+        # timeout waits for that local holder just as it waits for a remote one.
+        while True:
+            with self._active_leases_guard:
+                if self._closed:
+                    raise RuntimeError(
+                        "AzureBlobLeaseThreadLock is closed and cannot acquire new leases"
+                    )
+                vacant = key not in self._active_leases
+            remaining = deadline - time.monotonic()
+            if timeout <= 0.0:
+                if vacant:
+                    break
                 return None
+            # A waiting attempt whose deadline has passed is rejected even if
+            # the holder just released (same as the in-process lock).
+            if remaining <= 0.0:
+                return None
+            if vacant:
+                break
+            time.sleep(min(remaining, _POLL_INTERVAL_MAX, max(_POLL_INTERVAL_MIN, remaining / 2)))
 
         blob_client = self._container_client.get_blob_client(self._blob_name(graph_name, thread_id))
         self._ensure_marker(blob_client)
 
-        deadline = time.monotonic() + timeout if timeout > 0.0 else 0.0
         while True:
             with self._active_leases_guard:
                 if self._closed:
