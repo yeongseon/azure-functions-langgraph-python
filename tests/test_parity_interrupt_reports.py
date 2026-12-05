@@ -265,8 +265,9 @@ def test_stream_id_normalization_does_not_rewrite_prompt_keys(approval: ModuleTy
 
 
 @pytest.mark.parametrize("phase", ["resume", "trace"])
+@pytest.mark.parametrize("failure", ["truncated", "invalid-utf8"])
 def test_truncated_stream_response_retains_minimum_v3_blocker(
-    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, phase: str
+    approval: ModuleType, monkeypatch: pytest.MonkeyPatch, phase: str, failure: str
 ) -> None:
     # Given an interrupted response after successful stream resume execution.
     monkeypatch.setattr(approval, "native_blocker", lambda: approval.V3_UNSUPPORTED)
@@ -280,8 +281,12 @@ def test_truncated_stream_response_retains_minimum_v3_blocker(
         if operation == "stream" and status == 200 and "command" in payload:
             resumed = True
             if phase == "resume":
+                if failure == "invalid-utf8":
+                    b"private-response\xff".decode()
                 raise IncompleteRead(b"partial", 20)
         if operation == "trace" and resumed and phase == "trace":
+            if failure == "invalid-utf8":
+                b"private-response\xff".decode()
             raise IncompleteRead(b"partial", 20)
         return status, body
 
@@ -292,5 +297,5 @@ def test_truncated_stream_response_retains_minimum_v3_blocker(
     assert evidence.diagnostics["streams"] == {
         "outcome": "fail",
         "comparisons": {"complete": False},
-        "error": "IncompleteRead",
+        "error": "IncompleteRead" if failure == "truncated" else "UnicodeDecodeError",
     }

@@ -156,7 +156,7 @@ def run(call: Transport | None = None) -> Evidence:
     matches = all(comparisons.values()) and native_fingerprint == hosted_fingerprint
     try:
         streams: dict[str, JsonValue] = stream_parity(call or handler_transport())
-    except (HTTPException, OSError) as error:
+    except (HTTPException, OSError, UnicodeDecodeError) as error:
         streams = {
             "outcome": "fail",
             "comparisons": {"complete": False},
