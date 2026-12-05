@@ -421,7 +421,7 @@ def _certify_examples(config: CertificationConfig) -> None:
                 cwd=example_output,
             )
             fake_output = (example_output / "parity.json").read_text()
-            real_output = "blocked: no provider authorization; fake-model regression only\n"
+            real_output = json.loads(fake_output)["model"] + "\n"
         else:
             fake_output, real_output = _smoke(example, venv, repo, config.lane)
         (example_output / "fake-route-smoke.txt").write_text(fake_output)
