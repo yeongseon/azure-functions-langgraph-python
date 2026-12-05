@@ -1874,6 +1874,34 @@ async def test_alist_native_filter_before_limit(
     assert [t.checkpoint["id"] for t in filtered] == ["cp-002"]
 
 
+async def _assert_alist_namespace_scope(saver: Any) -> None:
+    """Omitted ``checkpoint_ns`` spans every namespace; explicit ``""`` is root only."""
+    await saver.aput(_config(thread_id="t-1"), _checkpoint("cp-001"), _metadata(step=1), {})
+    await saver.aput(
+        _config(thread_id="t-1", checkpoint_ns="sub"), _checkpoint("cp-002"), _metadata(step=2), {}
+    )
+
+    unscoped: RunnableConfig = {"configurable": {"thread_id": "t-1"}}
+    spanning = await _collect(saver.alist(unscoped))
+    assert {t.checkpoint["id"] for t in spanning} == {"cp-001", "cp-002"}
+    root_only = await _collect(saver.alist(_config(thread_id="t-1", checkpoint_ns="")))
+    assert [t.checkpoint["id"] for t in root_only] == ["cp-001"]
+
+
+async def test_alist_namespace_scope_native_aio(
+    async_saver_and_container: tuple[Any, MockContainerClient],
+) -> None:
+    saver, _ = async_saver_and_container
+    await _assert_alist_namespace_scope(saver)
+
+
+async def test_alist_namespace_scope_fallback(
+    fallback_saver_and_container: tuple[Any, MockContainerClient],
+) -> None:
+    saver, _ = fallback_saver_and_container
+    await _assert_alist_namespace_scope(saver)
+
+
 async def test_alist_no_config_scans_all_threads(
     async_saver_and_container: tuple[Any, MockContainerClient],
 ) -> None:
