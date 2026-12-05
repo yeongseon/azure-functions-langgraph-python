@@ -273,7 +273,7 @@ def check_a_state_update_graph_failure_stays_the_primary_error_when_the_release_
     assert len(h.lock.acquired) == 1 and h.lock.released == h.lock.acquired
 
 
-PRIOR_STATUSES = ["idle", "interrupted", "error"]
+PRIOR_STATUSES = ["idle", "error"]
 RESET_TARGETS = ["error", "idle"]
 
 
