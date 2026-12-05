@@ -137,6 +137,17 @@ def test_current_column_matches_recomputed_values() -> None:
         )
 
 
+def test_baseline_column_is_pinned() -> None:
+    # Given: the frozen baseline in this test
+    rows = _page_rows()
+    # When: the page's Baseline column is read
+    # Then: it equals the frozen values for all ten rows
+    assert {label: rows[label][0] for label in BASELINE} == {
+        label: str(value) for label, value in BASELINE.items()
+    }
+    assert rows[CHOICES][0] == "not recorded"
+
+
 def test_tutorial_file_inventory_matches_the_example() -> None:
     # Given: Step 1's file list and the shipped example.
     text = TUTORIAL.read_text().split("## Step 1", 1)[1].split("## Step 2", 1)[0]
@@ -148,3 +159,50 @@ def test_tutorial_file_inventory_matches_the_example() -> None:
         for p in EXAMPLE.iterdir()
         if p.is_file() and p.name != "README.md" and not p.name.startswith(".")
     }
+
+
+def test_baseline_has_exactly_ten_keys() -> None:
+    # Given/When/Then: the baseline may diverge from current, but its key set is fixed
+    assert len(BASELINE) == 10
+    assert len(RECOMPUTED) == 8
+
+
+def _nav_sections() -> dict[str, list[str]]:
+    """Minimal nav parse: top-level `  - Title:` keys and every `: target.md` leaf."""
+    sections: dict[str, list[str]] = {}
+    current = ""
+    in_nav = False
+    for line in (ROOT / "mkdocs.yml").read_text().splitlines():
+        if line.startswith("nav:"):
+            in_nav = True
+            continue
+        if in_nav and line and not line.startswith(" "):
+            break
+        if not in_nav:
+            continue
+        top = re.match(r"  - ([^:]+):\s*(\S*)$", line)
+        if top:
+            current = top.group(1)
+            sections[current] = [top.group(2)] if top.group(2) else []
+            continue
+        leaf = re.match(r"\s+- [^:]+:\s*(\S+)$", line)
+        if leaf and current:
+            sections[current].append(leaf.group(1))
+    return sections
+
+
+def test_page_is_linked_once_in_maintainers_only() -> None:
+    # Given: the nav sections of mkdocs.yml
+    sections = _nav_sections()
+    # When/Then: the page appears exactly once, in Maintainers
+    hits = [(s, t) for s, targets in sections.items() for t in targets if t == PAGE.name]
+    assert hits == [("Maintainers", "onboarding-baseline.md")]
+
+
+def test_tutorial_documents_unhealthy_storage_message() -> None:
+    # Given: the tutorial text
+    text = TUTORIAL.read_text().lower()
+    # When/Then: the Step 2 note names the storage setting and the unhealthy message
+    step2 = text[text.index("## step 2") : text.index("## step 3")]
+    assert "azurewebjobsstorage" in step2
+    assert "unhealthy" in step2
