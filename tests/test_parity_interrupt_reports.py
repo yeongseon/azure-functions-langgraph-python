@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 from types import ModuleType
+from typing import Any
 
 from pydantic import JsonValue
 import pytest
@@ -71,7 +72,7 @@ def test_requested_v3_blocker_fails_aggregate_but_not_invoke_contract(
             evidence.environment.update({"langgraph": "1.0.0", "langgraph-prebuilt": "1.0.8"})
             (directory / filename).write_text(evidence.model_dump_json())
 
-    def row(*selected: str, complete: bool) -> dict[str, object]:
+    def row(*selected: str, complete: bool) -> dict[str, Any]:
         output = tmp_path / f"output-{len(selected)}-{selected[0]}"
         for name in selected:
             shutil.copytree(tmp_path / "store" / name, output / name)
@@ -201,7 +202,8 @@ def test_truncated_hosted_response_fails_invoke_contract(approval: ModuleType) -
     def truncated_state(route: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
         if route == "state":
             raise IncompleteRead(b"partial response", 20)
-        return real_call(route, payload)
+        status, body = real_call(route, payload)
+        return status, body
 
     evidence = approval.run(truncated_state)
 

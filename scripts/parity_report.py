@@ -294,10 +294,14 @@ def manifest_report(
                 if v3_state != "pass":
                     row["status"], row["reason"] = "blocked", v3_state
                 row["evidence"].extend(v3_rows)
-            base = [item for item in row["evidence"] if item["case_id"] == "interrupt-resume"]
-            streams = base[0]["diagnostics"].get("streams") if base else None
+            base = [
+                Evidence.model_validate(item)
+                for item in row["evidence"]
+                if item["case_id"] == "interrupt-resume"
+            ]
+            streams = base[0].diagnostics.get("streams") if base else None
             row["contracts"] = {
-                "invoke_resume": base[0]["outcome"] if base else "not selected",
+                "invoke_resume": base[0].outcome if base else "not selected",
                 "streams": streams.get("outcome") if isinstance(streams, dict) else "not selected",
                 "v3_events": v3_state,
                 "hosted_http_v3": "unsupported; no native HTTP v3 event contract",
