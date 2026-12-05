@@ -102,7 +102,8 @@ def _validate_utc_offset_syntax(timestamp: str) -> None:
     # Must end with Z or ±HH:MM pattern
     if timestamp.endswith("Z"):
         return
-    # Check for ±HH:MM at the end: must have a colon at the right position
+    # Check for ±HH:MM at the end: must have a colon at the right position (len >= 6)
+    # and the sign must be at position -6, colon at position -3
     if len(timestamp) >= 6 and timestamp[-6] in {"+", "-"} and timestamp[-3] == ":":
         try:
             offset_str = timestamp[-5:]  # HH:MM
@@ -116,6 +117,19 @@ def _validate_utc_offset_syntax(timestamp: str) -> None:
             return
         except (ValueError, IndexError) as e:
             raise ValueError(f"invalid UTC offset syntax: {e}") from e
+    # Check if it looks like it was trying to be an offset (has ±) but is malformed
+    # (e.g., one-digit hour like +0:00 or -5:00)
+    if len(timestamp) > 0 and timestamp[-1:] in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}:
+        # Look for a + or - sign that might indicate a malformed offset attempt
+        for i in range(len(timestamp) - 1, max(0, len(timestamp) - 8), -1):
+            if timestamp[i] in {"+", "-"}:
+                # Found a potential malformed offset
+                potential_offset = timestamp[i:]
+                if ":" in potential_offset:
+                    # Has a colon, so it looks like a malformed ±H:MM or ±HH:M case
+                    raise ValueError(
+                        f"invalid UTC offset syntax: malformed offset '{potential_offset}'"
+                    )
     raise ValueError("timestamp must end with Z or ±HH:MM")
 
 

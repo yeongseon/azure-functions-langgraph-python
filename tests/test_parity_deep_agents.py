@@ -70,6 +70,8 @@ def test_malformed_hosted_file_time_cannot_pass(
         "2026-12-05T12:00:00+24:00",
         "2026-12-05T12:00:00-00:60",
         "2026-12-05T12:00:00+12:99",
+        "2026-12-05T12:00:00+0:00",
+        "2026-12-05T12:00:00-5:00",
     ],
 )
 def test_malformed_utc_offset_cannot_pass(
