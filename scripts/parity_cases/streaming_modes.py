@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 import dataclasses
 import inspect
 import json
@@ -10,8 +10,10 @@ import re
 from typing import Any
 
 import anyio
+from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
-from langchain_core.messages import BaseMessage, message_to_dict
+from langchain_core.messages import AIMessageChunk, BaseMessage, message_to_dict
+from langchain_core.outputs import ChatGenerationChunk
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import Interrupt
@@ -20,8 +22,29 @@ from pydantic import JsonValue
 from azure_functions_langgraph.protocols import LangGraphLike
 
 
+class ChunkModel(FakeListChatModel):
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: JsonValue,
+    ) -> Iterator[ChatGenerationChunk]:
+        yield from super()._stream(messages, stop, run_manager, **kwargs)
+        for name, args, identifier in (
+            ("weather", '{"city":', "weather-call"),
+            (None, '"Seoul"}', None),
+        ):
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[{"name": name, "args": args, "id": identifier, "index": 0}],
+                )
+            )
+
+
 def graph() -> LangGraphLike:
-    model = FakeListChatModel(responses=["hello"])
+    model = ChunkModel(responses=["hello"])
 
     def chat(state: MessagesState) -> MessagesState:
         get_stream_writer()(
@@ -42,7 +65,9 @@ def graph() -> LangGraphLike:
 
 def payloads() -> list[dict[str, JsonValue]]:
     versions = (
-        [None, "v1", "v2"] if "version" in inspect.signature(graph().stream).parameters else [None]
+        [None, "v1", "v2"]
+        if "version" in inspect.signature(graph().stream).parameters
+        else [None, "v1"]
     )
     return [
         {
@@ -115,6 +140,11 @@ def native(
 ) -> JsonValue:
     kwargs = {k: v for k, v in payload.items() if k != "input"}
     target = getattr(graph(), "bind")(subgraphs=True) if bound else graph()
+    if (
+        kwargs.get("version") == "v1"
+        and "version" not in inspect.signature(graph().stream).parameters
+    ):
+        kwargs.pop("version")  # Explicit HTTP v1 negotiates to the legacy native default.
     if async_mode:
 
         async def collect() -> JsonValue:
@@ -127,26 +157,58 @@ def native(
     return normalize(events)
 
 
+def mode_checks(
+    call: Callable[[str, dict[str, JsonValue]], tuple[int, str]],
+    *,
+    async_mode: bool = False,
+    bound: bool = False,
+) -> dict[str, bool]:
+    from parity_cases.streaming_updates import parse_sse
+
+    checks = {}
+    for payload in payloads():
+        modes = payload["stream_mode"]
+        mode = "+".join(str(item) for item in modes) if isinstance(modes, list) else str(modes)
+        name = f"{payload.get('version', 'implicit')}:{mode}:{payload.get('subgraphs', 'default')}"
+        checks[name] = False
+        status, body = call("stream-modes", payload)
+        if status != 200:
+            continue
+        frames = parse_sse(body)
+        if not frames or frames[-1] != {"event": "end", "data": {}}:
+            continue
+        if any(not isinstance(frame, dict) or frame["event"] != "data" for frame in frames[:-1]):
+            continue
+        actual = [frame["data"] for frame in frames[:-1] if isinstance(frame, dict)]
+        checks[name] = json.dumps(normalize(actual), sort_keys=True) == json.dumps(
+            native(payload, async_mode=async_mode, bound=bound), sort_keys=True
+        )
+    return checks
+
+
 def compare_modes(
     call: Callable[[str, dict[str, JsonValue]], tuple[int, str]],
     *,
     async_mode: bool = False,
     bound: bool = False,
 ) -> bool:
-    from parity_cases.streaming_updates import parse_sse
+    checks = mode_checks(call, async_mode=async_mode, bound=bound)
+    return bool(checks) and all(checks.values())
 
-    for payload in payloads():
-        status, body = call("stream-modes", payload)
-        if status != 200:
-            return False
-        frames = parse_sse(body)
-        if not frames or frames[-1] != {"event": "end", "data": {}}:
-            return False
-        if any(not isinstance(frame, dict) or frame["event"] != "data" for frame in frames[:-1]):
-            return False
-        actual = [frame["data"] for frame in frames[:-1] if isinstance(frame, dict)]
-        if json.dumps(normalize(actual), sort_keys=True) != json.dumps(
-            native(payload, async_mode=async_mode, bound=bound), sort_keys=True
-        ):
-            return False
-    return True
+
+def v3_capability() -> dict[str, JsonValue]:
+    """Execute the upstream event API independently; never project it onto HTTP SSE."""
+    from parity_cases.streaming_updates import graph as official_graph
+
+    target = official_graph()
+    try:
+        stream = getattr(target, "stream_events")({"topic": "ice cream"}, version="v3")
+        events = list(stream)
+    except NotImplementedError:
+        return {"upstream": "NotImplementedError", "http": "unsupported"}
+    return {
+        "upstream": "available",
+        "http": "unsupported",
+        "event_methods": [event["method"] for event in events],
+        "output": json.loads(json.dumps(stream.output, allow_nan=False)),
+    }
