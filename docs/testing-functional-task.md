@@ -34,6 +34,68 @@ continuation is not evidence of historical replay, task re-execution or restart
 recovery. The optional host staging uses the same flag. Fresh candidate-wheel
 Core Tools evidence is recorded below; Azure remains unverified.
 
+## Stream artifact follow-up
+
+Initial runs recorded 2026-12-04 UTC and reviewed reruns 2026-12-05 UTC after
+stream input/resume support merged in #1176:
+candidate `azure_functions_langgraph-0.16.0-py3-none-any.whl` built from runtime
+source `c84fd9c`, SHA-256
+`9892920bce2291c0205e232a7f7f83fbbf4c5ea45e27bcb12cc706b191f07104`.
+The unchanged official task/entrypoint was registered directly with
+**`native_json=True`**. Both installed-handler and buffered Core Tools comparisons
+passed on both resolver-selected lanes:
+
+| Lane | LangGraph / prebuilt / checkpoint / SDK | Invoke and stream result |
+| --- | --- | --- |
+| Current | `1.2.25` / `1.1.3` / `4.3.2` / `0.4.14` | Five invoke/state/envelope comparisons pass; output versions 1 and 2 scalar input `3` and completed same-thread null continuation match direct values iterators and terminal SSE |
+| Minimum LangGraph | `1.0.0` / `1.0.8` / `2.1.2` / `0.2.15` | Same invoke comparisons pass; legacy v1 scalar/continuation streams pass; v2 is unsupported and HTTP 422 is verified, not v2 execution |
+
+Common versions: Python `3.11.15`, langchain-core `1.9.1`, Pydantic `2.14.4`,
+azure-functions `1.26.0`, LangSmith `0.16.8`, Core Tools `4.8.0`, Azurite `3.35.0`.
+LangChain resolves to `1.5.2` on current and `1.0.2` on minimum. The latter is not
+the all-package dependency floor. Exact installed inventories and worker equality
+were recorded by the existing certifier; the adapter imported from site-packages.
+The five-comparison fingerprint remains
+`5389cd5e016703b7c3bca6c148c9794e884781e27745d98d790b365a2564255c`.
+Stream diagnostics are separate from that invoke fingerprint: eight comparisons
+per transport include missing/both envelope rejection with checked validation
+details. Minimum unsupported-version comparisons are explicitly labeled as
+rejections and require the version-capability reason, not just any HTTP 422.
+The full parsed frame
+sequence is compared type-sensitively; a failing-first regression proved that
+Python equality previously accepted `6.0` in place of integer `6`.
+
+The initial host run preceded mechanical relocation of diagnostic/transport
+helpers and typing cleanup. Review then tightened terminal framing and separated
+upstream capability inspection from adapter admission; the revised host rerun is
+rerun passed on both lanes with the same archive (current ports `24514`/`24614`,
+minimum `24714`/`24814`; reports under `.evidence-current-reviewed/` and
+`.evidence-minimum-reviewed/`). Final December 5 reruns after the frame-separator
+and rejection-reason corrections also passed: current ports `24914`/`25014`,
+minimum `25114`/`25214`, reports `.evidence-current-final/` and
+`.evidence-minimum-final/`. No runtime package code changed. The selected workflow has
+**no interrupt**: explicit null is completed same-thread continuation, not interrupt
+resume. Native task writes/history/replay remain native-only observations. Hosted
+historical checkpoint replay, task-write inspection, re-execution and restart
+recovery are not claimed. No upstream/host mismatch was observed within the
+supported scoped stream contract; the minimum version rejection is explicit.
+
+Use the reproduction command below with this wheel and a fresh output root.
+Recorded ports were `24114`/`24214` (current) and `24314`/`24414` (minimum), with
+Functional API selected first. The runner stopped its owned process groups and
+removed temporary keys/logs/storage. Local `.evidence-current/` and
+`.evidence-minimum/` reports are temporary, not published evidence archives.
+**Published-wheel: not run** (no newly certified index artifact).
+**Azure: not run, no authorization.** Historical published failures below are not
+reclassified as current successes.
+
+Roster recommendation under #1111: add `official_langgraph_functional` to the
+**candidate** installed-wheel parity selections for both dependency lanes, with
+existing complete-evidence checks and no blocker exception. Do not add it to the
+published roster until its selected published artifact passes the required
+opt-in contract. #1120 is historical closed work. This PR changes no roster or
+shared report/policy file; their coordinating owner applies any justified addition.
+
 ## Candidate local-host evidence, 2026-12-04
 
 `make build` on main `ec1f614` produced
@@ -81,10 +143,9 @@ not because Functional API failed. Its summary retains Functional API as
 `local-host verified` and interrupt/resume as `blocked`; see the
 [interrupt evidence](testing.md#official-interrupt-and-resume-local-findings) and
 [focused minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
-The explicit CI parity roster is unchanged under this request's condition that
-both cases first pass both lanes. Functional API itself passed both lanes;
-independent roster expansion remains possible under
-[#1120](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1120).
+That earlier change left the explicit CI parity roster unchanged. Functional API
+itself passed both lanes; the current candidate-only roster recommendation is
+recorded above under #1111, not the historical closed #1120.
 
 The original reports remain locally in `/tmp/opencode/parity-1114-current/` and
 `/tmp/opencode/parity-1114-minimum/`, separate from the fresh rerun directories.
