@@ -286,7 +286,8 @@ local-host evidence on minimum and current LangGraph, plus interrupt/resume
 as four separately reported contracts (see
 [the interrupt contract split](#interrupt-contract-split-1160)), and
 the [official updates/v2 streaming case](testing-streaming-parity.md) across
-buffered SSE and true HTTP streaming. It never
+buffered SSE and true HTTP streaming, and the
+[parallel Send comparison](#official-parallel-send-standalone-parity). It never
 deploys to Azure or calls a provider. Every `parity-summary.json` records Azure
 as **not covered by this change / blocked: no authorization**; historical
 manifest evidence is never promoted to evidence for the current wheel.
