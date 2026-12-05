@@ -52,15 +52,7 @@ VERSIONS = (
 LINKERS = (
     (DOCS / "deployment.md", "troubleshooting.md#" + ANCHOR),
     (
-        ROOT / "examples" / "postgres_checkpoint_production" / "README.md",
-        "../../docs/troubleshooting.md#" + ANCHOR,
-    ),
-    (
         ROOT / "examples" / "production_persistent_agent" / "README.md",
-        "../../docs/troubleshooting.md#" + ANCHOR,
-    ),
-    (
-        ROOT / "examples" / "managed_identity_storage" / "README.md",
         "../../docs/troubleshooting.md#" + ANCHOR,
     ),
 )

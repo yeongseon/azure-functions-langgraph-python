@@ -12,11 +12,7 @@
 | Tool-calling agent | [`tool_calling_agent`](tool_calling_agent/) ⭐ | **The tool-calling delta after `conversation_memory`.** Same agent plus a `ToolNode` loop; tools are your own code in `tools.py`. OpenAPI/Swagger bridge wired in. Deterministic scripted fake-model fallback for CI. |
 | **Production persistence — capstone** | [`production_persistent_agent`](production_persistent_agent/) ⭐ | **The durable-production delta after `tool_calling_agent`.** Real Azure OpenAI agent whose per-`thread_id` memory survives restarts and scale-out on an Azure Blob checkpointer; Managed Identity in prod, Azurite locally. Azurite-backed persistence test; fake-model fallback for CI. |
 | Platform SDK | [`platform_compat_sdk`](platform_compat_sdk/) ⭐ | `platform_compat=True` host driven by the official `langgraph-sdk` client, including a second `notebook_agent` graph showing same-thread continuity vs distinct-thread isolation (state separation, not authenticated ownership; in-memory). Experimental. |
-| Persistent storage | [`persistent_agent_blob_table`](persistent_agent_blob_table/) | End-to-end Azure Blob checkpointer + Azure Table thread store, runnable on Azurite. |
-| DB checkpoint (local) | [`sqlite_checkpoint_local`](sqlite_checkpoint_local/) | LangGraph SQLite checkpointer wired via `create_sqlite_checkpointer()` for local dev, with an offline two-invocation persistence demo. |
-| DB checkpoint (production) | [`postgres_checkpoint_production`](postgres_checkpoint_production/) | LangGraph Postgres checkpointer wired via `create_postgres_checkpointer()` for multi-instance prod. |
-| Cosmos DB checkpoint | [`cosmos_checkpoint_azure`](cosmos_checkpoint_azure/) | LangGraph Cosmos DB checkpointer wired via `create_cosmos_checkpointer()` with key-based auth. |
-| Managed Identity | [`managed_identity_storage`](managed_identity_storage/) | Same backends wired with `DefaultAzureCredential` for production, with Azurite fallback for local dev. |
+| Backend / identity variants | [`production_persistent_agent`](production_persistent_agent/README.md#settings-variants) | Blob + Table, Managed Identity, SQLite, Postgres and Cosmos DB are settings variants of the production reference (`LANGGRAPH_CHECKPOINT_BACKEND`, copy-paste snippets). |
 | OpenAPI bridge (isolated) | [`openapi_bridge`](openapi_bridge/) | Minimal echo graph showing `register_with_openapi` wiring in isolation. For the bridge on a **real agent**, see `tool_calling_agent`. |
 | Versioned output and async mode | [`versioned_output_agent`](versioned_output_agent/) | Also hosts a second `async_agent` graph (`async def` nodes served with `async_mode=True` → `await ainvoke`/`astream`). Opt into LangGraph's `version="v2"` unified `GraphOutput` / `StreamPart` shapes via the request contract; `compare_shapes.py` prints v1 vs v2 side by side offline. |
 | Observability | [`observability_app_insights`](observability_app_insights/) | Ship run telemetry to Azure Application Insights with the built-in `LoggingRunObserver`, plus how to write a custom `RunObserver` and wire `OTelRunObserver` spans; structured safe fields plus copy-pasteable KQL queries for run count, latency, error rate, and thread correlation. |
@@ -50,6 +46,10 @@ replacement locations below.
 | `service_bus_sessions/` | [`service_bus_agent`](service_bus_agent/README.md#session-enabled-queue-option) (`SERVICE_BUS_SESSIONS=true`, `session_demo.py`) |
 | `platform_thread_isolation/` | [`platform_compat_sdk`](platform_compat_sdk/README.md#thread-isolation) |
 | `async_agent/` | [`versioned_output_agent`](versioned_output_agent/README.md#async-mode-asyncagent) (`async_graph.py`, `async_mode=True`) |
+| `persistent_agent_blob_table/`, `managed_identity_storage/` | [`production_persistent_agent`](production_persistent_agent/README.md#settings-variants) (Blob + Table connection string; Managed Identity incl. the partial-identity guard) |
+| `postgres_checkpoint_production/` | [`production_persistent_agent`](production_persistent_agent/README.md#postgres) (`LANGGRAPH_CHECKPOINT_BACKEND=postgres`) |
+| `cosmos_checkpoint_azure/` | [`production_persistent_agent`](production_persistent_agent/README.md#cosmos-db-experimental) (`LANGGRAPH_CHECKPOINT_BACKEND=cosmos`) |
+| `sqlite_checkpoint_local/` | [`production_persistent_agent`](production_persistent_agent/README.md#sqlite-local-development-only) (`LANGGRAPH_CHECKPOINT_BACKEND=sqlite`; restart persistence is tested) |
 | `production_auth/` | [`production_persistent_agent`](production_persistent_agent/README.md#per-graph-host-authorization-snippet) (per-graph `auth_level` snippet) |
 | `streaming_authorization/` | [`true_streaming_agent`](true_streaming_agent/README.md#authorization-hook-authorize) |
 
@@ -163,9 +163,7 @@ Azure is blocked in the new report, never executed.
 - **Want a real production agent whose memory survives restarts and scale-out?** → `production_persistent_agent`
 - **Want the agent to call tools (APIs, DBs, other Functions)?** → `tool_calling_agent`
 - **Switching from LangGraph Cloud / using `langgraph-sdk`?** → `platform_compat_sdk`
-- **Need state to survive restarts and scale-out?** → `persistent_agent_blob_table`
-- **Deploying to Azure with Managed Identity (no secrets in App Settings)?** → `managed_identity_storage`
-- **Azure-native Cosmos DB checkpoint persistence?** → `cosmos_checkpoint_azure`
+- **Need state to survive restarts and scale-out, Managed Identity, Postgres, Cosmos DB or SQLite?** → [`production_persistent_agent` settings variants](production_persistent_agent/README.md#settings-variants)
 - **Want OpenAPI / Swagger UI on a real agent?** → `tool_calling_agent` (bridge wired into a tool-calling agent); **just the bridge in isolation?** → `openapi_bridge`
 - **Mixing public and private graphs?** → the per-graph auth snippet in [`production_persistent_agent`](production_persistent_agent/README.md#per-graph-host-authorization-snippet)
 - **Serving a graph with async nodes (`await` real I/O)?** → `versioned_output_agent` (`async_agent` graph)

@@ -33,11 +33,9 @@ SETTINGS = (
     "ServiceBusConnection__fullyQualifiedNamespace",
 )
 CASES = (
-    ("persistent_agent_blob_table/function_app.py", "AZURE_STORAGE_CONNECTION_STRING"),
     ("production_persistent_agent/function_app.py", "AZURE_STORAGE_CONNECTION_STRING"),
-    ("managed_identity_storage/function_app.py", "AZURE_STORAGE_CONNECTION_STRING"),
-    ("cosmos_checkpoint_azure/function_app.py", "AZURE_COSMOS_ENDPOINT"),
-    ("cosmos_checkpoint_azure/function_app.py", "COSMOS_KEY"),
+    ("production_persistent_agent/function_app.py", "AZURE_COSMOS_ENDPOINT"),
+    ("production_persistent_agent/function_app.py", "COSMOS_KEY"),
     ("service_bus_agent/function_app.py", "ServiceBusConnection"),
 )
 
@@ -47,6 +45,7 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in SETTINGS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
+    monkeypatch.delenv("LANGGRAPH_CHECKPOINT_BACKEND", raising=False)
     monkeypatch.delenv("LANGGRAPH_AUTO_CREATE_STORAGE", raising=False)
     monkeypatch.delenv("LANGGRAPH_ENABLE_PLATFORM", raising=False)
 
@@ -65,7 +64,9 @@ def test_required_setting_error_when_missing_or_blank(
         monkeypatch.setenv(name, "configured")
     monkeypatch.setattr(ContainerClient, "from_connection_string", Mock())
     monkeypatch.setattr(ContainerClient, "__init__", lambda self, *args, **kwargs: None)
-    if relative.startswith(("production_persistent", "managed_identity")):
+    if missing in ("AZURE_COSMOS_ENDPOINT", "COSMOS_KEY"):
+        monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "cosmos")
+    elif relative.startswith("production_persistent"):
         for name in (
             "AZURE_STORAGE_CONNECTION_STRING",
             "AZURE_STORAGE_BLOB_ACCOUNT_URL",
@@ -90,11 +91,7 @@ def test_required_setting_error_when_missing_or_blank(
 
 @pytest.mark.parametrize(
     "relative",
-    [
-        "persistent_agent_blob_table/function_app.py",
-        "production_persistent_agent/function_app.py",
-        "managed_identity_storage/function_app.py",
-    ],
+    ["production_persistent_agent/function_app.py"],
 )
 def test_blob_startup_failure_has_bounded_calls_and_safe_message(
     relative: str, monkeypatch: pytest.MonkeyPatch
@@ -125,11 +122,7 @@ def test_blob_startup_failure_has_bounded_calls_and_safe_message(
 
 @pytest.mark.parametrize(
     "relative",
-    [
-        "persistent_agent_blob_table/function_app.py",
-        "production_persistent_agent/function_app.py",
-        "managed_identity_storage/function_app.py",
-    ],
+    ["production_persistent_agent/function_app.py"],
 )
 @pytest.mark.parametrize("identity", [False, True])
 def test_only_startup_probes_are_bounded_and_shared_clients_retain_defaults(
@@ -173,26 +166,15 @@ def test_only_startup_probes_are_bounded_and_shared_clients_retain_defaults(
     for probe in (client.exists, client.create_container):
         probe.assert_called_once_with(connection_timeout=3, read_timeout=3, retry_total=0)
     saver_factory.assert_called_once_with(container_client=client)
-    if relative.startswith("persistent_agent"):
-        assert module.thread_store._table_client is table
-        store_factory.assert_not_called()
-    else:
-        store_factory.assert_called_once_with(table_client=table)
-    if relative.startswith("production"):
-        lock_factory.assert_called_once_with(container_client=client)
-    if not relative.startswith("persistent_agent"):
-        table.create_table.assert_called_once_with(
-            connection_timeout=3, read_timeout=3, retry_total=0
-        )
+    store_factory.assert_called_once_with(table_client=table)
+    lock_factory.assert_called_once_with(container_client=client)
+    table.create_table.assert_called_once_with(connection_timeout=3, read_timeout=3, retry_total=0)
     assert module.app.get_functions()
 
 
 @pytest.mark.parametrize(
     "relative",
-    [
-        "production_persistent_agent/function_app.py",
-        "managed_identity_storage/function_app.py",
-    ],
+    ["production_persistent_agent/function_app.py"],
 )
 def test_table_bootstrap_failure_retains_warning_without_secret(
     relative: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -247,10 +229,12 @@ def test_cosmos_valid_settings_reach_existing_factory(monkeypatch: pytest.Monkey
     # Given: configured endpoint/key and the existing factory replaced at its network boundary.
     monkeypatch.setenv("AZURE_COSMOS_ENDPOINT", "https://cosmos.invalid")
     monkeypatch.setenv("COSMOS_KEY", "key-canary")
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "cosmos")
+    monkeypatch.setenv("AZFUNC_LANGGRAPH_LOCK_BACKEND", "inprocess")
     factory = Mock(return_value=InMemorySaver())
     monkeypatch.setattr(cosmos, "create_cosmos_checkpointer", factory)
     # When: the app is built.
-    load("cosmos_checkpoint_azure/function_app.py")
+    load("production_persistent_agent/function_app.py")
     # Then: no unsupported timeout arguments or changed credential convention are invented.
     factory.assert_called_once_with(
         endpoint="https://cosmos.invalid",
@@ -269,3 +253,23 @@ def test_lazy_storage_setting_is_actionable_on_first_use() -> None:
     # Then: the dependency can be configured without exposing any setting value.
     assert "local.settings.json" in str(info.value)
     assert "Function App settings" in str(info.value)
+
+
+@pytest.mark.parametrize("present", ["AZURE_STORAGE_BLOB_ACCOUNT_URL", "AZURE_TABLE_ENDPOINT"])
+def test_partial_managed_identity_config_is_rejected_for_platform(
+    present: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: only one of the two Managed Identity endpoints plus a secret connection string.
+    pytest.importorskip("azure.identity")
+    monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING", "UseDevelopmentStorage=true")
+    monkeypatch.setenv(present, "https://storage.invalid")
+    monkeypatch.setenv("LANGGRAPH_ENABLE_PLATFORM", "true")
+    monkeypatch.setattr(ContainerClient, "__init__", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(ContainerClient, "from_connection_string", Mock())
+    # When: the app is imported.
+    with pytest.raises(RuntimeError) as info:
+        load("production_persistent_agent/function_app.py")
+    # Then: it refuses to fall back to the secret and names both identity settings.
+    assert "Partial Managed Identity configuration" in str(info.value)
+    assert "AZURE_STORAGE_BLOB_ACCOUNT_URL" in str(info.value)
+    assert "AZURE_TABLE_ENDPOINT" in str(info.value)

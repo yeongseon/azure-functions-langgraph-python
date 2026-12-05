@@ -33,10 +33,9 @@ Requirements::
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from model_config import ModelMode, load_azure_openai_config, load_model_mode
-from typing import TypedDict
 
 MODEL_MODE = load_model_mode()
 
@@ -106,7 +105,8 @@ try:
 except ImportError as exc:  # pragma: no cover - defensive import guard
     raise ImportError(
         "langgraph and langchain-core are required for this example. Install with: "
-        "pip install azure-functions-langgraph langgraph langchain-core langchain-openai azure-identity"
+        "pip install azure-functions-langgraph langgraph langchain-core "
+        "langchain-openai azure-identity"
     ) from exc
 
 
@@ -139,5 +139,5 @@ builder.add_edge("chat", END)
 # The checkpointer is the whole point of this example: it persists per-thread
 # state so repeated invokes with the same thread_id continue one conversation.
 # InMemorySaver keeps onboarding dependency-free; swap it for a durable backend
-# (see examples/persistent_agent_blob_table/) for restart/scale-safe storage.
+# (see examples/production_persistent_agent/) for restart/scale-safe storage.
 compiled_graph = builder.compile(checkpointer=InMemorySaver())

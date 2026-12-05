@@ -106,17 +106,6 @@
       "occurrence": 1
     },
     {
-      "id": "B108",
-      "file": "examples/sqlite_checkpoint_local/function_app.py",
-      "kind": "reviewed-static",
-      "reason": "Explicitly local-only SQLite demonstration; operator must select a private path on shared machines; not production guidance",
-      "owner": "yeongseon",
-      "added": "2026-10-22",
-      "expires": "2027-01-20",
-      "source": "[\"_DB_PATH\",\"=\",\"os\",\".\",\"environ\",\".\",\"get\",\"(\",\"\\\"LANGGRAPH_SQLITE_PATH\\\"\",\",\",\"\\\"/tmp/langgraph_checkpoints.sqlite\\\"\",\")\"]",
-      "occurrence": 1
-    },
-    {
       "id": "B404",
       "file": "scripts/certify_primary_examples.py",
       "kind": "reviewed-static",

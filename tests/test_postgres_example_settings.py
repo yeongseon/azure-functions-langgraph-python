@@ -17,14 +17,13 @@ OperationalError = pytest.importorskip("psycopg").OperationalError
 conninfo_to_dict = pytest.importorskip("psycopg.conninfo").conninfo_to_dict
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "examples" / "postgres_checkpoint_production" / "function_app.py"
+EXAMPLE = ROOT / "examples" / "production_persistent_agent" / "function_app.py"
 SETTING = "LANGGRAPH_POSTGRES_CONNECTION_STRING"
 SETUP_SETTING = "LANGGRAPH_POSTGRES_SETUP"
 FAKE_DSN = "postgresql://fake-user:fake-secret@db.invalid:5432/fake"
 EXPECTED_MESSAGE = (
-    "LANGGRAPH_POSTGRES_CONNECTION_STRING is not set or is empty. Set it to a "
-    "psycopg-compatible connection string in local.settings.json (local) or in the "
-    "Function App settings (Azure); see README.md in this example."
+    "LANGGRAPH_POSTGRES_CONNECTION_STRING is not set or is empty. "
+    "Set it in local.settings.json (local) or Function App settings (Azure)."
 )
 
 
@@ -52,6 +51,9 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     monkeypatch.setattr(azure_functions_langgraph, "LangGraphApp", spy_app)
     monkeypatch.delenv(SETTING, raising=False)
     monkeypatch.delenv(SETUP_SETTING, raising=False)
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_BACKEND", "postgres")
+    monkeypatch.setenv("AZFUNC_LANGGRAPH_LOCK_BACKEND", "inprocess")
+    monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
     return rec
 
 

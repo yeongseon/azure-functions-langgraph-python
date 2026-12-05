@@ -1,6 +1,6 @@
 # Examples Inventory and Decision Record
 
-This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122. The first consolidation slice (see [Consolidation slice 1](#consolidation-slice-1)) merged six redundant example directories into retained ones and the second slice (see [Consolidation slice 2](#consolidation-slice-2)) merged two more; no other example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
+This document records a directory inventory, known references, verification coverage, and proposed lifecycle decisions for every directory in `examples/`, reviewed against main on 2026-12-04. It is partial work for issue #1122. The first consolidation slice (see [Consolidation slice 1](#consolidation-slice-1)) merged six redundant example directories into retained ones and the second slice (see [Consolidation slice 2](#consolidation-slice-2)) merged two more and the third slice (see [Consolidation slice 3](#consolidation-slice-3)) folded five per-backend/per-identity apps into settings variants of `production_persistent_agent`; no other example is deleted, moved, or approved for retirement here. Reference lists highlight known dependencies rather than an exhaustive external-link census.
 
 For upstream replacement candidates, do not delete or retire custom examples until equivalent official replacements pass verification on installed wheels and live Azure hosts. Relocating utility scripts or proof fixtures instead requires preserved behavior, assertions, imports and public-path references, not an unrelated upstream Azure run. Premature removal risks breaking adapter coverage, regression fixtures, or contributor reservations.
 
@@ -28,25 +28,20 @@ The inventory classifies each directory under one of five decisions:
 | --- | --- | --- | --- |
 | `azure_openai_agent` | keep | Azure OpenAI integration | Primary certification, unit |
 | `conversation_memory` | candidate-replace-by-upstream | Multi-turn thread state | Primary certification, unit |
-| `cosmos_checkpoint_azure` | keep | Cosmos DB persistence | Startup test, smoke test |
 | `durable_async_agent` | keep | Durable Functions orchestration | Smoke test |
 | `e2e_app` | keep | Real-Azure release gate | GitHub Actions release gate |
 | `e2e_durable_app` | keep | Durable cloud test fixture | Unit tests, dispatch-only e2e workflow |
 | `e2e_topology_app` | keep | Network topology verification | Unit tests, opt-in cloud smoke |
 | `existing_function_app` | keep | Existing app blueprint | Unit and policy tests |
 | `maintenance_timer` | keep | Stale thread lock reset timer | Settings and startup tests |
-| `managed_identity_storage` | keep | Entra ID keyless storage | Startup and doc tests |
 | `observability_app_insights` | keep | Application Insights telemetry | Transcript and smoke tests |
 | `official_langgraph_basic` | keep | Upstream basic StateGraph | Primary certification, wheel, manual Azure |
 | `official_langgraph_conversation` | keep | Upstream conversation baseline | Primary certification, wheel, manual Azure |
 | `openapi_bridge` | keep | OpenAPI metadata forwarding | Interop and smoke tests |
-| `persistent_agent_blob_table` | keep | Blob and Table persistence | Startup and smoke tests |
 | `platform_compat_sdk` | keep | LangGraph Platform SDK API | SDK client tests, smoke test |
-| `postgres_checkpoint_production` | keep | PostgreSQL persistence | Settings and troubleshooting tests |
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
 | `service_bus_agent` | keep | Queue-triggered agent | Startup and smoke tests |
 | `simple_agent` | keep | Minimal HTTP Quickstart | Walkthrough and doc tests |
-| `sqlite_checkpoint_local` | keep | Local SQLite checkpointer | Walkthrough and demo tests |
 | `tool_calling_agent` | candidate-replace-by-upstream | Tool loop with Azure OpenAI | Primary certification, unit |
 | `true_streaming_agent` | keep | True HTTP chunked streaming | GitHub Actions e2e, unit |
 | `versioned_output_agent` | candidate-replace-by-upstream | v1 versus v2 output formats plus async mode | Shape comparison and async-mode tests |
@@ -58,7 +53,6 @@ The inventory classifies each directory under one of five decisions:
 ### Shared CI and Release Coverage
 
 The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tests. The release `wheel-tests` job (`.github/workflows/publish.yml`) runs the suite against the installed wheel; it does not install or host every example application. Example-specific clean-install and host checks are limited to the lanes listed below. “Primary certification” in the summary means published/candidate clean-install checks, not Azure certification. Historical Azure observations do not certify the current candidate.
-
 
 ### azure_openai_agent
 
@@ -97,23 +91,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
   - Official upstream conversation baseline running with the declared PostgreSQL checkpointer and provider configuration verified on installed candidate wheels and validated on a live Azure host, matching the repository governing rule. Substituted in-memory or Blob evidence must remain separate.
   - Assertions preserved: history accumulation for identical `thread_id`, strict cross-thread isolation (Alice turns hidden from Bob), state snapshot inspection via `/state`, and deterministic credential-free execution mode.
   - Update references and redirect incoming tutorial links across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/tool_calling_agent/README.md`, `examples/production_persistent_agent/README.md`, PR #828's guide, and test suites.
-
-### cosmos_checkpoint_azure
-
-- **Directory**: `examples/cosmos_checkpoint_azure`
-- **Unique Learning Purpose**: Demonstrates enterprise checkpointer integration with Azure Cosmos DB using key-based authentication (`COSMOS_KEY` and `AZURE_COSMOS_ENDPOINT`). Shows container configuration, partition key mapping (`/partition_key`), and references Managed Identity configuration as separate operational guidance in its README.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_storage_example_startup.py`
-  - Docs: `docs/adapter-reference.md`
-  - Canonical README: `examples/README.md`, `examples/cosmos_checkpoint_azure/README.md`, `examples/production_persistent_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/cosmos-db/`
-- **Verification Tier**: Unit and smoke tests. Validates startup configuration, environment validation, and module loading without live Cosmos infrastructure.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Demonstrates Azure-native production persistence explicitly protected by issue #1122 acceptance criteria. No upstream official equivalent exists for Azure Cosmos DB.
 
 ### durable_async_agent
 
@@ -217,23 +194,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Unique Azure operational feature for automated lease recovery and background maintenance.
 
-### managed_identity_storage
-
-- **Directory**: `examples/managed_identity_storage`
-- **Unique Learning Purpose**: Teaches connecting LangGraph checkpointers to Azure Blob and Azure Table Storage using Entra ID Managed Identity (`DefaultAzureCredential`), completely eliminating storage keys and connection strings from configuration.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_storage_example_startup.py`, `tests/test_storage_troubleshooting_docs.py`
-  - Docs: `docs/adapter-reference.md`, `docs/production-backend-decision.md`, `docs/production-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `examples/README.md`, `examples/managed_identity_storage/README.md`, `examples/conversation_memory/README.md`, `examples/production_persistent_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/active-directory/managed-identities-azure-resources/overview`, `https://learn.microsoft.com/azure/azure-functions/manage-connections?tabs=host&pivots=functions-auth-identity`, `https://learn.microsoft.com/azure/azure-functions/deployment-zip-push`, `https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to#configure-deployment-settings`
-- **Verification Tier**: Unit and smoke tests validating credential fallback, environment validation, and startup behavior.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Enterprise security baseline explicitly protected by issue #1122 acceptance criteria ("Keep... Managed Identity... where no equivalent remains").
-
 ### observability_app_insights
 
 - **Directory**: `examples/observability_app_insights`
@@ -302,23 +262,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Explicitly protected by issue #1122 acceptance criteria ("Keep... OpenAPI... where no equivalent remains").
 
-### persistent_agent_blob_table
-
-- **Directory**: `examples/persistent_agent_blob_table`
-- **Unique Learning Purpose**: Demonstrates state persistence combining Azure Blob Storage for checkpoint state payloads with Azure Table Storage for Platform thread metadata, retaining the default in-process lock for native execution.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_storage_example_startup.py`
-  - Docs: `docs/changelog.md`, `docs/troubleshooting.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/persistent_agent_blob_table/README.md`, `examples/conversation_memory/README.md`, `examples/managed_identity_storage/README.md`, `examples/production_persistent_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/storage/`
-- **Verification Tier**: Unit startup tests and smoke tests.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Practical multi-service storage pattern for production serverless deployments.
-
 ### platform_compat_sdk
 
 - **Directory**: `examples/platform_compat_sdk`
@@ -336,32 +279,14 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Explicitly protected by issue #1122 acceptance criteria ("Keep... Platform SDK... where no equivalent remains").
 
-### postgres_checkpoint_production
-
-- **Directory**: `examples/postgres_checkpoint_production`
-- **Unique Learning Purpose**: Teaches connecting LangGraph checkpointers to Azure Database for PostgreSQL in production. Demonstrates connection pooling, SSL parameters, and migration handling.
-- **References**:
-  - Tests: `tests/test_postgres_example_settings.py`, `tests/test_storage_troubleshooting_docs.py`
-  - Docs: `docs/adapter-reference.md`, `docs/production-backend-decision.md`, `docs/troubleshooting.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/postgres_checkpoint_production/README.md`, `examples/conversation_memory/README.md`, `examples/production_persistent_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://learn.microsoft.com/azure/postgresql/`, `https://www.psycopg.org/`
-- **Verification Tier**: Unit tests validating settings parsing, SSL configuration, and troubleshooting documentation.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Azure-native production persistence reference explicitly protected by issue #1122 acceptance criteria.
-
-
 ### production_persistent_agent
 
 - **Directory**: `examples/production_persistent_agent`
 - **Unique Learning Purpose**: The flagship end-to-end production architecture reference. Combines Azure OpenAI, Azure Blob Storage checkpointer for durable graph checkpoints, optional Azure Table Storage Platform thread store for metadata and run locks, Application Insights observability, and function key authentication into one unified deployment blueprint.
 - **References**:
-  - Tests: `tests/e2e_reference/test_reference.py`, `tests/test_documentation_contracts.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`, `tests/test_production_persistent_agent_example.py`, `tests/test_production_reference_docs.py`, `tests/test_production_reference_example.py`, `tests/test_sqlite_walkthrough.py`, `tests/test_storage_example_startup.py`, `tests/test_storage_troubleshooting_docs.py`, `tests/test_table_integration_workflow.py`
+  - Tests: `tests/e2e_reference/test_reference.py`, `tests/test_documentation_contracts.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`, `tests/test_production_persistent_agent_example.py`, `tests/test_production_reference_docs.py`, `tests/test_production_reference_example.py`, `tests/test_checkpoint_backend_variants.py`, `tests/test_postgres_example_settings.py`, `tests/test_storage_example_startup.py`, `tests/test_storage_troubleshooting_docs.py`, `tests/test_table_integration_workflow.py`
   - Docs: `docs/adapter-reference.md`, `docs/production-reference.md`, `docs/troubleshooting.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/production_persistent_agent/README.md`, `examples/sqlite_checkpoint_local/README.md`
+  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/production_persistent_agent/README.md`
   - Scripts and Tools: `scripts/certify_primary_examples.py`
   - CI Workflows: `.github/workflows/ci-table-integration.yml`, `examples-published-onboarding` and `examples-candidate-wheel` in `.github/workflows/ci-test.yml`
   - Makefile: `Makefile` (`make test-table`, `make certify-examples-published`, `make certify-examples-candidate`)
@@ -404,23 +329,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. Tutorial cleanup PR #1139 is merged.
 - **Decision**: keep.
 - **Reason**: The single minimal Quickstart required by issue #1122 acceptance criteria ("Keep one minimal Quickstart...").
-
-### sqlite_checkpoint_local
-
-- **Directory**: `examples/sqlite_checkpoint_local`
-- **Unique Learning Purpose**: Teaches local persistent state development using SQLite checkpointer (`SqliteSaver`). Allows testing multi-turn memory without connecting to Azure storage resources.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_sqlite_persistence_demo.py`, `tests/test_sqlite_walkthrough.py`
-  - Docs: `docs/adapter-reference.md`, `docs/changelog.md`
-  - Canonical README: `examples/README.md`, `examples/sqlite_checkpoint_local/README.md`, `examples/conversation_memory/README.md`, `examples/production_persistent_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://www.sqlite.org/docs.html`
-- **Verification Tier**: Behavioural walkthrough tests driving SQLite checkpoint creation and state queries.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Zero-cloud local persistence recipe for rapid development.
 
 ### tool_calling_agent
 
@@ -501,4 +409,18 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 | `async_agent` | `versioned_output_agent` | `async_graph.py` registered with `async_mode=True`; offline async invoke/stream assertions now in `tests/test_versioned_output_example.py` |
 | `production_auth` | `production_persistent_agent` | Per-graph `auth_level` snippet and verification notes in its README; per-graph auth behaviour is also covered by library unit tests |
 
-Evaluated and kept: `conversation_memory` (primary-certified learning-path step with state-snapshot assertions the official adaptation lacks; the official adaptation uses a fake model and Blob substitution and does not establish Postgres/provider parity), `tool_calling_agent` (tool loop with a scripted fake model that avoids cross-request iterator state; it has no checkpointer and does not demonstrate checkpointed thread isolation; its optional OpenAPI wiring is not proof of installed-companion behaviour; the official calculator parity is substituted-partial and does not replace it), `openapi_bridge` (protected by the issue acceptance criteria), `sqlite_checkpoint_local`, `maintenance_timer`, `managed_identity_storage`, `persistent_agent_blob_table`, `postgres_checkpoint_production`, `cosmos_checkpoint_azure` (each has its own backend-specific tests).
+Evaluated and kept: `conversation_memory` (primary-certified learning-path step with state-snapshot assertions the official adaptation lacks; the official adaptation uses a fake model and Blob substitution and does not establish Postgres/provider parity), `tool_calling_agent` (tool loop with a scripted fake model that avoids cross-request iterator state; it has no checkpointer and does not demonstrate checkpointed thread isolation; its optional OpenAPI wiring is not proof of installed-companion behaviour; the official calculator parity is substituted-partial and does not replace it), `openapi_bridge` (protected by the issue acceptance criteria), `maintenance_timer` (each has its own tests). The five per-backend storage examples kept at that time were merged in slice 3 below.
+
+## Consolidation slice 3
+
+Per-backend and per-identity Function Apps became settings variants of the Azure-verified `production_persistent_agent` (`LANGGRAPH_CHECKPOINT_BACKEND` plus the existing storage settings; copy-paste snippets in its README). The default Blob path is unchanged.
+
+| Removed directory | Retained entry point | What was folded in |
+| --- | --- | --- |
+| `persistent_agent_blob_table` | `production_persistent_agent` | Blob + Table over a connection string (`LANGGRAPH_ENABLE_PLATFORM=true`); bounded startup-probe and safe-error assertions now run against the reference in `tests/test_storage_example_startup.py` |
+| `managed_identity_storage` | `production_persistent_agent` | Managed Identity Blob + Table, including the rule that a partial identity configuration is rejected instead of falling back to a connection string (new startup test) |
+| `postgres_checkpoint_production` | `production_persistent_agent` | `LANGGRAPH_CHECKPOINT_BACKEND=postgres` (`checkpoint_backends.py`); settings validation, bounded connect and safe-error assertions moved to `tests/test_postgres_example_settings.py` |
+| `cosmos_checkpoint_azure` | `production_persistent_agent` | `LANGGRAPH_CHECKPOINT_BACKEND=cosmos`; missing-setting and factory-argument assertions moved to `tests/test_storage_example_startup.py` |
+| `sqlite_checkpoint_local` | `production_persistent_agent` | `LANGGRAPH_CHECKPOINT_BACKEND=sqlite`; the close-and-rebuild persistence demo became `tests/test_checkpoint_backend_variants.py` (with a separate-file control) |
+
+Evaluated and kept: `azure_openai_agent` (primary-certified first learning-path step; its deploy docs are test-checked), `existing_function_app` (adapter added to an existing app: distinct execution contract with its own policy and turnover tests), `maintenance_timer` (timer-triggered maintenance app that hosts no graph), `durable_async_agent` (Durable Functions async-run contract and `durable` extra), `openapi_bridge` (protected by the issue acceptance criteria), `observability_app_insights` (observer wiring with transcript test), `conversation_memory` and `tool_calling_agent` (see slice 2).

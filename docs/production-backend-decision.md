@@ -14,7 +14,7 @@ could not provision the authorized database SKU; it does not overturn that decis
 | Beginner / local demo | [5-minute tutorial](tutorial-5-min.md), [simple agent](examples/simple_agent.md) | Minimal stateless first run; SQLite demonstrations are process/local-disk oriented, not shared production persistence |
 | Production-oriented native golden path | [Flex Blob reference](production-reference.md) | One canonical `infra/flex.bicep`; completed checkpoints plus lease coordination, not fencing or exactly-once execution |
 | Lower-baseline-cost Azure alternative to a database | Blob checkpoints + Blob lease lock, optional Table thread store | Reuses Azure Storage instead of adding continuously provisioned database compute; relative cost is architectural, not a measured tariff or workload benchmark |
-| Advanced / existing Postgres estate | [Postgres example](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/postgres_checkpoint_production), [distributed deployment guide](production-guide.md#distributed-deployment) | Checkpoints only; explicitly wire a compatible distributed lock and, for Platform routes, shared thread metadata before scale-out |
+| Advanced / existing Postgres estate | [Postgres variant](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/production_persistent_agent/README.md#settings-variants), [distributed deployment guide](production-guide.md#distributed-deployment) | Checkpoints only; explicitly wire a compatible distributed lock and, for Platform routes, shared thread metadata before scale-out |
 
 The lower-cost alternative and the selected native golden path deliberately use
 the same Blob topology. There is no second production template. Keep the minimal
@@ -45,7 +45,7 @@ azure-functions `>=1.21,<2` below Python 3.13 (and `<3` on 3.13+). The Postgres
 extra remains `langgraph-checkpoint-postgres>=3,<4` and `psycopg[binary]>=3,<4`.
 Bounds are not resolved pins or proof of every version in the window.
 
-Recent [MI storage evidence](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/managed_identity_storage)
+Recent [MI storage evidence](#historical-record-managed-identity-storage-migration-evidence-2026-11-27-utc)
 also records accepted Flex publish with zero indexed functions. That failure does
 not establish its root cause. Historical MI success is not a promise that every
 identity-only host configuration works. The planned comparison below therefore
@@ -145,3 +145,118 @@ Use **Refs #882**, not an automatic issue disposition. The maintainer decides
 acceptance and any future authorized database run. This docs-only decision is
 localized to avoid the identity/telemetry follow-ups on the shared reference page;
 integrate those findings without treating them as Postgres evidence.
+
+## Historical record: Managed Identity storage migration evidence — 2026-11-27 UTC
+
+For [issue #1013](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1013).
+**Partial evidence, not a successful keyless certification.** No infrastructure,
+example behavior, workflow, release gate or default changed. All temporary Azure
+resources were deleted and deletion verified before this section was written.
+
+### Identity and least-privilege mapping
+
+The certification topology in `infra/main.bicep` / `e2e-azure.yml` has independent
+App A, App B and true-streaming apps, each with its own plan, sharing a storage
+account. A staged identity migration needs a distinct managed identity on **each**
+app; enabling one app's identity does not authorize the others.
+
+| Consumer | Identity settings / credential | Minimum built-in role and scope |
+| --- | --- | --- |
+| Host storage, A/B/streaming | Each app's system-assigned identity; `AzureWebJobsStorage__accountName=<account>` and `AzureWebJobsStorage__credential=managedidentity`; remove exact `AzureWebJobsStorage` setting | Storage Blob Data Owner on its host account, for host containers and function-key storage |
+| Flex deployment package, each app | `functionAppConfig.deployment.storage.authentication.type=SystemAssignedIdentity`; separate deployment container per app | Storage Blob Data Contributor on the pre-created deployment container |
+| Y1 external package download, each app | Private package URL in `WEBSITE_RUN_FROM_PACKAGE`; default system identity, optionally explicit `WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID=SystemAssigned` | Storage Blob Data Reader for package access; container scope is a practical assignment boundary |
+| A/B checkpoint writes and lease markers | Explicit Blob endpoint plus `DefaultAzureCredential`, not a lookup of the host connection string | Storage Blob Data Contributor on `langgraph-checkpoints` and `langgraph-locks` containers, for **both** identities |
+| True-streaming application | No checkpoint/lease backend wired in `examples/true_streaming_agent` | No application Blob role; host/deployment roles still apply |
+| Optional Platform thread records | `AZURE_TABLE_ENDPOINT` with the app's SDK credential | Storage Table Data Contributor on the pre-created table; not part of the native certification topology |
+| Optional host diagnostic Table events | Host identity | Storage Table Data Contributor on host storage; not exercised in these runs |
+
+On one shared account, the host's Blob Data Owner assignment subsumes deployment,
+checkpoint and lease permissions: redundant Contributor/Reader assignments do not
+reduce privilege. Separate host/application/package accounts would make the narrower
+roles meaningful, but were not provisioned or verified here. Blob Data Owner is a
+storage data role, **not** the subscription/resource-group Owner role. No Queue role
+is needed for the HTTP-only topology; Blob triggers or Durable extensions have
+additional requirements and are out of scope. Public storage endpoints are used;
+anonymous Blob access is disabled. Function keys do not establish thread ownership.
+
+### Compatibility boundary and staged migration
+
+Microsoft documents identity-based host storage on Functions v4 for both plans,
+with additional Consumption deployment constraints:
+
+- Flex supports managed-identity deployment storage without Azure Files. Existing
+  `infra/flex.bicep` already has `identityBasedStorage=false` by default; the true
+  branch selects identity host/deployment settings and disables Shared Key.
+- Linux Y1 uses host storage for remote-build artifacts. With identity host storage,
+  Microsoft requires an **external, ready-to-run package** instead of that remote-build
+  path. Azure Files content storage does not support MI; an app without Azure Files
+  or a separately assessed Key Vault compatibility path is needed. No fully keyless
+  Y1 external-package run was completed here.
+- Changing host settings is insufficient: `examples/e2e_app/function_app.py` reads
+  `os.environ["AzureWebJobsStorage"]` for its lease client, and `lock_graph.py` does
+  the same for its checkpointer. The outer exception handler can leave the baseline
+  graph running without registering `e2e_lock_agent`. Its requirements also omit
+  `azure-identity`. Both client seams and dependencies must gain an explicit opt-in
+  MI path before a two-app keyless smoke can certify checkpoint/lease behavior.
+- Preserve the current Y1 and optional Flex/Python 3.13 lanes while developing that
+  opt-in path. Pre-create both application containers, grant every app identity its
+  scoped roles, allow propagation, deploy the candidate wheel, require the complete
+  route inventory, then run native, two-app lock and true-streaming smoke. Do not
+  replace current gates or disable Shared Key on an existing deployment based on
+  these partial observations.
+
+The [production reference](production-reference.md) already records a
+successful MI Blob/lease run for **one Flex/Python 3.11 app using the published
+wheel**, including its limitations. That is prior evidence, not a candidate-wheel
+or three-app certification result for this issue.
+
+### Manual candidate experiments
+
+Source: clean `origin/main` at `7776a5bfa1eebe64fda44b73126d0fdfb1fc47e6`.
+Adapter `0.14.2` built with `uv build --wheel`, bundled under `wheels/` and referenced
+by local path in copied payload requirements. Wheel SHA-256:
+`fca98285bc97dd2929674e329f3343ba8eb3404a4512eceb2ab433102dd98be3`.
+Tools: Azure CLI 2.83.0, Bicep 0.41.2, Core Tools 4.8.0, uv 0.11.7.
+Core Tools detected local Python 3.10.12 and warned about the remote-version mismatch;
+the configured Azure versions below were not confirmed by a working runtime route.
+All groups used Korea Central, `purpose=1013-verify owner=opencode-temp`, Standard_LRS,
+no telemetry/model/database resources and no always-ready capacity.
+
+| Experiment | Accepted configuration and actual outcome |
+| --- | --- |
+| Flex setup attempt, 23:03 UTC | FC1, Python 3.13, 512 MB, max 40; provisioned in 68 s. Wrapper stopped before publish because the copied payload already contained `wheels/`. Deleted immediately; no runtime evidence. |
+| Flex native candidate, 23:06–23:10 UTC | Same configuration; provision 68 s. Account Shared Key false, public Blob false, TLS1_2; exactly one Blob Data Owner role, case-insensitive scope match **true**, app-principal match **true**. Identity-only host settings, deployment auth `SystemAssignedIdentity`. Remote Oryx build/upload accepted, publish exit 0 in 169 s (176 s after role inventory). **Zero indexed functions**, `/api/e2e/runtime` returned “Function host is not running.” Publisher's host-status response reported Running, host `4.1055.300.26527`, which did not prove indexing. Local pytest launch then failed because the worktree Hatch interpreter did not exist: **no tests ran**. Exact indexing failure was not captured; the connection-string client mismatch above is a separate code-confirmed migration blocker, not an established explanation for zero functions. |
+| Y1 boundary, 23:11–23:13 UTC | Linux Y1, Python 3.12, Functions v4; `az functionapp create --disable-app-insights true`. Provision/configuration 78 s; removed exact host connection string and Azure Files content settings, set MI host settings and Oryx build flags, disabled Shared Key. Account policy and role/principal/scope matches as above. `AzureWebJobsDashboard` remained in the setting-name inventory; its value was not inspected, so absence of every secret setting is **not** claimed. Core Tools rejected remote publish (exit 1, 5 s), saying the newly created app predates August 2019 and does not support remote build. Treat that misleading date as the actual CLI diagnostic, not the app's creation date or proof that Y1 rejects MI host settings. No indexing or HTTP smoke. |
+| Flex existing MI reference candidate, 23:17 UTC | Reused `production_persistent_agent`, fake model and Blob/identity wheel extras; FC1/Python 3.11, 512 MB, max 40. Provision 99 s; same verified role/policy/configuration. Core Tools could not find the newly created app, exit 1 in 2 s (8 s after role inventory). No publish, indexing or runtime smoke. Deleted immediately; no retries or privileges expanded. |
+
+Propagation is **not measured independently**: ARM role inventory proves assignments,
+not data-plane readiness. The successful Flex package upload shows deployment storage
+authorization worked by publication completion, at the recorded interval; no 403
+retry sequence or precise propagation delay was observed. No two-app contention,
+cross-app checkpoint round trip, true-streaming smoke, external-package Y1 smoke,
+runtime distribution inventory, scale-out, lease-loss injection or long-running
+workflow behavior was established. No latency, cost, fencing or exactly-once claim.
+
+### Verified cleanup
+
+Each experiment had an EXIT trap, synchronous `az group delete --yes`, followed by
+`az group wait --deleted`. All four groups were deleted within minutes. After **each**:
+
+```text
+az group exists -n <owned-group>: false
+az resource list --tag purpose=1013-verify --query '[].name': []
+az group list --query "[?starts_with(name,'DefaultResourceGroup-')].name": []
+```
+
+The default-group list was also empty before provisioning. Group deletion removed
+the apps/system identities, plans, accounts/containers and resource-scoped role
+assignments. No separately created Entra object or subscription-wide assignment.
+No unrelated resource group was modified or used for deployment.
+
+### Official references
+
+- [Identity host settings, roles, Consumption remote-build limitation](https://learn.microsoft.com/azure/azure-functions/manage-connections?tabs=host&pivots=functions-auth-identity)
+- [Package deployment by plan and MI external package access](https://learn.microsoft.com/azure/azure-functions/deployment-zip-push)
+- [Flex deployment authentication configuration](https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to#configure-deployment-settings)
+
+This record was moved here from the removed `managed_identity_storage` example README; the Managed Identity, SQLite, Postgres and Cosmos variants themselves have no real-host or Azure verification.

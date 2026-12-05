@@ -93,8 +93,7 @@ continue that thread, so put function keys or your own auth in front of it. The
 in-memory checkpointer lives inside one worker process and does **not**
 demonstrate cross-worker durability, restart survival or scale-out; those need a
 **shared** checkpoint store (see
-[`persistent_agent_blob_table`](../persistent_agent_blob_table/) and
-[`production_persistent_agent`](../production_persistent_agent/)).
+[`production_persistent_agent`](../production_persistent_agent/README.md#settings-variants)).
 
 ## Verify with curl
 

@@ -15,8 +15,6 @@ GRAPH_EXAMPLES: tuple[tuple[str, str], ...] = (
     ("platform_compat_sdk", "compiled_graph"),
     ("openapi_bridge", "compiled_graph"),
     ("tool_calling_agent", "compiled_graph"),
-    ("managed_identity_storage", "compiled_graph"),
-    ("cosmos_checkpoint_azure", "compiled_graph"),
     ("production_persistent_agent", "compiled_graph"),
     ("versioned_output_agent", "compiled_graph"),
     ("observability_app_insights", "compiled_graph"),
@@ -58,18 +56,14 @@ EXAMPLE_DIRS = (
     "azure_openai_agent",
     "conversation_memory",
     "platform_compat_sdk",
-    "persistent_agent_blob_table",
-    "managed_identity_storage",
     "openapi_bridge",
     "tool_calling_agent",
-    "cosmos_checkpoint_azure",
     "production_persistent_agent",
     "versioned_output_agent",
     "observability_app_insights",
     "service_bus_agent",
     "true_streaming_agent",
     "durable_async_agent",
-    "sqlite_checkpoint_local",
 )
 
 

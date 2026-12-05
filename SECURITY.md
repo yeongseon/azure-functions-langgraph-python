@@ -119,9 +119,7 @@ file/rule/normalized statement/occurrence, added date and reviewed-static classi
 `nosec` comments are inventoried exactly and scanned with `--ignore-nosec`;
 runtime source is not changed. Blanket/new/unlisted suppressions fail closed.
 Reviewed subprocess findings rely on controlled developer/CI PATH and explicit
-argv, not shell execution. The local SQLite `/tmp` sample is a code/config review
-finding until runtime impact is independently demonstrated: use a private path
-on shared machines; its local-only exception is not a production endorsement.
+argv, not shell execution.
 
 ### Adding or updating a Bandit approval
 
