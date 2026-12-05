@@ -118,10 +118,10 @@ def require_evidence(
         policy.require_dependencies(evidence.environment, dependencies)
     if case_id in {"parallel-send", "streaming-updates"} and level == "local-host":
         policy.require_host_provenance(evidence.environment)
-    if case_id == "streaming-updates" and artifact_lane is not None:
+    if case_id in {"streaming-updates", "parallel-send"} and artifact_lane is not None:
         if evidence.environment.get("artifact_lane") != artifact_lane:
-            raise RuntimeError("stream evidence artifact lane mismatch")
-        if artifact_lane == "candidate":
+            raise RuntimeError("evidence artifact lane mismatch")
+        if case_id == "streaming-updates" and artifact_lane == "candidate":
             policy.require_streaming_supplement(evidence.diagnostics, evidence.environment, level)
     if evidence.case_id == case_id and evidence.level == level and evidence.outcome == "blocked":
         raise BlockedEvidenceError(evidence.blocked_reason or "unspecified prerequisite missing")

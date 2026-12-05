@@ -63,7 +63,7 @@ def required_comparisons(case_id: str, level: str) -> set[str]:
     if case_id == "streaming-updates":
         expected |= {"unsupported_v3_rejected"}
         expected |= (
-            {"true_events"}
+            {"true_events", "unsupported_v3_true_rejected"}
             if level == "registered-handler"
             else {
                 "delivery_gate",
@@ -94,6 +94,7 @@ def require_streaming_supplement(
         expected["unsupported_v2_rejected"] = True
     if level == "registered-handler":
         expected["multi_mode_true_events"] = cases
+        expected["unsupported_v3_true_rejected"] = True
         if environment.get("langgraph") == "1.0.0":
             expected["unsupported_v2_true_rejected"] = True
     if diagnostics.get("supplemental_fake_model") != expected:
@@ -120,6 +121,10 @@ def require_host_provenance(environment: dict[str, str]) -> None:
         or not environment.get("cleanup")
         or not isinstance(worker, dict)
         or any(
+            not environment.get(name)
+            for name in ("python", "azure-functions-langgraph", "langgraph", "langgraph-prebuilt")
+        )
+        or any(
             worker.get(name) != value for name, value in environment.items() if name not in metadata
         )
     ):
@@ -145,6 +150,12 @@ def accepted_streaming_blocker(evidence: dict[str, JsonValue], dependencies: str
         }
         and evidence["inputs"] == STREAMING_INPUTS
         and isinstance(diagnostics, dict)
+        and diagnostics.get("http_v2_rejection")
+        == (
+            {"buffered": True, "true": True}
+            if evidence["level"] == "registered-handler"
+            else {"hosted": True}
+        )
         and diagnostics.get("stream_v2_probe")
         == [
             {"refine_topic": {"topic": "ice cream and cats"}},

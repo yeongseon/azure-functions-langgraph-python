@@ -401,7 +401,7 @@ def test_selected_roster_rejects_incomplete_or_drifted_evidence(
 
 @pytest.mark.parametrize(
     "mutation",
-    [None, "reason", "probe", "version", "lane", "comparisons", "inputs", "fingerprints"],
+    [None, "reason", "probe", "version", "lane", "comparisons", "inputs", "fingerprints", "http"],
 )
 def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
     parity: Any, tmp_path: Path, mutation: str | None
@@ -424,10 +424,11 @@ def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
             for value in ({"topic": "ice cream"}, {"topic": 7})
         ],
         diagnostics={
+            "http_v2_rejection": {"buffered": True, "true": True},
             "stream_v2_probe": [
                 {"refine_topic": {"topic": "ice cream and cats"}},
                 {"generate_joke": {"joke": "This is a joke about ice cream and cats"}},
-            ]
+            ],
         },
     )
     data["environment"]["langgraph"] = "1.0.0"
@@ -444,6 +445,8 @@ def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
         data["inputs"][0]["version"] = "v1"
     elif mutation == "fingerprints":
         data["fingerprints"] = {"native": "legacy-trace", "hosted": "legacy-trace"}
+    elif mutation == "http":
+        data["diagnostics"].pop("http_v2_rejection")
     (directory / "parity.json").write_text(json.dumps(data))
 
     complete = manifest_report(
