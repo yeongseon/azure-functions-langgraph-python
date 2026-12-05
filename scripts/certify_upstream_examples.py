@@ -25,6 +25,7 @@ if __name__ == "__main__":
             "official_langgraph_calculator",
             "official_langgraph_functional",
             "official_langgraph_interrupt",
+            "official_langgraph_interrupt_v3",
             "official_langgraph_streaming",
             "official_langgraph_parallel",
         ),

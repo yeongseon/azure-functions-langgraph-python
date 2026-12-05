@@ -1,4 +1,4 @@
-"""Deterministic fake graph that records every execution (no LLM, no network)."""
+"""Deterministic fake graph for the authorization demo; records every execution."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ class State(TypedDict):
     internal_note: str
 
 
-# Every time the node body runs it appends here, so a test (or demo.py) can prove
+# Every time the node body runs it appends here, so a test (or authz_demo.py) can prove
 # whether a request reached graph execution.
 EXECUTIONS: list[str] = []
 

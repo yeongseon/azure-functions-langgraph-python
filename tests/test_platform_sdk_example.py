@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from azure_functions_langgraph import LangGraphApp
+from tests.example_imports import load_example_file
 from tests.test_sdk_compat import _make_sdk_client
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,3 +79,26 @@ def test_sdk_example_links_adoption_contracts_before_local_setup() -> None:
         "../../COMPATIBILITY.md#sdk-feature-support-matrix",
         "../../docs/adapter-reference.md#sdk-adoption-checklist",
     }
+
+
+def test_same_thread_continues_and_distinct_thread_is_isolated() -> None:
+    # Given: the notebook graph behind the real SDK-to-Functions transport bridge
+    graph = load_example_file(EXAMPLE_DIR / "notebook_graph.py", "_thread_isolation_graph")
+    app = LangGraphApp(platform_compat=True)
+    app.register(graph=graph.notebook_graph, name="notebook_agent")
+    demo = load_example_file(EXAMPLE_DIR / "isolation_client.py", "_thread_isolation_client")
+
+    # When: thread A runs twice and thread B once
+    values = demo.run_demo(_make_sdk_client(app.function_app))
+
+    # Then: the repeated thread continues; the other thread sees none of its state
+    assert values["thread_a"]["notes"] == ["alpha-1", "alpha-2"]
+    assert values["thread_a"]["turns"] == 2
+    assert values["thread_b"]["notes"] == ["beta-1"]
+    assert values["thread_b"]["turns"] == 1
+
+
+def test_isolation_readme_states_limits() -> None:
+    readme = (EXAMPLE_DIR / "README.md").read_text(encoding="utf-8")
+    assert "not authenticated ownership" in readme
+    assert "cross-worker" in readme

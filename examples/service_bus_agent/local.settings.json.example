@@ -4,6 +4,7 @@
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
     "FUNCTIONS_WORKER_RUNTIME": "python",
     "ServiceBusConnection": "Endpoint=sb://<namespace>.servicebus.windows.net/;SharedAccessKeyName=<policy>;SharedAccessKey=<key>",
-    "SERVICE_BUS_QUEUE_NAME": "langgraph-jobs"
+    "SERVICE_BUS_QUEUE_NAME": "langgraph-jobs",
+    "SERVICE_BUS_SESSIONS": "false"
   }
 }

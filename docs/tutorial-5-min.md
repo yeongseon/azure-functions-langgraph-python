@@ -154,9 +154,8 @@ curl -sN -X POST http://localhost:7071/api/graphs/simple_agent/stream \
   -d '{"input": {"messages": [{"role": "human", "content": "World"}], "greeting": ""}}'
 ```
 
-> The bundled [`examples/local_curl/`](../examples/local_curl/) scripts wrap these
-> same calls (`./health.sh`, `./invoke.sh`, `./stream.sh`) and also work against a
-> deployed app via `BASE=` and `FUNCTION_KEY=`.
+> The [`simple_agent` README](../examples/simple_agent/#against-a-deployed-function-app)
+> shows these same calls against a deployed app via `BASE=` and `FUNCTION_KEY=`.
 
 That's the local loop — **compile a graph → expose as HTTP → run → call** — in
 under 5 minutes.
