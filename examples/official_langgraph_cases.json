@@ -46,8 +46,8 @@
       "status": "unverified",
       "evidence": [],
       "issues": [1111, 1112, 1117],
-      "runner": "Not an existing --examples choice. Under #1111/#1112, add installed-wheel app/requirements, baseline and handler comparison plus a scenario host probe preserving agent/tools/model. Keep custom tool_calling_agent OpenAPI tests; fake-provider runs must be separate.",
-      "limitations": ["No original-provider, installed-wheel, host or Azure execution claimed here; credentials/provider authorization not exercised.", "Conditional routing is reused for graph-control coverage; structured output is not selected."]
+      "runner": "--parity --examples official_langgraph_calculator in the existing installed-wheel certifier (published and candidate CI rosters, both dependency lanes) runs the retained original graph with a deterministic fake CalculatorModel substitution; this is substituted-partial regression evidence, never original Anthropic parity. Original-provider execution stays unverified pending authorized credentials (#1112). Keep custom tool_calling_agent OpenAPI tests; fake-provider runs must stay separate.",
+      "limitations": ["No original-provider, local-host or Azure execution claimed; only the fake-model installed-handler lane runs in CI. Credentials/provider authorization not exercised.", "Conditional routing is reused for graph-control coverage; structured output is not selected."]
     },
     {
       "id": "conversation-postgres",
