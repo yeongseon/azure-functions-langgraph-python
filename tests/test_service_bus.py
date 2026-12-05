@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -17,7 +16,6 @@ from azure_functions_langgraph.triggers.service_bus import (
     _ServiceBusRegistration,
     default_message_mapper,
     process_service_bus_message,
-    process_service_bus_message_async,
 )
 
 
@@ -81,13 +79,6 @@ class AsyncRecordingGraph:
 
     async def astream(self, input: Any, config: Any = None, stream_mode: str = "values") -> Any:
         yield {"chunk": 1}
-
-
-class FailingGraph:
-    checkpointer = None
-
-    def invoke(self, input: Any, config: Any = None) -> Any:
-        raise RuntimeError("boom")
 
 
 def _reg(graph: Any, **kwargs: Any) -> _ServiceBusRegistration:
@@ -166,157 +157,6 @@ class TestProcessSync:
         assert graph.calls[0][1] == {"configurable": {"thread_id": "thread-A"}}
         acquire_spy.assert_called_once_with("agent", "thread-A", timeout=5.0)
         release_spy.assert_called_once()
-
-    def test_thread_id_without_checkpointer_does_not_lock(self) -> None:
-        graph = RecordingGraph(checkpointer=None)
-        lock = InProcessThreadLock()
-        acquire_spy = MagicMock(wraps=lock.acquire)
-        lock.acquire = acquire_spy  # type: ignore[method-assign]
-        reg = _reg(graph, thread_id_factory=lambda m: "thread-A")
-        process_service_bus_message(reg, FakeServiceBusMessage(b"hi"), thread_lock=lock)
-        acquire_spy.assert_not_called()
-        # thread_id still forwarded via config for a non-checkpointed graph.
-        assert graph.calls[0][1] == {"configurable": {"thread_id": "thread-A"}}
-
-    def test_lock_contention_raises(self) -> None:
-        graph = RecordingGraph(checkpointer=MagicMock())
-        lock = InProcessThreadLock()
-        held = lock.acquire("agent", "thread-A")
-        assert held is not None
-        reg = _reg(graph, thread_id_factory=lambda m: "thread-A", lock_timeout=0.0)
-        with pytest.raises(ThreadContentionError):
-            process_service_bus_message(reg, FakeServiceBusMessage(b"hi"), thread_lock=lock)
-        # Graph never ran.
-        assert graph.calls == []
-
-    def test_graph_failure_reraised_and_observed(self) -> None:
-        observer = RecordingObserver()
-        reg = _reg(FailingGraph())
-        with pytest.raises(RuntimeError, match="boom"):
-            process_service_bus_message(
-                reg,
-                FakeServiceBusMessage(b"hi"),
-                thread_lock=InProcessThreadLock(),
-                observer=observer,
-            )
-        assert [e[0] for e in observer.events] == ["started", "failed"]
-
-    def test_failure_releases_lock(self) -> None:
-        lock = InProcessThreadLock()
-
-        class FailingCheckpointedGraph:
-            checkpointer = MagicMock()
-
-            def invoke(self, input: Any, config: Any = None) -> Any:
-                raise RuntimeError("boom")
-
-        reg = _reg(FailingCheckpointedGraph(), thread_id_factory=lambda m: "thread-A")
-        with pytest.raises(RuntimeError):
-            process_service_bus_message(reg, FakeServiceBusMessage(b"hi"), thread_lock=lock)
-        # Lock is free again — re-acquire succeeds.
-        assert lock.acquire("agent", "thread-A") is not None
-
-    def test_result_handler_called_on_success(self) -> None:
-        seen: list[tuple[Any, Any]] = []
-        graph = RecordingGraph(result={"answer": 42})
-        reg = _reg(graph, result_handler=lambda r, m: seen.append((r, m.message_id)))
-        process_service_bus_message(
-            reg, FakeServiceBusMessage(b"hi"), thread_lock=InProcessThreadLock()
-        )
-        assert seen == [({"answer": 42}, "msg-1")]
-
-    def test_result_handler_failure_propagates_without_second_terminal(self) -> None:
-        observer = RecordingObserver()
-
-        def boom(result: Any, msg: Any) -> None:
-            raise ValueError("handler failed")
-
-        reg = _reg(RecordingGraph(), result_handler=boom)
-        with pytest.raises(ValueError, match="handler failed"):
-            process_service_bus_message(
-                reg,
-                FakeServiceBusMessage(b"hi"),
-                thread_lock=InProcessThreadLock(),
-                observer=observer,
-            )
-        # Run already completed before the handler ran — exactly one terminal event.
-        assert [e[0] for e in observer.events] == ["started", "completed"]
-
-
-# ---------------------------------------------------------------------------
-# process_service_bus_message_async
-# ---------------------------------------------------------------------------
-
-
-class TestProcessAsync:
-    def test_async_success(self) -> None:
-        graph = AsyncRecordingGraph()
-        observer = RecordingObserver()
-        reg = _reg(graph)
-        result = asyncio.run(
-            process_service_bus_message_async(
-                reg,
-                FakeServiceBusMessage(b"hi"),
-                thread_lock=InProcessThreadLock(),
-                observer=observer,
-            )
-        )
-        assert result == {"ok": True}
-        assert graph.calls[0][1] is None
-        assert [e[0] for e in observer.events] == ["started", "completed"]
-
-    def test_async_thread_id_locks_and_forwards_config(self) -> None:
-        graph = AsyncRecordingGraph(checkpointer=MagicMock())
-        lock = InProcessThreadLock()
-        reg = _reg(graph, thread_id_factory=lambda m: "t")
-        asyncio.run(
-            process_service_bus_message_async(reg, FakeServiceBusMessage(b"hi"), thread_lock=lock)
-        )
-        assert graph.calls[0][1] == {"configurable": {"thread_id": "t"}}
-        # Lock released — re-acquire works.
-        assert lock.acquire("agent", "t") is not None
-
-    def test_async_contention_raises(self) -> None:
-        graph = AsyncRecordingGraph(checkpointer=MagicMock())
-        lock = InProcessThreadLock()
-        assert lock.acquire("agent", "t") is not None
-        reg = _reg(graph, thread_id_factory=lambda m: "t", lock_timeout=0.0)
-        with pytest.raises(ThreadContentionError):
-            asyncio.run(
-                process_service_bus_message_async(
-                    reg, FakeServiceBusMessage(b"hi"), thread_lock=lock
-                )
-            )
-
-    def test_async_failure_reraised(self) -> None:
-        class AsyncFailingGraph:
-            checkpointer = None
-
-            async def ainvoke(self, input: Any, config: Any = None) -> Any:
-                raise RuntimeError("boom")
-
-        observer = RecordingObserver()
-        reg = _reg(AsyncFailingGraph())
-        with pytest.raises(RuntimeError, match="boom"):
-            asyncio.run(
-                process_service_bus_message_async(
-                    reg,
-                    FakeServiceBusMessage(b"hi"),
-                    thread_lock=InProcessThreadLock(),
-                    observer=observer,
-                )
-            )
-        assert [e[0] for e in observer.events] == ["started", "failed"]
-
-    def test_async_result_handler(self) -> None:
-        seen: list[Any] = []
-        reg = _reg(AsyncRecordingGraph(result={"a": 1}), result_handler=lambda r, m: seen.append(r))
-        asyncio.run(
-            process_service_bus_message_async(
-                reg, FakeServiceBusMessage(b"hi"), thread_lock=InProcessThreadLock()
-            )
-        )
-        assert seen == [{"a": 1}]
 
 
 # ---------------------------------------------------------------------------

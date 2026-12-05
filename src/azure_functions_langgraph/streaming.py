@@ -38,7 +38,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Collection, Iterable, Sequence
 import dataclasses
 from dataclasses import dataclass, field
 import json
@@ -50,7 +50,7 @@ import warnings
 import azure.functions as func
 from langchain_core.messages import BaseMessage
 from langgraph.types import Command
-from pydantic import JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from azure_functions_langgraph._execution_plan import (
     LOCK_ACQUIRE_FAILED_DETAIL,
@@ -70,6 +70,7 @@ from azure_functions_langgraph._execution_plan import (
 )
 from azure_functions_langgraph._handlers import _serialize_graph_output
 from azure_functions_langgraph._json import (
+    dumps,
     dumps_native_invoke,
     dumps_native_stream,
     encode_interrupts,
@@ -256,6 +257,34 @@ def _validate_request(
     if rejection is not None:
         return _JsonError(rejection.status, rejection.detail)
     return request
+
+
+def _inspect_default(value: Any) -> Any:
+    """Expose every container Pydantic's JSON dump expands to the finite check.
+
+    Pydantic expands any sized collection (set, frozenset, deque, ...), while the shared fallback
+    would stringify it before finiteness is checked. One-shot iterators (generators, iterators,
+    ``map``) are NOT inspected because consuming them would change the output; Pydantic expands
+    them during final encoding, so a non-finite value inside one is still rewritten to ``null``
+    (known limit; LangGraph state normally holds materialized values). Other values defer to the
+    shared fallback.
+    """
+    if isinstance(value, Collection) and not isinstance(
+        value, (str, bytes, bytearray, BaseModel, BaseMessage)
+    ):
+        return list(value)
+    return json.loads(dumps(value))
+
+
+def _finite_invoke_output(output: Any) -> Any:
+    """Dump with Pydantic's JSON encoding after rejecting NaN/Infinity as classic invoke does.
+
+    Pydantic's JSON modes rewrite non-finite floats to ``null`` (also inside nested models), so
+    the Python-mode dump is checked with ``json.dumps(allow_nan=False)`` first.
+    """
+    response = InvokeResponse(output=output)
+    json.dumps(response.model_dump(mode="python"), default=_inspect_default, allow_nan=False)
+    return json.loads(response.model_dump_json())["output"]
 
 
 def _extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -999,7 +1028,7 @@ class StreamingLangGraphApp:
                 content={
                     "output": encode_interrupts(
                         output,
-                        json.loads(InvokeResponse(output=output).model_dump_json())["output"],
+                        _finite_invoke_output(output),
                     )
                 },
                 status_code=200,

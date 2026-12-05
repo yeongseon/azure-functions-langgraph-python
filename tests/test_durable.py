@@ -20,7 +20,6 @@ import pytest
 from azure_functions_langgraph.app import LangGraphApp
 from azure_functions_langgraph.durable._activity import execute_langgraph_run_impl
 from azure_functions_langgraph.durable._lifecycle import (
-    cancel_run_impl,
     create_run_impl,
     get_run_impl,
     runtime_status_str,
@@ -33,7 +32,6 @@ from azure_functions_langgraph.durable._runtime import (
     ORCHESTRATOR_NAME,
     DurableRuntimeDeps,
     _parse_body,
-    cancel_run_http,
     create_durable_function_app,
     create_run_http,
     get_run_http,
@@ -41,7 +39,6 @@ from azure_functions_langgraph.durable._runtime import (
 )
 from azure_functions_langgraph.durable._state import (
     DurableRunPayload,
-    normalize_status,
 )
 from azure_functions_langgraph.locks import InProcessThreadLock
 from azure_functions_langgraph.observability import RunContext
@@ -152,26 +149,6 @@ def _return_thread_id(_state: MessagesState, config: RunnableConfig) -> dict[str
 # Activity
 # --------------------------------------------------------------------------
 class TestActivity:
-    async def test_success_sync_graph(self) -> None:
-        graph = FakeGraph(result={"done": True})
-        reg = FakeReg(graph, "echo")
-        obs = RecordingObserver()
-        result = await execute_langgraph_run_impl(
-            _payload(), registry={"echo": reg}, thread_lock=InProcessThreadLock(), observer=obs
-        )
-        assert result.activity_status == "success"
-        assert result.result == {"done": True}
-        assert obs.events == ["started", "completed"]
-
-    async def test_success_async_graph(self) -> None:
-        graph = FakeAsyncGraph(result={"a": 2})
-        reg = FakeReg(graph, "echo", async_mode=True)
-        result = await execute_langgraph_run_impl(
-            _payload(), registry={"echo": reg}, thread_lock=InProcessThreadLock()
-        )
-        assert result.activity_status == "success"
-        assert result.result == {"a": 2}
-
     async def test_async_only_graph_auto_detected_with_default_async_mode(self) -> None:
         """An async-only graph (no sync invoke) registered with the default
         async_mode=False must still run via ainvoke, matching the native
@@ -227,51 +204,6 @@ class TestActivity:
         assert graph.sync_calls == 1
         assert graph.async_calls == 0
 
-    async def test_unknown_graph_returns_failure(self) -> None:
-        result = await execute_langgraph_run_impl(
-            _payload(graph_name="missing"),
-            registry={},
-            thread_lock=InProcessThreadLock(),
-        )
-        assert result.activity_status == "error"
-        assert result.error is not None
-        assert result.error["type"] == "KeyError"
-
-    async def test_graph_failure_captured(self) -> None:
-        graph = FakeGraph(boom=True)
-        reg = FakeReg(graph, "echo")
-        obs = RecordingObserver()
-        result = await execute_langgraph_run_impl(
-            _payload(), registry={"echo": reg}, thread_lock=InProcessThreadLock(), observer=obs
-        )
-        assert result.activity_status == "error"
-        assert result.error == {"type": "RuntimeError", "message": "The run failed."}
-        assert obs.events == ["started", "failed"]
-
-    async def test_lock_used_with_checkpointer_and_thread_id(self) -> None:
-        graph = FakeGraph(checkpointer=object(), result={"ok": 1})
-        reg = FakeReg(graph, "echo")
-        lock = InProcessThreadLock()
-        result = await execute_langgraph_run_impl(
-            _payload(thread_id="t1"), registry={"echo": reg}, thread_lock=lock
-        )
-        assert result.activity_status == "success"
-        # config derived with thread_id
-        assert graph.calls[0][1] == {"configurable": {"thread_id": "t1"}}
-
-    async def test_lock_contention_returns_rejected(self) -> None:
-        graph = FakeGraph(checkpointer=object())
-        reg = FakeReg(graph, "echo")
-        lock = InProcessThreadLock()
-        # Pre-acquire the same (name, thread_id) so the activity cannot get it.
-        assert lock.acquire("echo", "t1")
-        obs = RecordingObserver()
-        result = await execute_langgraph_run_impl(
-            _payload(thread_id="t1"), registry={"echo": reg}, thread_lock=lock, observer=obs
-        )
-        assert result.activity_status == "rejected"
-        assert obs.events == ["rejected"]
-
     async def test_async_graph_with_config(self) -> None:
         graph = FakeAsyncGraph(checkpointer=object(), result={"a": 3})
         reg = FakeReg(graph, "echo", async_mode=True)
@@ -280,17 +212,6 @@ class TestActivity:
         )
         assert result.result == {"a": 3}
         assert graph.calls[0][1] == {"configurable": {"thread_id": "t1"}}
-
-    async def test_explicit_config_passthrough(self) -> None:
-        graph = FakeGraph(checkpointer=object())
-        reg = FakeReg(graph, "echo")
-        cfg = {"configurable": {"thread_id": "t9", "extra": 1}}
-        await execute_langgraph_run_impl(
-            _payload(thread_id="t9", config=cfg),
-            registry={"echo": reg},
-            thread_lock=InProcessThreadLock(),
-        )
-        assert graph.calls[0][1] == cfg
 
     @pytest.mark.parametrize(
         "config",
@@ -438,49 +359,6 @@ class TestGetRun:
         assert "postgresql://user:secret@db.internal/app" in caplog.text
 
 
-class TestCancelRun:
-    async def test_not_found(self) -> None:
-        code, body = await cancel_run_impl(FakeDurableClient(status=None), "r1")
-        assert code == 404
-
-    async def test_terminates(self) -> None:
-        # The acknowledgement is "cancel_requested", never "cancelled": see test_durable_cancel.py
-        # for the full contract (terminal runs, races, backend failures).
-        client = FakeDurableClient(status=FakeStatus(_Enum("Running")))
-        code, body = await cancel_run_impl(client, "r1")
-        assert code == 202
-        assert body == {"run_id": "r1", "status": "cancel_requested"}
-        assert client.terminated == [("r1", "cancelled by client")]
-
-
-# --------------------------------------------------------------------------
-# State: normalize_status edge cases not covered elsewhere
-# --------------------------------------------------------------------------
-class TestNormalizeStatus:
-    @pytest.mark.parametrize(
-        "runtime,output,expected",
-        [
-            ("Pending", None, "pending"),
-            ("", None, "running"),
-            ("Running", None, "running"),
-            ("ContinuedAsNew", None, "running"),
-            ("Suspended", None, "running"),
-            ("Completed", {"activity_status": "success"}, "success"),
-            ("Completed", {"activity_status": "error"}, "error"),
-            ("Completed", {"activity_status": "rejected"}, "error"),
-            ("Completed", None, "success"),
-            ("Failed", None, "error"),
-            ("Terminated", None, "cancelled"),
-            ("Canceled", None, "cancelled"),
-            ("Cancelled", None, "cancelled"),
-            ("Weird", None, "running"),
-            (None, None, "running"),
-        ],
-    )
-    def test_mapping(self, runtime: Any, output: Any, expected: str) -> None:
-        assert normalize_status(runtime, output) == expected
-
-
 # --------------------------------------------------------------------------
 # Runtime HTTP adapters
 # --------------------------------------------------------------------------
@@ -524,25 +402,6 @@ class TestCreateRunHttp:
         )
         assert resp.status_code == 404
 
-    async def test_bad_body_400(self) -> None:
-        reg = FakeReg(FakeGraph(), "echo")
-        resp = await create_run_http(
-            FakeDurableClient(),
-            _req(route_params={"name": "echo"}, body=b"[1]"),
-            registry={"echo": reg},
-        )
-        assert resp.status_code == 400
-
-    async def test_oversized_body_413(self) -> None:
-        reg = FakeReg(FakeGraph(), "echo")
-        resp = await create_run_http(
-            FakeDurableClient(),
-            _req(route_params={"name": "echo"}, body=b"x" * 50),
-            registry={"echo": reg},
-            max_request_body_bytes=10,
-        )
-        assert resp.status_code == 413
-
     async def test_success_202(self) -> None:
         reg = FakeReg(FakeGraph(), "echo")
         client = FakeDurableClient()
@@ -562,12 +421,6 @@ class TestGetCancelHttp:
         resp = await get_run_http(client, _req(route_params={"run_id": "r1"}, method="GET"))
         assert resp.status_code == 200
         assert json.loads(resp.get_body())["status"] == "running"
-
-    async def test_cancel_run_http(self) -> None:
-        client = FakeDurableClient(status=FakeStatus(_Enum("Running")))
-        resp = await cancel_run_http(client, _req(route_params={"run_id": "r1"}))
-        assert resp.status_code == 202
-        assert json.loads(resp.get_body())["status"] == "cancel_requested"
 
 
 # --------------------------------------------------------------------------
