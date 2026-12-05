@@ -1,4 +1,4 @@
-"""Async agent example: serve a graph through the async invoke/stream path.
+"""Async-mode graph for the versioned_output_agent example (async invoke/stream path).
 
 This example demonstrates the **native async execution surface** (issue #422).
 The graph's nodes are ``async def`` coroutines, and the app registers the graph
@@ -23,15 +23,13 @@ Requirements::
 Usage::
 
     # In your function_app.py
-    from graph import compiled_graph
+    from async_graph import compiled_graph
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any
-
-from typing import TypedDict
+from typing import Any, TypedDict
 
 # ------------------------------------------------------------------
 # 1. Define state
@@ -86,4 +84,4 @@ except ImportError:
     raise ImportError(
         "langgraph is required for this example. "
         "Install it with: pip install 'langgraph>=1.1' langchain-core"
-    )
+    ) from None
