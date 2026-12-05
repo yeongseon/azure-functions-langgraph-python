@@ -20,7 +20,6 @@ import pytest
 from azure_functions_langgraph.app import LangGraphApp
 from azure_functions_langgraph.durable._activity import execute_langgraph_run_impl
 from azure_functions_langgraph.durable._lifecycle import (
-    cancel_run_impl,
     create_run_impl,
     get_run_impl,
     runtime_status_str,
@@ -33,7 +32,6 @@ from azure_functions_langgraph.durable._runtime import (
     ORCHESTRATOR_NAME,
     DurableRuntimeDeps,
     _parse_body,
-    cancel_run_http,
     create_durable_function_app,
     create_run_http,
     get_run_http,
@@ -361,21 +359,6 @@ class TestGetRun:
         assert "postgresql://user:secret@db.internal/app" in caplog.text
 
 
-class TestCancelRun:
-    async def test_not_found(self) -> None:
-        code, body = await cancel_run_impl(FakeDurableClient(status=None), "r1")
-        assert code == 404
-
-    async def test_terminates(self) -> None:
-        # The acknowledgement is "cancel_requested", never "cancelled": see test_durable_cancel.py
-        # for the full contract (terminal runs, races, backend failures).
-        client = FakeDurableClient(status=FakeStatus(_Enum("Running")))
-        code, body = await cancel_run_impl(client, "r1")
-        assert code == 202
-        assert body == {"run_id": "r1", "status": "cancel_requested"}
-        assert client.terminated == [("r1", "cancelled by client")]
-
-
 # --------------------------------------------------------------------------
 # Runtime HTTP adapters
 # --------------------------------------------------------------------------
@@ -438,12 +421,6 @@ class TestGetCancelHttp:
         resp = await get_run_http(client, _req(route_params={"run_id": "r1"}, method="GET"))
         assert resp.status_code == 200
         assert json.loads(resp.get_body())["status"] == "running"
-
-    async def test_cancel_run_http(self) -> None:
-        client = FakeDurableClient(status=FakeStatus(_Enum("Running")))
-        resp = await cancel_run_http(client, _req(route_params={"run_id": "r1"}))
-        assert resp.status_code == 202
-        assert json.loads(resp.get_body())["status"] == "cancel_requested"
 
 
 # --------------------------------------------------------------------------
