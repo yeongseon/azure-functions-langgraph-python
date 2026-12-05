@@ -254,6 +254,9 @@ integration, the OpenTelemetry distro, or an OTLP exporter).
 pip install "azure-functions-langgraph[otel]" "opentelemetry-sdk>=1.20,<2"
 ```
 
+To use it, replace the `LoggingRunObserver()` wiring in this example's
+`function_app.py` with the snippet below (it is not shipped as a runnable variant):
+
 ```python
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -269,7 +272,7 @@ trace.set_tracer_provider(provider)
 langgraph_app = LangGraphApp(observer=OTelRunObserver())
 ```
 
-With the console exporter, `func start` prints spans such as
+After that replacement, with the console exporter, `func start` prints spans such as
 `{"name": "langgraph.run.invoke", "status": {"status_code": "OK"}, ...}`; a
 malformed request yields `"langgraph.status": "rejected"` and
 `"langgraph.reject_reason": "invalid_request"` with `StatusCode.ERROR`.

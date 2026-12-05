@@ -41,8 +41,9 @@ point, and keep their paths stable because workflows and tests reference them.
 
 ## Consolidated examples (old paths)
 
-These directories were merged into a retained example; the links below keep old
-URLs resolvable.
+These directories were merged into a retained example and deleted. Old GitHub
+URLs for them no longer resolve (GitHub does not redirect deleted paths); use the
+replacement locations below.
 
 | Old path | Now in |
 | --- | --- |

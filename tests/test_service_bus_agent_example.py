@@ -63,3 +63,31 @@ def test_function_app_defaults_to_plain_queue_trigger(monkeypatch: pytest.Monkey
     reg = module.langgraph_app._sb_registrations["service_bus_agent"]
     assert reg.session is False
     assert reg.queue_name == "langgraph-jobs"
+
+
+def test_deployed_session_variant_accumulates_state_per_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from azure_functions_langgraph.locks import InProcessThreadLock
+    from azure_functions_langgraph.triggers.service_bus import process_service_bus_message
+
+    monkeypatch.setenv("ServiceBusConnection", "offline-binding-setting")
+    monkeypatch.setenv("SERVICE_BUS_SESSIONS", "true")
+    module = load_example_file(EXAMPLE_DIR / "function_app.py", "_examples_sb_deployed_sessions")
+    demo = load_example_file(EXAMPLE_DIR / "session_demo.py", "_examples_sb_deployed_demo")
+    reg = module.langgraph_app._sb_registrations["service_bus_agent"]
+    lock = InProcessThreadLock()
+
+    demo_msg = demo.message
+    process_service_bus_message(
+        reg, demo_msg("a", session_id="s1", message_id="1"), thread_lock=lock
+    )
+    second = process_service_bus_message(
+        reg, demo_msg("b", session_id="s1", message_id="2"), thread_lock=lock
+    )
+    other = process_service_bus_message(
+        reg, demo_msg("c", session_id="s2", message_id="3"), thread_lock=lock
+    )
+
+    assert second == {"seen": ["a", "b"], "turns": 2}
+    assert other == {"seen": ["c"], "turns": 1}

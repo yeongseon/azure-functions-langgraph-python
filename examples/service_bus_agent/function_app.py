@@ -39,8 +39,17 @@ sessions_enabled = os.environ.get("SERVICE_BUS_SESSIONS", "").strip().lower() in
 
 langgraph_app = LangGraphApp()
 
+# The session variant registers the checkpointed counter graph so that messages sharing a
+# session id accumulate state; the default variant keeps the plain graph.
+if sessions_enabled:
+    from session_demo import build_graph
+
+    served_graph = build_graph()
+else:
+    served_graph = compiled_graph
+
 langgraph_app.register_service_bus(
-    graph=compiled_graph,
+    graph=served_graph,
     name="service_bus_agent",
     connection="ServiceBusConnection",
     queue_name=os.environ.get("SERVICE_BUS_QUEUE_NAME", "langgraph-jobs"),

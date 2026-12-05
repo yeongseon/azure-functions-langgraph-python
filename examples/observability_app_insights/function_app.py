@@ -5,8 +5,8 @@ package's built-in, dependency-free
 :class:`~azure_functions_langgraph.observability.LoggingRunObserver` (issue
 #407).
 
-Unlike ``examples/run_observer/`` — which shows how to *write your own*
-:class:`RunObserver` — this example uses the observer that ships **inside** the
+Unlike the README sections on writing your own :class:`RunObserver` or wiring
+``OTelRunObserver``, this example uses the observer that ships **inside** the
 package. You wire it once and Azure Functions' native Application Insights
 integration picks up the structured log records automatically; the ``README.md``
 next to this file shows the KQL queries that turn those records into
