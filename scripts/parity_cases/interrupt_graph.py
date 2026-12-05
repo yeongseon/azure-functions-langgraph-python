@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 import hashlib
 import importlib
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -12,8 +14,11 @@ from types import ModuleType
 from typing import Final
 from uuid import UUID
 
+import azure.functions as func
 from langchain_core.callbacks import BaseCallbackHandler
 from pydantic import JsonValue
+
+from azure_functions_langgraph import LangGraphApp
 
 SOURCE: Final = Path(__file__).resolve().parents[1] / "upstream_baselines/interrupt-original.txt"
 DRIVER: Final = '\nconfig = {"configurable"'
@@ -55,6 +60,48 @@ def load_graph() -> tuple[ModuleType, NodeTrace]:
 
 def source_hash() -> str:
     return hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+
+
+def handler_transport() -> Callable[[str, dict[str, JsonValue]], tuple[int, str]]:
+    module, trace = load_graph()
+    app = LangGraphApp(authorize=lambda context: context.thread_id != "stream-forbidden")
+    app.register(graph=module.graph, name="parity")
+    handlers = {
+        function.get_function_name(): function.get_user_function()
+        for function in app.function_app.get_functions()
+    }
+
+    def call(operation: str, payload: dict[str, JsonValue]) -> tuple[int, str]:
+        if operation == "trace":
+            return 200, json.dumps(
+                {
+                    **trace.entries,
+                    "interrupt_ids": {
+                        thread: [
+                            item.id
+                            for task in module.graph.get_state(
+                                {"configurable": {"thread_id": thread}}
+                            ).tasks
+                            for item in task.interrupts
+                        ]
+                        for thread in ("approval-true", "approval-false", "stream-v1", "stream-v2")
+                    },
+                }
+            )
+        thread = str(payload.get("thread_id", ""))
+        state = operation == "state"
+        response = handlers[f"aflg_parity_{operation}"](
+            func.HttpRequest(
+                method="GET" if state else "POST",
+                url=f"/{operation}",
+                headers={"Content-Type": "application/json"},
+                route_params={"thread_id": thread},
+                body=b"" if state else json.dumps(payload).encode(),
+            )
+        )
+        return response.status_code, response.get_body().decode()
+
+    return call
 
 
 def stage(app: Path) -> None:
