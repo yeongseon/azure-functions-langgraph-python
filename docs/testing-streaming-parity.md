@@ -60,9 +60,29 @@ delivery proof, not a latency benchmark or production throughput claim.
 
 The report requires `parity.json`, `local-host.json` **and**
 `local-host-true.json` when the host is requested, distinct transport labels,
-complete passing comparisons and matching native/hosted fingerprints. Missing,
-malformed, incomplete, reordered, changed or failed evidence never passes.
-Tests mutate event names, payloads, ordering, errors and terminal/missing frames.
+complete passing comparisons and matching native/hosted fingerprints on the current
+dependency lane. On minimum LangGraph 1.0.0, the aggregate accepts only the exact
+probe-backed **blocked updates/v2** report in all three files; both host reports
+must separately pass `legacy_v1_delivery`. This is accepted blocker accounting,
+not passing v2 parity. Candidate reports additionally require every supplemental
+implicit/v1 scenario, explicit v2 rejection, and v3 rejection on both transports.
+Current candidate reports also require the supplemental v2 scenarios. The
+published lane retains its baseline scope, not the candidate supplement.
+Even a published minimum blocker must record successful HTTP v2 rejection:
+`http_v2_rejection` contains separate `buffered` and `true` results in the handler
+report, and a `hosted` result in each host report. Native lack of v2 support never
+permits skipping HTTP execution or accepting a silently downgraded response.
+Missing, malformed, incomplete, reordered, changed or failed evidence never passes.
+Tests mutate event names, payloads, ordering, errors, terminal/missing frames and
+unterminated trailing frames, including partial frames after a valid end.
+
+Supplemental expectations come from the nested fixture, independently of matching
+native/HTTP traces: requested modes must be present where the graph emits them,
+child namespaces must survive when subgraphs are enabled, and message scenarios
+must retain both split tool-call chunks. The custom writer is in the child, so an
+unbound request without `subgraphs` exposes only the parent update, not custom
+events. Explicit v2 requires `type/ns/data` envelopes even if both traces regress
+to the same legacy shape. These fake-model checks are not provider or tool execution.
 
 ## Unsupported and not covered
 
@@ -80,7 +100,12 @@ remains separate and untouched. No transport redesign or support-tier promotion.
 
 ## Recorded local evidence
 
-On 2026-12-03, candidate wheel **0.15.0**, Python **3.11.15**, Core Tools
+The [candidate 0.16.0 record](testing.md#streaming-and-send-candidate-evidence-2026-12-05)
+is the current recorded evidence for streaming and Send. It distinguishes current
+v2 parity from minimum blocked-v2 reports and separate v1 delivery; it does not
+certify later harness edits without rerunning them.
+
+Historical baseline only: on 2026-12-03, candidate wheel **0.15.0**, Python **3.11.15**, Core Tools
 **4.8.0**, Azurite **3.35.0** passed both real local hosts (ports
 17571 and 18500–18502). Native and worker dependency inventories matched,
 and the worker proved its adapter import resolved from site-packages.
