@@ -30,6 +30,14 @@ defines the target contracts and security boundaries; the
 behavior from gaps and planned work. Support for arbitrary Python objects or
 all LangGraph Platform/SDK APIs over HTTP is not a product requirement.
 
+## Current scope hold: true HTTP streaming
+
+As decided on 2026-12-06 in the [adoption-first roadmap (#410)](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410), prioritize upstream graph/Functional API compatibility, minimum/current dependency verification, the native install-to-invoke/deploy path, and simplification. Classic `LangGraphApp` stream routes remain buffered SSE; preserving supported upstream stream modes and resume behavior is still core adapter work.
+
+The shipped opt-in `StreamingLangGraphApp` provides true HTTP streaming and remains **Experimental**. Defer feature expansion and graduation of that transport: no new endpoints/classes, transport abstractions, hosted v3 event streaming, broader Platform/SDK parity, or new examples/certification matrices for the expansion. Do not make true streaming the default or a release-readiness requirement. Preserve existing public behavior, evidenced correctness/security fixes, existing regression coverage, required release gates, and agreed contributor work; this is not a removal or deprecation decision.
+
+Revisit only after the core adoption/compatibility and deployment baseline is stable, concrete user demand or an adapter-owned gap is demonstrated, and the maintainer explicitly approves a bounded proposal with incremental-delivery, cancellation and hosting evidence. No release or date is committed. The roadmap issue governs sequencing.
+
 ## Core Capabilities
 
 ### Core adapter
