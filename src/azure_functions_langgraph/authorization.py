@@ -5,9 +5,12 @@ from collections.abc import Awaitable
 from dataclasses import dataclass
 from enum import StrEnum
 import inspect
+import logging
 from typing import Protocol
 
 import azure.functions as func
+
+logger = logging.getLogger(__name__)
 
 
 class AuthorizationAction(StrEnum):
@@ -46,17 +49,21 @@ def authorization_status(
         return None
     try:
         result = authorize(context)
-        if isinstance(result, bool):
-            allowed = result
-        else:
+        if inspect.isawaitable(result):
+            awaitable = result
 
-            async def await_result() -> bool:
-                return await result
+            async def await_result() -> object:
+                return await awaitable
 
             allowed = asyncio.run(await_result())
+        else:
+            allowed = result
     except UnauthenticatedError:
         return 401
-    return None if allowed else 403
+    except Exception:  # Policy boundary: fail closed without logging callback exception text.
+        logger.error("Authorization callback failed")
+        return 500
+    return None if allowed is True else 403
 
 
 async def authorization_status_async(
@@ -71,4 +78,7 @@ async def authorization_status_async(
         allowed = await result if inspect.isawaitable(result) else result
     except UnauthenticatedError:
         return 401
-    return None if allowed else 403
+    except Exception:  # Policy boundary: fail closed without logging callback exception text.
+        logger.error("Authorization callback failed")
+        return 500
+    return None if allowed is True else 403

@@ -1,11 +1,12 @@
 """Production policy boundaries through registered handlers, not helper mocks."""
 
+from dataclasses import dataclass
 import json
 import logging
 
 import pytest
 
-from azure_functions_langgraph.authorization import AuthorizationAction
+from azure_functions_langgraph.authorization import AuthorizationAction, AuthorizationContext
 from tests.auth_boundary_support import (
     CANARIES,
     OwnerPolicy,
@@ -133,3 +134,41 @@ def test_owner_state_read_returns_real_checkpoint() -> None:
     # Then: the positive control proves the denial tests protect real content.
     assert response.status_code == 200
     assert json.loads(response.get_body())["values"] == {"secret": CANARIES[1]}
+
+
+_ERROR_CANARY = "SECRET-CANARY-error-text"
+
+
+@dataclass(slots=True)
+class _Faulty(OwnerPolicy):
+    outcome: object = None
+
+    def __call__(self, context: AuthorizationContext) -> bool:
+        self.calls.append(context)
+        if self.outcome == "raise":
+            raise RuntimeError(_ERROR_CANARY)
+        return self.outcome  # type: ignore[return-value]
+
+
+@pytest.mark.parametrize(("name", "action"), ROUTES)
+@pytest.mark.parametrize(("outcome", "status"), [("raise", 500), (1, 403), ("yes", 403)])
+def test_faulty_callback_is_contained_on_every_route(
+    name: str,
+    action: AuthorizationAction,
+    outcome: object,
+    status: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Given a callback that raises a secret-carrying error or returns a non-True value.
+    policy = _Faulty(outcome=outcome)
+    app = make_app(policy)
+    caplog.set_level(logging.DEBUG)
+    # When it is evaluated on a Platform or native state/run route.
+    response = handler(app, name)(request("owner"))
+    # Then the response is a contained status with no exception text and no resource touched.
+    assert response.status_code == status
+    assert policy.calls[-1].action == action
+    evidence = response.get_body().decode() + caplog.text
+    assert _ERROR_CANARY not in evidence
+    assert all(r.exc_info is None for r in caplog.records)
+    assert app.thread_store.get(CANARIES[0]).metadata == {"secret": CANARIES[1]}
