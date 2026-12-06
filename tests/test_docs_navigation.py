@@ -19,6 +19,8 @@ UNLISTED: frozenset[str] = frozenset(
     {
         # Maintainer inventory kept unlisted from nav to stay disjoint from open PR #828 (#1122).
         "examples-inventory.md",
+        # Deferred historical evidence, direct URL only and excluded from search (#996).
+        "functions-foundry-measurement.md",
     }
 )
 
