@@ -19,11 +19,12 @@ from azure_functions_langgraph.observability import (
 from azure_functions_langgraph.platform._common import (
     PlatformRouteDeps,
     _authorize_run_graph,
+    _buffer_run_stream,
     _build_sse_response,
     _build_threaded_config,
     _build_threadless_config,
-    _check_stream_overflow,
     _get_threadless_graph,
+    _json_ok,
     _merge_thread_metadata,
     _normalize_stream_mode,
     _parse_run_create,
@@ -35,10 +36,8 @@ from azure_functions_langgraph.platform._common import (
 )
 from azure_functions_langgraph.platform._serialization import dumps
 from azure_functions_langgraph.platform._sse import (
-    format_data_event,
     format_end_event,
     format_error_event,
-    format_metadata_event,
 )
 from azure_functions_langgraph.platform._store_renewal import (
     _STORE_RENEWALS as _STORE_RENEWALS,
@@ -228,11 +227,7 @@ def register_run_routes(  # noqa: C901 - refactor tracked in #1005
             result = reg.graph.invoke(graph_input, config=config, **context_kwargs)
             check_ownership_guard(guard)
             output = result if isinstance(result, dict) else {"result": result}
-            response = func.HttpResponse(
-                body=dumps(output),
-                mimetype="application/json",
-                status_code=200,
-            )
+            response = _json_ok(dumps(output))
             status = "idle"
         except Exception as exc:
             primary_error = exc
@@ -340,54 +335,19 @@ def register_run_routes(  # noqa: C901 - refactor tracked in #1005
                     deps.thread_store, thread_id, thread.metadata, run_req.metadata
                 )
             graph_input = run_req.input or {}
-            buffered_bytes = 0
-            max_bytes = deps.max_stream_response_bytes
-            meta_chunk = format_metadata_event(run_id)
-            chunks.append(meta_chunk)
-            buffered_bytes += len(meta_chunk.encode())
-            safe_observer_call(deps.observer, "on_run_started", ctx)
-
-            if _check_stream_overflow(chunks, buffered_bytes, 0, max_bytes):
-                safe_observer_call(
-                    deps.observer,
-                    "on_run_failed",
-                    finish_context(ctx),
-                    RuntimeError("stream response exceeded max buffered size"),
-                )
-                run_response = _build_sse_response(
-                    chunks,
-                )
-            else:
-                overflowed = False
-                for event in reg.graph.stream(
-                    graph_input,
-                    config=config,
-                    stream_mode=stream_mode,
-                    **context_kwargs,
-                ):
-                    chunk = format_data_event(stream_mode, event)
-                    chunk_bytes = len(chunk.encode())
-                    if _check_stream_overflow(chunks, buffered_bytes, chunk_bytes, max_bytes):
-                        safe_observer_call(
-                            deps.observer,
-                            "on_run_failed",
-                            finish_context(ctx),
-                            RuntimeError("stream response exceeded max buffered size"),
-                        )
-                        run_response = _build_sse_response(
-                            chunks,
-                        )
-                        overflowed = True
-                        break
-                    chunks.append(chunk)
-                    buffered_bytes += chunk_bytes
-                if not overflowed:
-                    check_ownership_guard(guard)
-                    chunks.append(format_end_event())
-                    run_response = _build_sse_response(
-                        chunks,
-                    )
-                    status = "idle"
+            if _buffer_run_stream(
+                deps,
+                ctx,
+                lambda: reg.graph.stream(
+                    graph_input, config=config, stream_mode=stream_mode, **context_kwargs
+                ),
+                stream_mode,
+                chunks,
+            ):
+                check_ownership_guard(guard)
+                chunks.append(format_end_event())
+                status = "idle"
+            run_response = _build_sse_response(chunks)
         except Exception as exc:
             primary_error = exc
             logger.exception(
@@ -471,11 +431,7 @@ def register_run_routes(  # noqa: C901 - refactor tracked in #1005
         try:
             result = exec_graph.invoke(graph_input, config=config, **context_kwargs)
             output = result if isinstance(result, dict) else {"result": result}
-            response = func.HttpResponse(
-                body=dumps(output),
-                mimetype="application/json",
-                status_code=200,
-            )
+            response = _json_ok(dumps(output))
         except Exception as exc:
             logger.exception(
                 "Graph %s invoke failed (threadless)",
@@ -539,45 +495,17 @@ def register_run_routes(  # noqa: C901 - refactor tracked in #1005
 
         graph_input = run_req.input or {}
         chunks: list[str] = []
-        buffered_bytes = 0
-        max_bytes = deps.max_stream_response_bytes
-
-        meta_chunk = format_metadata_event(run_id)
-        chunks.append(meta_chunk)
-        buffered_bytes += len(meta_chunk.encode())
-        safe_observer_call(deps.observer, "on_run_started", ctx)
-
-        if _check_stream_overflow(chunks, buffered_bytes, 0, max_bytes):
-            safe_observer_call(
-                deps.observer,
-                "on_run_failed",
-                finish_context(ctx),
-                RuntimeError("stream response exceeded max buffered size"),
-            )
-            return _build_sse_response(
-                chunks,
-            )
         try:
-            for event in exec_graph.stream(
-                graph_input,
-                config=config,
-                stream_mode=stream_mode,
-                **context_kwargs,
+            if not _buffer_run_stream(
+                deps,
+                ctx,
+                lambda: exec_graph.stream(
+                    graph_input, config=config, stream_mode=stream_mode, **context_kwargs
+                ),
+                stream_mode,
+                chunks,
             ):
-                chunk = format_data_event(stream_mode, event)
-                chunk_bytes = len(chunk.encode())
-                if _check_stream_overflow(chunks, buffered_bytes, chunk_bytes, max_bytes):
-                    safe_observer_call(
-                        deps.observer,
-                        "on_run_failed",
-                        finish_context(ctx),
-                        RuntimeError("stream response exceeded max buffered size"),
-                    )
-                    return _build_sse_response(
-                        chunks,
-                    )
-                chunks.append(chunk)
-                buffered_bytes += chunk_bytes
+                return _build_sse_response(chunks)
         except Exception as exc:
             logger.exception(
                 "Graph %s stream failed (threadless)",

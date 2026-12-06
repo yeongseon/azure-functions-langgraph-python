@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -145,6 +145,89 @@ async def _amap_bounded(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
+
+
+def _checkpoint_ids_from(names: Iterable[str]) -> builtins.list[str]:
+    ids = set()
+    for name in names:
+        parts = name.split("/")
+        if name.endswith("/checkpoint.bin") and len(parts) == 7:
+            ids.add(unquote(parts[5]))
+    return sorted(ids, reverse=True)
+
+
+def _thread_ids_from(names: Iterable[str]) -> builtins.list[str]:
+    ids = set()
+    for name in names:
+        parts = name.split("/")
+        if len(parts) >= 2 and parts[0] == "threads":
+            ids.add(unquote(parts[1]))
+    return sorted(ids)
+
+
+def _namespaces_from(names: Iterable[str]) -> builtins.list[str]:
+    found = set()
+    for name in names:
+        parts = name.split("/")
+        if len(parts) >= 4 and parts[2] == "ns":
+            found.add(unquote(parts[3]))
+    return sorted(found)
+
+
+def _write_candidates(prefix: str, names: Iterable[str]) -> builtins.list[tuple[str, str, int]]:
+    """Parse ``{prefix}{task_id}/{idx}.bin`` blob names into (name, task_id, index)."""
+    candidates: builtins.list[tuple[str, str, int]] = []
+    for name in names:
+        if not name.startswith(prefix):
+            continue
+        rel_parts = name[len(prefix) :].split("/")
+        if len(rel_parts) != 2 or not rel_parts[1].endswith(".bin"):
+            continue
+        try:
+            index = int(unquote(rel_parts[1].removesuffix(".bin")))
+        except ValueError:
+            continue
+        candidates.append((name, unquote(rel_parts[0]), index))
+    return candidates
+
+
+def _assemble_writes(
+    candidates: Sequence[tuple[str, str, int]],
+    results: Sequence[tuple[str, bytes, dict[str, str]] | None],
+    serde: SerializerProtocol,
+) -> builtins.list[tuple[str, str, Any]]:
+    loaded: builtins.list[tuple[str, str, int, str, Any]] = []
+    for (_name, task_id, index), result in zip(candidates, results, strict=True):
+        if result is None:
+            continue
+        meta = result[2]
+        raw_channel = meta.get("channel")
+        if raw_channel is None:
+            continue
+        raw_task_id = meta.get("task_id")
+        loaded.append(
+            (
+                unquote(meta.get("task_path", "")),
+                unquote(raw_task_id) if raw_task_id else task_id,
+                index,
+                unquote(raw_channel),
+                serde.loads_typed((result[0], result[1])),
+            )
+        )
+    loaded.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [(task_id, channel, value) for _path, task_id, _idx, channel, value in loaded]
+
+
+def _channel_values_from(
+    channels: Sequence[tuple[str, Any]],
+    results: Sequence[tuple[str, bytes, dict[str, str]] | None],
+    serde: SerializerProtocol,
+) -> dict[str, Any]:
+    return {
+        channel: serde.loads_typed((blob[0], blob[1]))
+        for (channel, _version), blob in zip(channels, results, strict=True)
+        if blob is not None and blob[0] != "empty"
+    }
 
 
 @dataclass
@@ -1012,14 +1095,7 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
             ),
             channels,
         )
-        values: dict[str, Any] = {}
-        for (channel, _version), typed_blob in zip(channels, results, strict=True):
-            if typed_blob is None:
-                continue
-            if typed_blob[0] == "empty":
-                continue
-            values[channel] = self.serde.loads_typed((typed_blob[0], typed_blob[1]))
-        return values
+        return _channel_values_from(channels, results, self.serde)
 
     def _load_pending_writes(
         self,
@@ -1028,53 +1104,15 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
         checkpoint_id: str,
     ) -> builtins.list[tuple[str, str, Any]]:
         writes_prefix = self._writes_prefix(thread_id, checkpoint_ns, checkpoint_id)
-        loaded: list[tuple[str, str, int, str, Any]] = []
-        candidates: list[tuple[str, str, int]] = []
-
-        for blob in self._container_client.list_blobs(name_starts_with=writes_prefix):
-            # Parse relative to writes_prefix: expect "{task_id}/{idx}.bin"
-            if not blob.name.startswith(writes_prefix):
-                continue
-            relative = blob.name[len(writes_prefix) :]
-            rel_parts = relative.split("/")
-            if len(rel_parts) != 2:
-                continue
-
-            task_id = unquote(rel_parts[0])
-            file_name = rel_parts[1]
-            if not file_name.endswith(".bin"):
-                continue
-
-            try:
-                write_index = int(unquote(file_name.removesuffix(".bin")))
-            except ValueError:
-                continue
-            candidates.append((blob.name, task_id, write_index))
-
+        candidates = _write_candidates(
+            writes_prefix,
+            (b.name for b in self._container_client.list_blobs(name_starts_with=writes_prefix)),
+        )
         results = _map_bounded(
             lambda candidate: self._download_typed_blob(candidate[0]),
             candidates,
         )
-        for (_blob_name, task_id, write_index), typed_blob_result in zip(
-            candidates, results, strict=True
-        ):
-            if typed_blob_result is None:
-                continue
-            # Use metadata from the download result (avoids extra API call)
-            blob_meta = typed_blob_result[2]
-            raw_channel = blob_meta.get("channel")
-            raw_metadata_task_id = blob_meta.get("task_id")
-            if raw_channel is None:
-                continue
-            channel = unquote(raw_channel)
-            resolved_task_id = unquote(raw_metadata_task_id) if raw_metadata_task_id else task_id
-
-            value = self.serde.loads_typed((typed_blob_result[0], typed_blob_result[1]))
-            task_path = unquote(blob_meta.get("task_path", ""))
-            loaded.append((task_path, resolved_task_id, write_index, channel, value))
-
-        loaded.sort(key=lambda item: (item[0], item[1], item[2]))
-        return [(task_id, channel, value) for _path, task_id, _idx, channel, value in loaded]
+        return _assemble_writes(candidates, results, self.serde)
 
     def _find_latest_checkpoint_id(self, thread_id: str, checkpoint_ns: str) -> str | None:
         checkpoint_ids = self._list_checkpoint_ids(thread_id, checkpoint_ns)
@@ -1083,39 +1121,21 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
         return checkpoint_ids[0]
 
     def _list_checkpoint_ids(self, thread_id: str, checkpoint_ns: str) -> builtins.list[str]:
-        checkpoints_prefix = self._checkpoints_prefix(thread_id, checkpoint_ns)
-        checkpoint_ids: set[str] = set()
-
-        for blob in self._container_client.list_blobs(name_starts_with=checkpoints_prefix):
-            if not blob.name.endswith("/checkpoint.bin"):
-                continue
-
-            path_parts = blob.name.split("/")
-            if len(path_parts) != 7:
-                continue
-
-            checkpoint_ids.add(unquote(path_parts[5]))
-
-        return sorted(checkpoint_ids, reverse=True)
+        prefix = self._checkpoints_prefix(thread_id, checkpoint_ns)
+        return _checkpoint_ids_from(
+            b.name for b in self._container_client.list_blobs(name_starts_with=prefix)
+        )
 
     def _list_thread_ids(self) -> builtins.list[str]:
-        thread_ids: set[str] = set()
-        for blob in self._container_client.list_blobs(name_starts_with="threads/"):
-            path_parts = blob.name.split("/")
-            if len(path_parts) >= 2 and path_parts[0] == "threads":
-                thread_ids.add(unquote(path_parts[1]))
-        return sorted(thread_ids)
+        return _thread_ids_from(
+            b.name for b in self._container_client.list_blobs(name_starts_with="threads/")
+        )
 
     def _list_checkpoint_namespaces(self, thread_id: str) -> builtins.list[str]:
-        namespace_prefix = f"{self._thread_prefix(thread_id)}ns/"
-        checkpoint_namespaces: set[str] = set()
-
-        for blob in self._container_client.list_blobs(name_starts_with=namespace_prefix):
-            path_parts = blob.name.split("/")
-            if len(path_parts) >= 4 and path_parts[2] == "ns":
-                checkpoint_namespaces.add(unquote(path_parts[3]))
-
-        return sorted(checkpoint_namespaces)
+        prefix = f"{self._thread_prefix(thread_id)}ns/"
+        return _namespaces_from(
+            b.name for b in self._container_client.list_blobs(name_starts_with=prefix)
+        )
 
     def _read_latest_checkpoint_id(
         self, thread_id: str, checkpoint_ns: str, *, for_write: bool = False
@@ -1213,39 +1233,15 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
         return checkpoint_ids[0]
 
     async def _alist_checkpoint_ids(self, thread_id: str, checkpoint_ns: str) -> builtins.list[str]:
-        checkpoints_prefix = self._checkpoints_prefix(thread_id, checkpoint_ns)
-        checkpoint_ids: set[str] = set()
-
-        for blob in await self._alist_blob_items(checkpoints_prefix):
-            if not blob.name.endswith("/checkpoint.bin"):
-                continue
-
-            path_parts = blob.name.split("/")
-            if len(path_parts) != 7:
-                continue
-
-            checkpoint_ids.add(unquote(path_parts[5]))
-
-        return sorted(checkpoint_ids, reverse=True)
+        prefix = self._checkpoints_prefix(thread_id, checkpoint_ns)
+        return _checkpoint_ids_from(b.name for b in await self._alist_blob_items(prefix))
 
     async def _alist_thread_ids(self) -> builtins.list[str]:
-        thread_ids: set[str] = set()
-        for blob in await self._alist_blob_items("threads/"):
-            path_parts = blob.name.split("/")
-            if len(path_parts) >= 2 and path_parts[0] == "threads":
-                thread_ids.add(unquote(path_parts[1]))
-        return sorted(thread_ids)
+        return _thread_ids_from(b.name for b in await self._alist_blob_items("threads/"))
 
     async def _alist_checkpoint_namespaces(self, thread_id: str) -> builtins.list[str]:
-        namespace_prefix = f"{self._thread_prefix(thread_id)}ns/"
-        checkpoint_namespaces: set[str] = set()
-
-        for blob in await self._alist_blob_items(namespace_prefix):
-            path_parts = blob.name.split("/")
-            if len(path_parts) >= 4 and path_parts[2] == "ns":
-                checkpoint_namespaces.add(unquote(path_parts[3]))
-
-        return sorted(checkpoint_namespaces)
+        prefix = f"{self._thread_prefix(thread_id)}ns/"
+        return _namespaces_from(b.name for b in await self._alist_blob_items(prefix))
 
     async def _aload_channel_values(
         self,
@@ -1261,64 +1257,20 @@ class AzureBlobCheckpointSaver(BaseCheckpointSaver[str], _BlobLayout, _BlobStora
             ),
             channels,
         )
-        values: dict[str, Any] = {}
-        for (channel, _version), typed_blob in zip(channels, results, strict=True):
-            if typed_blob is None:
-                continue
-            if typed_blob[0] == "empty":
-                continue
-            values[channel] = self.serde.loads_typed((typed_blob[0], typed_blob[1]))
-        return values
+        return _channel_values_from(channels, results, self.serde)
 
     async def _aload_pending_writes(
         self, thread_id: str, checkpoint_ns: str, checkpoint_id: str
     ) -> builtins.list[tuple[str, str, Any]]:
         writes_prefix = self._writes_prefix(thread_id, checkpoint_ns, checkpoint_id)
-        loaded: list[tuple[str, str, int, str, Any]] = []
-        candidates: list[tuple[str, str, int]] = []
-
-        for blob in await self._alist_blob_items(writes_prefix):
-            if not blob.name.startswith(writes_prefix):
-                continue
-            relative = blob.name[len(writes_prefix) :]
-            rel_parts = relative.split("/")
-            if len(rel_parts) != 2:
-                continue
-
-            task_id = unquote(rel_parts[0])
-            file_name = rel_parts[1]
-            if not file_name.endswith(".bin"):
-                continue
-
-            try:
-                write_index = int(unquote(file_name.removesuffix(".bin")))
-            except ValueError:
-                continue
-            candidates.append((blob.name, task_id, write_index))
-
+        candidates = _write_candidates(
+            writes_prefix, (b.name for b in await self._alist_blob_items(writes_prefix))
+        )
         results = await _amap_bounded(
             lambda candidate: self._adownload_typed_blob(candidate[0]),
             candidates,
         )
-        for (_blob_name, task_id, write_index), typed_blob_result in zip(
-            candidates, results, strict=True
-        ):
-            if typed_blob_result is None:
-                continue
-            blob_meta = typed_blob_result[2]
-            raw_channel = blob_meta.get("channel")
-            raw_metadata_task_id = blob_meta.get("task_id")
-            if raw_channel is None:
-                continue
-            channel = unquote(raw_channel)
-            resolved_task_id = unquote(raw_metadata_task_id) if raw_metadata_task_id else task_id
-
-            value = self.serde.loads_typed((typed_blob_result[0], typed_blob_result[1]))
-            task_path = unquote(blob_meta.get("task_path", ""))
-            loaded.append((task_path, resolved_task_id, write_index, channel, value))
-
-        loaded.sort(key=lambda item: (item[0], item[1], item[2]))
-        return [(task_id, channel, value) for _path, task_id, _idx, channel, value in loaded]
+        return _assemble_writes(candidates, results, self.serde)
 
     async def _abuild_tuple(
         self,
