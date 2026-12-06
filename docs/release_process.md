@@ -112,10 +112,11 @@ Version bumps are derived from commit messages on `main`:
 |---|---|
 | `fix:` | patch (`0.8.2` → `0.8.3`) |
 | `feat:` | minor (`0.8.2` → `0.9.0`) |
-| `feat!:` / `fix!:` / `BREAKING CHANGE:` footer | minor while pre-1.0 (see below) |
+| `feat!:` / `fix!:` / `BREAKING CHANGE:` footer | minor on the rolling 0.x line (see below) |
 
-While this package is pre-1.0, `bump-minor-pre-major` is enabled, so a breaking change moves to the
-next minor (`0.9.0`) rather than jumping to `1.0.0`. Going to 1.0 is a deliberate, separate decision.
+The adapter follows a rolling 0.x release policy. With `bump-minor-pre-major` enabled,
+a breaking change moves to the next minor (`0.9.0`). Keep release decisions tied to
+verified user-facing changes, not an assumed future major-release target.
 
 Use scopes for more context: `fix(scope): short imperative summary`
 
