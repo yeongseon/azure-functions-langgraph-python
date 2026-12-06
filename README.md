@@ -105,7 +105,7 @@ breaking changes remain on the 0.x line under the existing release policy.
 | Surface | Tier | Contract |
 | --- | --- | --- |
 | `LangGraphApp` construction, native invoke/stream/state HTTP endpoints, auth levels | Stable | Preserve supported calls; incompatible changes require explicit classification and migration |
-| Checkpoint backends, thread locks, async runtime, `version="v2"`, `RunObserver` | Beta | Shape settled; refinements remain possible before v1.0 |
+| Checkpoint backends, thread locks, async runtime, `version="v2"`, `RunObserver` | Beta | Shape settled; refinements remain possible across minor releases |
 | Platform compatibility, true HTTP streaming, Service Bus and Durable lifecycle, `LangGraphApp.to_blueprint()` | Experimental | Opt-in; may change between minor releases |
 
 Classic stream routes return **buffered SSE**, not incremental tokens.
