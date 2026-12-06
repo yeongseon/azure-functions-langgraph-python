@@ -18,7 +18,6 @@ import inspect
 import logging
 from typing import Any, NamedTuple, TypeVar
 
-from langchain_core.runnables.base import RunnableBindingBase
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.pregel import Pregel
 from langgraph.types import Command
@@ -26,7 +25,12 @@ from pydantic import JsonValue
 
 from azure_functions_langgraph._endpoint import _is_model_type
 from azure_functions_langgraph._native_json import NativeJsonInvokeRequest
-from azure_functions_langgraph._stream_options import prepare_stream_kwargs as prepare_stream_kwargs
+from azure_functions_langgraph._stream_options import (
+    prepare_stream_kwargs as prepare_stream_kwargs,
+)
+from azure_functions_langgraph._stream_options import (
+    unwrap_upstream_binding,
+)
 from azure_functions_langgraph._validation import (
     validate_input_structure,
     validate_native_config,
@@ -194,25 +198,6 @@ def method_accepts_version(method: Any) -> bool:
     return method_accepts_kwarg(method, "version") and not _legacy_langgraph_method(method)
 
 
-def _unwrap_upstream_binding(method: Any) -> Any:
-    """Follow upstream ``RunnableBindingBase`` wrappers to the bound object's method.
-
-    Only the exact upstream wrapper methods are unwrapped; their ``**kwargs``
-    catch-all merely forwards, so it is not evidence the graph accepts ``version``.
-    A custom graph with its own ``invoke(**kwargs)`` is not unwrapped and keeps
-    its forwarding contract. Used for capability negotiation only; callers keep
-    executing the original method.
-    """
-    while getattr(method, "__func__", None) in (
-        RunnableBindingBase.invoke,
-        RunnableBindingBase.ainvoke,
-        RunnableBindingBase.stream,
-        RunnableBindingBase.astream,
-    ):
-        method = getattr(method.__self__.bound, method.__name__)
-    return method
-
-
 def negotiate_version(
     method: Any, version: str | None, graph_name: str
 ) -> tuple[dict[str, str], str | None]:
@@ -225,7 +210,7 @@ def negotiate_version(
     """
     if version is None:
         return {}, None
-    method = _unwrap_upstream_binding(method)
+    method, _ = unwrap_upstream_binding(method)
     if version == "v1" and _legacy_langgraph_method(method):
         return {}, None
     if not method_accepts_version(method):
