@@ -861,6 +861,12 @@ forever, cleanup and lock release also wait forever. This is not thread
 termination or exactly-once business-side-effect protection. Bound every
 synchronous LLM, tool, and storage operation with its own timeout, and account
 for worker-process termination and distributed lease-loss behavior separately.
+If a custom synchronous iterator raises a `BaseException` such as
+`GeneratorExit` from `next()`, the worker transports it as an ordinary outcome:
+the iterator is closed once, the lock is released only after that close finishes
+(or fails), and the exception is then re-raised to the consumer. The exception
+text is not sanitized for secrets, and exception chains are not guaranteed
+secret-free.
 Async graphs use native async-generator cancellation and cleanup; they do not
 cross the synchronous iterator bridge.
 
