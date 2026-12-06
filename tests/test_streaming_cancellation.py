@@ -356,3 +356,54 @@ async def test_sync_iterator_close_raise_still_releases_lock_once() -> None:
     assert frames[-1] == "event: end\ndata: {}\n\n"
     assert lock.release_calls == 1
     assert observer.events == ["failed"]
+
+
+async def test_custom_iterator_generatorexit_closes_once_before_lock_release(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A BaseException raised by a custom sync iterator's next() is delivered to
+    the consumer only after the iterator is closed exactly once and before the
+    lock is released; the adapter must not log an 'already running' aclose."""
+
+    class _ExitIterator(_BetweenFramesIterator):
+        def __init__(self) -> None:
+            super().__init__()
+            self.close_calls = 0
+            self.close_release: threading.Event = threading.Event()
+            self.release_calls_at_close = -1
+            self.lock: _RecordingLock | None = None
+
+        def __next__(self) -> dict[str, int]:
+            self.pulls += 1
+            if self.pulls == 1:
+                return {"frame": 1}
+            raise GeneratorExit("canary")
+
+        def close(self) -> None:
+            self.close_calls += 1
+            self.close_release.wait(_WAIT_SECONDS)
+            assert self.lock is not None
+            self.release_calls_at_close = self.lock.release_calls
+            super().close()
+
+    iterator = _ExitIterator()
+    lock = _RecordingLock()
+    iterator.lock = lock
+    observer = _RecordingObserver()
+    stream = _stream(_BarrierGraph(iterator), lock, observer)
+
+    assert (await anext(stream)).startswith("event: data")
+    task = asyncio.ensure_future(anext(stream))
+    await asyncio.sleep(0.1)
+    # Cleanup is still blocked inside close(): the lock must not be released yet.
+    assert not task.done()
+    assert lock.release_calls == 0
+    iterator.close_release.set()
+    with pytest.raises(GeneratorExit):
+        await task
+
+    assert iterator.close_calls == 1
+    assert iterator.release_calls_at_close == 0
+    assert lock.release_calls == 1
+    assert observer.events == ["failed"]
+    assert "already running" not in caplog.text

@@ -1,6 +1,6 @@
 # azure-functions-langgraph
 
-> Deploy LangGraph agents as Azure Functions with zero boilerplate.
+> Deploy existing LangGraph graphs as Azure Functions HTTP endpoints with minimal hosting wiring.
 
 ## Package Info
 
@@ -15,8 +15,7 @@
 ## What It Does
 
 Thin adapter that deploys LangGraph StateGraph agents as Azure Functions HTTP endpoints.
-Handles invoke, buffered SSE streaming, thread/run management, and state persistence — all from
-a two-line registration API.
+Native invoke, optional buffered stream and state inspection use the existing graph and checkpointer. Platform thread/run management is a separate experimental opt-in.
 
 ## Core API
 
@@ -28,7 +27,8 @@ a two-line registration API.
 ## Key Concepts
 
 - Protocol-based: any object with `invoke()` works (typically `StateGraph.compile()`)
-- Automatic HTTP routes: invoke, stream, threads, runs, state, health
+- Native HTTP routes: invoke, stream (when enabled), thread state (when supported), health and protected health/details
+- Platform thread/run/assistant routes require `platform_compat=True`; Durable run lifecycle requires a separate explicit opt-in.
 - Checkpointer-agnostic: bring your own (MemorySaver, AzureBlobCheckpointSaver, etc.)
 - Per-graph auth level override
 - LangGraph Platform SDK compatible routes (optional)
@@ -50,10 +50,16 @@ gapp.register(graph, "my_agent")
 app = gapp.function_app  # export this
 ```
 
+## Native graph options
+
+Check the installed package before relying on newer options. Current source supports `native_json=True` for non-dictionary inputs and outputs, explicit interrupt resume via `command.resume`, server-owned `context_factory`, and supported stream modes/subgraphs. HTTP clients cannot supply runtime context. Consult the Usage Guide and upstream compatibility matrix for dependency and artifact limits.
+
 ## Documentation
 
 - [Getting Started](https://yeongseon.dev/azure-functions-python/langgraph/getting-started/)
 - [API Reference](https://yeongseon.dev/azure-functions-python/langgraph/api/)
+- [Usage Guide](https://yeongseon.dev/azure-functions-python/langgraph/usage/)
+- [Upstream Compatibility](https://yeongseon.dev/azure-functions-python/langgraph/upstream-compatibility/)
 - [Architecture](https://yeongseon.dev/azure-functions-python/langgraph/architecture/)
 - [Deployment Guide](https://yeongseon.dev/azure-functions-python/langgraph/deployment/)
 - [Troubleshooting](https://yeongseon.dev/azure-functions-python/langgraph/troubleshooting/)

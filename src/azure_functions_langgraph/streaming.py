@@ -308,6 +308,21 @@ async def _await_sync_worker(task: asyncio.Task[Any]) -> Any:
     return result
 
 
+def _pull_sync(iterator: Any, sentinel: object) -> tuple[Any, BaseException | None]:
+    """Pull one item in the worker thread, transporting non-Exception outcomes.
+
+    A custom iterator may raise ``GeneratorExit`` (a ``BaseException``). Returning it
+    as a value keeps it from being thrown into the running async generator, so
+    cleanup can finish first and the consumer re-raises it afterwards.
+    """
+    try:
+        return next(iterator, sentinel), None
+    except Exception:
+        raise
+    except BaseException as exc:
+        return sentinel, exc
+
+
 async def _aiter_graph_events(
     graph: Any,
     input_: JsonValue | dict[str, Any] | Command[Any],
@@ -334,6 +349,7 @@ async def _aiter_graph_events(
     stream_kwargs: dict[str, Any] = {"stream_mode": stream_mode, **version_kwargs}
     iterator = method(input_, config=config, **stream_kwargs)
     primary_error: BaseException | None = None
+    transported: BaseException | None = None
     try:
         if use_async:
             async for event in iterator:
@@ -341,8 +357,11 @@ async def _aiter_graph_events(
         else:
             sentinel = object()
             while True:
-                worker = asyncio.create_task(asyncio.to_thread(next, iterator, sentinel))
-                item = await _await_sync_worker(worker)
+                worker = asyncio.create_task(asyncio.to_thread(_pull_sync, iterator, sentinel))
+                item, transported = await _await_sync_worker(worker)
+                if transported is not None:
+                    primary_error = transported
+                    break
                 if item is sentinel:
                     break
                 yield item
@@ -362,6 +381,8 @@ async def _aiter_graph_events(
             if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
                 raise
             logger.error("Graph iterator cleanup failed during cancellation")
+    if transported is not None:
+        raise transported
 
 
 def _format_data_event(
@@ -1034,8 +1055,12 @@ class StreamingLangGraphApp:
                 execution_error if isinstance(exc, Exception) and execution_error else exc
             )
             if not isinstance(invoke_error, Exception):
-                raise safe_execution_error(invoke_error, context_kwargs) from None
-            invoke_error = safe_execution_error(invoke_error, context_kwargs)
+                raise safe_execution_error(
+                    invoke_error, context_kwargs, resume=request.command is not None
+                ) from None
+            invoke_error = safe_execution_error(
+                invoke_error, context_kwargs, resume=request.command is not None
+            )
             logger.error(
                 "Graph %s invoke failed",
                 reg.name,
@@ -1049,7 +1074,9 @@ class StreamingLangGraphApp:
                         observer,
                         "on_run_failed",
                         finish_context(ctx),
-                        safe_execution_error(invoke_error, context_kwargs),
+                        safe_execution_error(
+                            invoke_error, context_kwargs, resume=request.command is not None
+                        ),
                         redact_errors="context" in context_kwargs,
                     )
                 else:
