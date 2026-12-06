@@ -680,7 +680,11 @@ The Blob checkpointer benchmark (`tools/benchmark_blob_checkpointer.py`) counts 
 | Real lease break, guard off, sync/native (2) | PASS: `BlobLeaseClient(marker).break_lease(lease_break_period=0)` frees `thread-locks/live/t`; a separate lock acquires it. Normal next renewal returns HTTP 409 `LeaseIdMismatchWithLeaseOperation`. Stale checkpoint writes still succeed. |
 | Real lease break, guard on, sync/native (2) | PASS: same real break and successor. Stale writes raise `ThreadLeaseLostError(reason="lost")` and leave checkpoint blobs unchanged. |
 
-Observations match the production guide: the marker lease does not fence checkpoint writes; the opt-in guard rejects only **detected** loss.
+Observations match the production guide: the marker lease does not fence checkpoint writes; the opt-in guard rejects only **detected** loss ("guard on" does not cover undetected loss).
+
+Provenance: eight probes passed once at revision `561ad6b` against real Azure Blob Storage (`koreacentral`, client-to-Azure from a local workstation, not in-region), Python 3.11.15, `azure-storage-blob` 12.31.1, `azure-core` 1.41.0. The probes do not prove complete conflict, cancellation, connection-pool or rolling-compatibility invariants: no SDK 503 or small-pool probe ran, and cancellation was injected at the saver upload seam, not at an arbitrary network boundary.
+
+Open maintainer decision: #905 changed lost-owner duplicate retries from silent skips to rejection. Whether that satisfies the "dirty intent, commit marker, clean hint, ownership and recovery unchanged" criterion (unchanged ownership guards) has not been decided; actual lease loss across the full recovery invariant remains unproven.
 
 ### In-region storage attempt: 2026-11-28 (#801 and #860) <a id="in-region-storage-attempt-2026-11-28-801-and-860"></a>
 

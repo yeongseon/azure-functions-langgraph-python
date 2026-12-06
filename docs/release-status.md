@@ -112,6 +112,7 @@ None of the versions above has been published, and subsequent published versions
 - A fix to the source or to the workflow needs a new commit and a new release.
 - A tag is never moved or reused.
 - `publish.yml` is the only path that uploads to PyPI.
+- GitHub Releases remain records of their immutable candidates; they are not deleted to hide a failed publication.
 
 ## Changelog and release notes
 

@@ -245,6 +245,7 @@ rollback of a valid clean pointer is not detectable by the bounded fast path.
 **Scale envelope**: The single-partition design works well for up to ~100K threads. At that scale:
 - Azure Table Storage throughput limit of ~2,000 entities/sec per partition applies.
 - Client-side metadata filtering for `search()` and `count()` becomes progressively expensive as all entities must be scanned.
+- The ~100K envelope is **not** an interactive-search guarantee, and memory scales per concurrent scan beyond the worker baseline and native allocations; measure process RSS on the target instance size.
 - Consider migrating to a multi-partition design, Azure Cosmos DB, or a dedicated database when approaching these limits.
 
 #### Scale findings and alternatives evaluated (#767)

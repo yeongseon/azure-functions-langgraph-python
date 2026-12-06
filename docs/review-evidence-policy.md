@@ -66,8 +66,10 @@ For changes in the high-risk scope below, additionally record the reviewed commi
   LangGraph/SDK/backend versions, executed operations, and skips: in-memory fakes or SQLite do
   not prove Postgres, Cosmos, Azure Blob/Table, or cross-instance behavior.
 - For packaging/release changes specifically: the reviewed source SHA, tested wheel and installed
-  version/import location, distinguishing emulator/local execution from real Azure certification
-  and publication (see [Release Process](release_process.md#candidate-and-verified-publication)).
+  version/import location, any separately built certification wheel, and the observed deployed
+  artifact/version and Functions plan/runtime, distinguishing emulator/local execution from real
+  Azure certification and publication. A matching source SHA or a healthy host alone does not
+  establish these claims (see [Release Process](release_process.md#candidate-and-verified-publication)).
 
 External contributors may use ordinary human review without subscriptions or AI tooling.
 
