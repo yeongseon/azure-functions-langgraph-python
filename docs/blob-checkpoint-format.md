@@ -16,7 +16,8 @@ fixtures and tests use in-memory containers.
 
 All objects live in the container you pass to the saver. Every path segment is
 percent-encoded (`urllib.parse.quote(segment, safe="")`), so an empty namespace appears as `ns//`
-and a thread id such as `user/42 é` as `user%2F42%20%C3%A9`. Paths are written by the adapter; they
+and a thread id such as `user/42 é` as `user%2F42%20%C3%A9`. A segment that is exactly `.` or `..`
+is written as `%2E` or `%2E%2E`, because Blob URLs collapse literal dot segments. Paths are written by the adapter; they
 are not LangGraph concepts.
 
 | Object | Path (relative to the container) | Blob metadata | Payload | Written by | Owner of the format |

@@ -918,6 +918,35 @@ def test_special_chars_in_ids(
     assert any("%ED%95%9C" in blob_name for blob_name in container.blobs)
 
 
+@pytest.mark.parametrize("segment", [".", ".."])  # type: ignore[untyped-decorator]
+def test_dot_segment_ids_never_form_a_dot_path_segment(
+    saver_and_container: tuple[_CheckpointSaverProtocol, MockContainerClient],
+    segment: str,
+) -> None:
+    """A '.' or '..' id must not become a literal path segment.
+
+    Blob URLs are normalized before signing, so a literal dot segment resolves to
+    another blob (or fails authentication on the service) instead of its own.
+    """
+    saver, container = saver_and_container
+    cfg = _config(thread_id=segment, checkpoint_ns=segment)
+    checkpoint = _checkpoint(
+        segment, channel_values={segment: "v"}, channel_versions={segment: segment}
+    )
+
+    saved_config = saver.put(cfg, checkpoint, _metadata(), {segment: segment})
+    saver.put_writes(saved_config, [(segment, 1)], segment)
+    result = saver.get_tuple(cfg)
+
+    assert result is not None
+    assert result.checkpoint["id"] == segment
+    assert result.checkpoint["channel_values"] == {segment: "v"}
+    assert result.pending_writes == [(segment, segment, 1)]
+    assert all(segment not in name.split("/") for name in container.blobs)
+    listed = saver.list({"configurable": {"thread_id": segment}})
+    assert [t.checkpoint["id"] for t in listed] == [segment]
+
+
 def test_unicode_parent_id_in_metadata(
     saver_and_container: tuple[_CheckpointSaverProtocol, MockContainerClient],
 ) -> None:
