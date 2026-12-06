@@ -170,16 +170,16 @@ def test_changed_hosted_research_fails(deep: ModuleType, mutation: str) -> None:
         return status, body
 
     # When one observable output is corrupted, then the appropriate comparison fails.
-    evidence = deep.run(corrupt)
-    assert evidence.outcome == "fail"
-    field = (
-        "output"
-        if mutation in {"arguments", "linkage", "state"}
-        else "error"
-        if mutation == "delimiter"
-        else "events"
-    )
-    assert evidence.comparisons[f"0:{field}"] is False
+    if mutation == "delimiter":
+        # The strict SSE parser rejects unterminated frames at parse time.
+        # skip evidence assertions and verify parser rejection is preserved.
+        with pytest.raises(RuntimeError, match="unterminated SSE frame"):
+            deep.run(corrupt)
+    else:
+        evidence = deep.run(corrupt)
+        assert evidence.outcome == "fail"
+        field = "output" if mutation in {"arguments", "linkage", "state"} else "events"
+        assert evidence.comparisons[f"0:{field}"] is False
 
 
 def test_research_never_connects_or_opens_host_backend(
