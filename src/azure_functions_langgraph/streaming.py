@@ -1034,8 +1034,12 @@ class StreamingLangGraphApp:
                 execution_error if isinstance(exc, Exception) and execution_error else exc
             )
             if not isinstance(invoke_error, Exception):
-                raise safe_execution_error(invoke_error, context_kwargs) from None
-            invoke_error = safe_execution_error(invoke_error, context_kwargs)
+                raise safe_execution_error(
+                    invoke_error, context_kwargs, resume=request.command is not None
+                ) from None
+            invoke_error = safe_execution_error(
+                invoke_error, context_kwargs, resume=request.command is not None
+            )
             logger.error(
                 "Graph %s invoke failed",
                 reg.name,
@@ -1049,7 +1053,9 @@ class StreamingLangGraphApp:
                         observer,
                         "on_run_failed",
                         finish_context(ctx),
-                        safe_execution_error(invoke_error, context_kwargs),
+                        safe_execution_error(
+                            invoke_error, context_kwargs, resume=request.command is not None
+                        ),
                         redact_errors="context" in context_kwargs,
                     )
                 else:
