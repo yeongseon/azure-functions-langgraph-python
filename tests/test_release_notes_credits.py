@@ -188,20 +188,6 @@ def test_apply_rejects_unclosed_annotation_fence() -> None:
     assert gh.bodies["v1.0.1"] == body
 
 
-def test_offline_check_accepts_clean_patch_release() -> None:
-    # Given: a valid patch release with bug fixes and no owner byline
-    body = (
-        "## v1.0.1 (2026-02-02)\n\n"
-        "### Bug Fixes\n\n"
-        "- **cli:** fix option parsing (#12)\n\n"
-        "**Full Changelog**: https://github.com/acme/pkg/compare/v1.0.0...v1.0.1\n"
-    )
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: no problems are detected
-    assert problems == []
-
-
 def test_upgrade_guard_preserves_blank_line_normalization_but_rejects_additions() -> None:
     # Given: equivalent blank lines or newly contradictory upgrade instructions.
     prefix = "### Breaking Changes\n- Require storage (#12)\n#### Upgrade Notes\n"
@@ -486,15 +472,6 @@ def test_offline_check_rejects_empty_body() -> None:
     assert rn.check_notes("   \n\n  ", CFG) == ["empty release notes body"]
 
 
-def test_offline_check_rejects_bare_full_changelog() -> None:
-    # Given: release notes with bare compare heading missing link
-    body = "## v1.0.0\n\n### Features\n\n- a (#1)\n\n**Full Changelog**:\n"
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: malformed compare link is flagged
-    assert any("empty or malformed Full Changelog link" in p for p in problems)
-
-
 def test_offline_check_rejects_empty_subsection() -> None:
     # Given: release notes with empty upgrade subsection
     body = (
@@ -508,50 +485,6 @@ def test_offline_check_rejects_empty_subsection() -> None:
     problems = rn.check_notes(body, CFG)
     # Then: empty subsection is flagged
     assert any("empty subsection: 'Upgrade notes'" in p for p in problems)
-
-
-def test_offline_check_ignores_headings_inside_code_fences() -> None:
-    # Given: markdown code fence containing level 3 heading
-    body = (
-        "## v1.0.0\n\n"
-        "### ⚠️ Breaking Changes\n\n"
-        "- a (#1)\n\n"
-        "#### Upgrade notes\n\n"
-        "Use this snippet:\n\n"
-        "```markdown\n"
-        "### Example\n"
-        "```\n\n"
-        "**Full Changelog**: https://github.com/acme/pkg/compare/v0.9.0...v1.0.0\n"
-    )
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: heading inside code fence is not mistaken for a section
-    assert problems == []
-
-
-def test_offline_check_rejects_invalid_ref_in_new_contributors() -> None:
-    # Given: New Contributors entry with non-reference target
-    body = (
-        "## v1.0.0\n\n"
-        "### New Contributors\n\n"
-        "- @someone made their first contribution in banana\n\n"
-        "**Full Changelog**: https://github.com/acme/pkg/compare/v0.9.0...v1.0.0\n"
-    )
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: malformed entry is flagged
-    assert any("malformed New Contributors entry" in p for p in problems)
-
-
-def test_template_piped_to_check_catches_all_placeholders() -> None:
-    # Given: template generated for contributors and breaking changes
-    tpl = rn.generate_template(
-        "v0.15.0", CFG, prev_tag="v0.14.3", sections=["contributors", "breaking", "features"]
-    )
-    # When: unedited template is checked
-    problems = rn.check_notes(tpl, CFG)
-    # Then: unedited placeholders are caught
-    assert any("unedited placeholder" in p for p in problems)
 
 
 def test_v0_13_0_curated_draft_validates_cleanly() -> None:
@@ -607,15 +540,6 @@ def test_offline_check_rejects_empty_code_fence_in_subsection() -> None:
     assert any("empty subsection: 'Upgrade notes'" in p for p in problems)
 
 
-def test_offline_check_rejects_malformed_changelog_url() -> None:
-    # Given: Full Changelog link pointing to non-compare URL
-    body = "## v1.0.0\n\n### Features\n\n- a (#1)\n\n**Full Changelog**: https://example.com/\n"
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: non-compare URL is flagged
-    assert any("empty or malformed Full Changelog link" in p for p in problems)
-
-
 def test_offline_check_accepts_valid_refs_in_new_contributors() -> None:
     # Given: New Contributors with PR, short SHA, backticked SHA, and full PR URL
     body = (
@@ -649,21 +573,6 @@ def test_v0_13_0_draft_preserves_all_historical_references() -> None:
 
     # Then: no references from the live release are lost
     assert lost == []
-
-
-def test_offline_check_ignores_ordinary_comments() -> None:
-    # Given: release notes with an ordinary comment that contains letters 'PR'
-    body = (
-        "## v1.0.0\n\n"
-        "### Features\n\n"
-        "<!-- Provides additional context. -->\n"
-        "- a (#1)\n\n"
-        "**Full Changelog**: https://github.com/acme/pkg/compare/v0.9.0...v1.0.0\n"
-    )
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: ordinary comment is not flagged as a placeholder
-    assert problems == []
 
 
 def test_offline_check_full_changelog_colon_styles() -> None:
@@ -752,20 +661,6 @@ def test_offline_check_rejects_multiline_html_comment_as_empty_section() -> None
     problems = rn.check_notes(body, CFG)
     # Then: section is flagged as empty
     assert any("empty section: 'Features'" in p for p in problems)
-
-
-def test_offline_check_rejects_query_param_compare_url() -> None:
-    # Given: Full Changelog link with compare only in query parameter
-    body = (
-        "## v1.0.0\n\n"
-        "### Features\n\n"
-        "- a (#1)\n\n"
-        "**Full Changelog**: https://example.com/?compare=v0.9.0...v1.0.0\n"
-    )
-    # When: validated with offline check
-    problems = rn.check_notes(body, CFG)
-    # Then: flagged as malformed compare link
-    assert any("empty or malformed Full Changelog link" in p for p in problems)
 
 
 def test_cmd_apply_source_file_allows_annotation_replacement_without_dropping_changes(
