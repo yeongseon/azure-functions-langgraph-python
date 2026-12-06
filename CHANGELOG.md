@@ -1,6 +1,41 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.17.0](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.16.0...v0.17.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **native:** support JSON inputs and interrupt resume on stream routes ([#1176](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1176))
+* **native:** preserve multiple stream modes and subgraph events ([#1174](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1174))
+* **native:** forward server-owned runtime context to invoke and stream ([#1170](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1170))
+
+### Features
+
+* **native:** forward server-owned runtime context to invoke and stream ([#1170](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1170)) ([13fc77e](https://github.com/yeongseon/azure-functions-langgraph-python/commit/13fc77e4d74712ab251d986fbb5b36e6840758eb))
+* **native:** preserve multiple stream modes and subgraph events ([#1174](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1174)) ([f72c5de](https://github.com/yeongseon/azure-functions-langgraph-python/commit/f72c5de22323b612df6c04669133190792aa4c39))
+* **native:** support JSON inputs and interrupt resume on stream routes ([#1176](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1176)) ([c84fd9c](https://github.com/yeongseon/azure-functions-langgraph-python/commit/c84fd9c384e6c38ac614f3e72dfc2e18c1b60845))
+
+
+### Bug Fixes
+
+* **app:** reject a bare string for allowed_configurable_keys at registration ([#1202](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1202)) ([7c4cefd](https://github.com/yeongseon/azure-functions-langgraph-python/commit/7c4cefd11d27a854d64c15cc4c4d8f4b31a7ec73))
+* **app:** reject a bare string for allowed_configurable_keys at registration ([#1202](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1202)) ([cc35c16](https://github.com/yeongseon/azure-functions-langgraph-python/commit/cc35c1696c56230d2a664850556cee4d29bf2bbe))
+* **checkpointers:** encode dot-only ids in Blob checkpoint paths ([#1213](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1213)) ([9ffe9a1](https://github.com/yeongseon/azure-functions-langgraph-python/commit/9ffe9a1d5478d008d09c8a1200d14925ae7f4175))
+* **checkpointers:** list all namespaces when AzureBlobCheckpointSaver.list gets no checkpoint_ns ([#1201](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1201)) ([70b7b1c](https://github.com/yeongseon/azure-functions-langgraph-python/commit/70b7b1c97b0c835066359537f5545ea47e7418f8))
+* **handlers:** redact resume answers on invoke failures and finish observer on cancelled lock release ([#1218](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1218)) ([3c68c12](https://github.com/yeongseon/azure-functions-langgraph-python/commit/3c68c12d9d274070309c78230f94c672e71e715d))
+* **locks:** wait for a same-instance holder in AzureBlobLeaseThreadLock.acquire timeout ([#1200](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1200)) ([f83bec6](https://github.com/yeongseon/azure-functions-langgraph-python/commit/f83bec642c4d77748cf97b2f84108ba03aaa2a39))
+* **native:** preserve structured interrupt prompts across HTTP adapters ([#1155](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1155)) ([46a1186](https://github.com/yeongseon/azure-functions-langgraph-python/commit/46a1186a0de4296271160efef63ec932a016f2f1))
+* **native:** reject unsupported v2 on legacy LangGraph methods ([#1173](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1173)) ([365bc2f](https://github.com/yeongseon/azure-functions-langgraph-python/commit/365bc2f53fe6868df8d4f2dead3af442f1d11c34))
+* **native:** reject unsupported versions for bound upstream graphs on invoke ([#1219](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1219)) ([405c022](https://github.com/yeongseon/azure-functions-langgraph-python/commit/405c0224021efdb8d9eb1370f83d4ee7c57f6d1f))
+* **native:** report cancelled async runs to the observer as failed ([#1189](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1189)) ([47f1a4e](https://github.com/yeongseon/azure-functions-langgraph-python/commit/47f1a4e729ab4fd37435ade94a8708bbc9f12499))
+* **native:** stop invoke resume before execution when thread lock ownership is already lost ([#1190](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1190)) ([a84e2c2](https://github.com/yeongseon/azure-functions-langgraph-python/commit/a84e2c2ab533cdd9d27e526e5d13cf73e8168017))
+* **security:** allow only an explicit True from authorization callbacks and contain callback errors ([#1225](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1225)) ([e5031c3](https://github.com/yeongseon/azure-functions-langgraph-python/commit/e5031c30876c6cbeaf47d2fa802561cb9941debf))
+* **streaming:** finish custom iterator cleanup before releasing the lock after GeneratorExit ([#1217](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1217)) ([496868e](https://github.com/yeongseon/azure-functions-langgraph-python/commit/496868e0f82837db8e351ada377e553d10f50422))
+* **streaming:** reject non-finite numbers in true-streaming invoke output ([#1180](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1180)) ([eb29870](https://github.com/yeongseon/azure-functions-langgraph-python/commit/eb298705e59228be24ca7536c35ee0f4f6072ce5))
+* **streaming:** return the standard 500 when the thread lock backend raises on acquire ([#1188](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1188)) ([1d09ac0](https://github.com/yeongseon/azure-functions-langgraph-python/commit/1d09ac0276b2ec571ccf0e489c5569ef3c17ab25))
+* **validation:** reject trailing newline in thread IDs and graph names ([#1182](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1182)) ([df3ef0b](https://github.com/yeongseon/azure-functions-langgraph-python/commit/df3ef0b959c1b51046b10a972528437cd110633a))
+
 ## [0.16.0](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.15.0...v0.16.0) (2026-12-04)
 
 
