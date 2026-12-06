@@ -320,7 +320,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`, `tests/test_tool_calling_agent_example.py`
   - Docs: `docs/adapter-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/tool_calling_agent/README.md`, `examples/openapi_bridge/README.md`
+  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/tool_calling_agent/README.md`
   - Scripts and Tools: `scripts/certify_primary_examples.py`
   - CI Workflows: Primary example certification lane
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
@@ -332,7 +332,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Evidence Required Before Deletion**:
   - The upstream replacement (`calculator-tools`) must pass verified execution with its declared provider on installed wheels and live Azure host, matching the repository governing rule. Substituted fake-model evidence cannot qualify.
   - Assertions preserved: tool executes exactly once with expected arguments (`lookup_order(order_id="A1001")`), tool output flows into final answer, and optional OpenAPI bridge integration is preserved.
-  - References updated and incoming links redirected across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/openapi_bridge/README.md`, PR #828's guide, and test suites.
+  - References updated and incoming links redirected across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/tool_calling_agent/README.md`, PR #828's guide, and test suites.
 
 ### true_streaming_agent
 
