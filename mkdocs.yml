@@ -23,9 +23,6 @@ nav:
       - Deploy to Azure: deployment.md
       - Flex Blob Reference: production-reference.md
       - Production Backend Decision: production-backend-decision.md
-  - LangGraph Integration:
-      - Native HTTP Usage: usage.md
-      - Upstream Compatibility: upstream-compatibility.md
   - Production Checklist:
       - Production Guide: production-guide.md
       - Security: security.md
@@ -46,6 +43,8 @@ nav:
   - Reference:
       - API Reference: api.md
       - Configuration: configuration.md
+      - Native HTTP Usage: usage.md
+      - Upstream Compatibility: upstream-compatibility.md
       - Adapter Reference & Migration: adapter-reference.md
       - Cosmos Credential Migration: cosmos-migration.md
       - API Boundary & Migration Policy: api-boundary.md
@@ -56,8 +55,7 @@ nav:
       - Release Status (PyPI): release-status.md
       - Changelog: changelog.md
       - Roadmap: roadmap.md
-  - Optional SDK:
-      - Platform SDK compatibility (experimental): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
+      - Optional Platform SDK (experimental): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
   - Troubleshooting:
       - Troubleshooting: troubleshooting.md
       - FAQ: faq.md
