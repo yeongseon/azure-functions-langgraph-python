@@ -37,14 +37,13 @@ nav:
           - App Insights telemetry: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/observability_app_insights
       - Advanced:
           - True HTTP streaming: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/true_streaming_agent
-          - Platform SDK compatibility: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
           - Durable async runs: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/durable_async_agent
           - Service Bus agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/service_bus_agent
           - Versioned output (v2) and async mode: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/versioned_output_agent
   - Reference:
       - API Reference: api.md
       - Configuration: configuration.md
-      - Usage: usage.md
+      - Native HTTP Usage: usage.md
       - Upstream Compatibility: upstream-compatibility.md
       - Adapter Reference & Migration: adapter-reference.md
       - Cosmos Credential Migration: cosmos-migration.md
@@ -56,6 +55,7 @@ nav:
       - Release Status (PyPI): release-status.md
       - Changelog: changelog.md
       - Roadmap: roadmap.md
+      - Optional Platform SDK (experimental): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
   - Troubleshooting:
       - Troubleshooting: troubleshooting.md
       - FAQ: faq.md

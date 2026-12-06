@@ -5,7 +5,7 @@
 [![CI](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml/badge.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/LICENSE)
 
-Deploy [LangGraph](https://github.com/langchain-ai/langgraph) agents as **Azure Functions** HTTP endpoints with zero boilerplate.
+Deploy existing [LangGraph](https://github.com/langchain-ai/langgraph) graphs as **Azure Functions** HTTP endpoints with minimal hosting wiring. Keep graph logic, tools and models in your existing application.
 
 > **Rolling 0.x, per surface** — the package is **Beta**. `LangGraphApp`, the
 > native invoke/stream/state endpoints and auth levels are Stable; checkpoint
@@ -17,12 +17,12 @@ Deploy [LangGraph](https://github.com/langchain-ai/langgraph) agents as **Azure 
 
 ## What it does
 
-- **Zero-boilerplate deployment** — register a compiled graph, get HTTP endpoints automatically
+- **Minimal hosting wiring** — register a compiled graph, get HTTP endpoints automatically
 - **Invoke endpoint** — `POST /api/graphs/{name}/invoke` for synchronous execution
 - **Stream endpoint** — `POST /api/graphs/{name}/stream` for buffered SSE responses (not incremental tokens; true streaming is the experimental `StreamingLangGraphApp`)
 - **Health endpoints** — anonymous `GET /api/health` liveness probe (`{"status": "ok"}`) plus protected `GET /api/health/details` listing registered graphs with checkpointer status
 - **Secure by default** — routes use the Azure Functions `FUNCTION` auth level (a function key); the `/api` prefix must match `routePrefix` in `host.json`
-- **Protocol-based** — works with any object that has `invoke()` and `stream()` methods
+- **Protocol-based** — register existing graph-like objects; selected invocation/streaming methods must satisfy the documented contracts
 - **Checkpointer pass-through** — thread-based conversation state via LangGraph's native config
 
 ## Quick example
@@ -82,6 +82,20 @@ the [`simple_agent` walkthrough](examples/simple_agent.md) is the smallest one.
 
 Maintaining or contributing? See the **Maintainers** section in the navigation
 ([contributing guidelines](contributing.md), [release process](release_process.md), and so on).
+
+## Use your existing LangGraph graph
+
+| Existing upstream capability | Start here |
+| --- | --- |
+| Compiled StateGraph | [Quickstart](getting-started.md) and [official graph evidence](upstream-compatibility.md#representative-scenario-matrix) |
+| Functional API entrypoint, scalar/list input | [Native JSON inputs and outputs](usage.md#native-json-inputs-and-outputs) |
+| Interrupt and resume | [Resuming interrupts](usage.md#resuming-interrupts) |
+| Stream modes and subgraphs | [Stream endpoint](usage.md#stream-endpoint) |
+| LangChain and Deep Agents | [Bounded adoption probes](upstream-compatibility.md#adoption-scenario-matrix) |
+
+These use the native adapter, not the optional Platform SDK surface. Check the
+[compatibility matrix](upstream-compatibility.md) for the tested artifact,
+dependency version and limitations before relying on a capability.
 
 ## Ecosystem
 
