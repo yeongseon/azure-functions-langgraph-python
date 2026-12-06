@@ -109,4 +109,7 @@ class _BlobLayout:
         return str(checkpoint_ns)
 
     def _escape(self, segment: str) -> str:
-        return quote(segment, safe="")
+        # ``quote`` leaves "." and ".." untouched, and blob URLs collapse dot segments
+        # before signing, so those two ids would address another blob or fail.
+        escaped = quote(segment, safe="")
+        return escaped.replace(".", "%2E") if escaped in {".", ".."} else escaped
