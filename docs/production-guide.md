@@ -654,9 +654,11 @@ cancellation, **consistent** with the warning that Activity work can continue.
 Lock retention and an external tool already in flight remain **not covered**.
 
 **What remains unproven.** One corrected Azure run observed interrupted-Activity
-redelivery/recovery in both modes, but does not establish repeatability or direct
-owner-token handoff evidence, the post-effect / pre-checkpoint duplicate window,
-or universal checkpoint fencing. Premium/Flex, other Python/SDK lines,
+redelivery/recovery in both modes, and one targeted atomic-effect-blob run on one
+deployment shape demonstrated post-effect duplicate suppression, but these runs do
+not establish repeatability or direct owner-token handoff evidence, are not
+repeatable coverage of all crash windows, are not exactly-once for external effects,
+and do not establish universal checkpoint fencing. Premium/Flex, other Python/SDK lines,
 other task-hub providers, multi-instance scale-out, sustained load, deployment
 changes, long-running workflow compatibility and cross-region recovery are not
 covered. These are in-region, point-in-time observations only. Keep
@@ -859,6 +861,12 @@ forever, cleanup and lock release also wait forever. This is not thread
 termination or exactly-once business-side-effect protection. Bound every
 synchronous LLM, tool, and storage operation with its own timeout, and account
 for worker-process termination and distributed lease-loss behavior separately.
+If a custom synchronous iterator raises a `BaseException` such as
+`GeneratorExit` from `next()`, the worker transports it as an ordinary outcome:
+the iterator is closed once, the lock is released only after that close finishes
+(or fails), and the exception is then re-raised to the consumer. The exception
+text is not sanitized for secrets, and exception chains are not guaranteed
+secret-free.
 Async graphs use native async-generator cancellation and cleanup; they do not
 cross the synchronous iterator bridge.
 

@@ -7,7 +7,7 @@ This is the single native HTTP reference selected in [#882](https://github.com/y
 Managed Identity, no storage keys in app settings**. Table storage is only for the
 optional Platform surface and is not provisioned here. Postgres is deferred.
 
-**Evidence status: one all-green live run on one deployment; not a release certification and not a
+**Evidence status: two all-green live runs on this deployment shape; not a release certification and not a
 repeatability claim.** On 2026-11-24 UTC the commands of this page were run in order from a fresh
 checkout of commit `951e616` (the deviations are listed under "Dated Azure evidence"): the remote
 build installed the published 0.14.2 wheel and the isolated harness reported **5 passed, 0 failed,
@@ -15,8 +15,10 @@ build installed the published 0.14.2 wheel and the isolated harness reported **5
 the installed versions, same-thread persistence and cross-thread isolation, four concurrent
 same-thread requests (409, 200, 200, 409) and persistence across an Azure restart. Four earlier
 cycles stopped on defects in the verification scaffolding and in the example's health
-configuration, not on the package; they are kept below for the record. One run, one region, one
-app: do not generalize it.
+configuration, not on the package; they are kept below for the record. A second live run on
+2026-11-26 UTC (commit `5e33cc0`, also published 0.14.2) confirmed 5 passed, keyless runtime 401,
+ownership-verified cleanup, and process turnover with state read by the changed serving process.
+Two runs, one region, one bounded topology: do not generalize it.
 
 Verified deployment: Korea Central, Linux FC1 Flex Consumption, Python 3.11,
 2048 MB, no always-ready instances; published adapter wheel 0.14.2; public HTTPS
