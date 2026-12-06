@@ -85,7 +85,7 @@ require concrete external demand per the checkpoint criteria below.
 ## Per-surface stability tiers
 
 Each surface must **declare** its stability tier honestly throughout rolling releases.
-The canonical stability policy is in the [README](../README.md#stability--rolling-0x-per-surface).
+The canonical stability policy is in the [README](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md#stability--rolling-0x-per-surface).
 
 | Tier | Meaning | Surfaces |
 | --- | --- | --- |
