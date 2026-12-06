@@ -150,11 +150,6 @@ def _resolve_endpoint_spec(reg: _GraphRegistration, endpoint: str) -> _EndpointS
     return _EndpointSpec()  # defensive: unknown endpoint type carries no models
 
 
-def _validate_optional_model(model: type[Any] | None, label: str) -> None:
-    """Reject a non-``BaseModel`` *model* early, unless it is ``None``."""
-    validate_optional_model(model, label)
-
-
 @dataclass
 class LangGraphApp:
     """Wraps LangGraph compiled graphs into Azure Functions HTTP endpoints.
@@ -358,8 +353,8 @@ class LangGraphApp:
                 "LangGraph graph), or register it on a LangGraphApp without "
                 "platform_compat=True to use the native async endpoints."
             )
-        _validate_optional_model(request_model, "request_model")
-        _validate_optional_model(response_model, "response_model")
+        validate_optional_model(request_model, "request_model")
+        validate_optional_model(response_model, "response_model")
         name_err = validate_graph_name(name)
         if name_err:
             raise ValueError(name_err)
