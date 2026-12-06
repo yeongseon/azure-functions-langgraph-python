@@ -6,14 +6,14 @@
 
 `azure-functions-langgraph` deploys already-built LangGraph graphs as Azure
 Functions HTTP endpoints. This roadmap is deliberately **adoption-first** and
-treats v1.0 as a **rolling** target: the surrounding ecosystem (LangGraph,
+follows a **rolling 0.x** release policy: the surrounding ecosystem (LangGraph,
 `azure-functions`, Python) keeps moving, so we certify against a rolling
 minimum/latest window instead of freezing a single pinned stack.
 
 > First make the existing capability easy to use through real examples and keep
 > the dependency line current. Only then add the remaining runtime features.
 > Reach an **expansion checkpoint** after Service Bus + Durable and re-evaluate
-> toward v1.0 stabilization.
+> based on adoption, compatibility and runtime stability.
 
 ## Current status (2026-10-26)
 
@@ -84,13 +84,13 @@ require concrete external demand per the checkpoint criteria below.
 
 ## Per-surface stability tiers
 
-v1.0 does not require every surface to be stable — it requires each surface to
-**declare** its tier honestly.
+Each surface must **declare** its stability tier honestly throughout rolling releases.
+The canonical stability policy is in the [README](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md#stability--rolling-0x-per-surface).
 
 | Tier | Meaning | Surfaces |
 | --- | --- | --- |
-| **Stable** | API frozen; breaking change needs a major bump | native invoke/stream/state HTTP endpoints, `LangGraphApp` construction, auth levels |
-| **Beta** | Shape settled, may refine before v1.0 | checkpoint backends, thread locking, async runtime ([\#422](https://github.com/yeongseon/azure-functions-langgraph-python/issues/422)), `version="v2"` pass-through ([\#423](https://github.com/yeongseon/azure-functions-langgraph-python/issues/423)), run observer contract ([\#425](https://github.com/yeongseon/azure-functions-langgraph-python/issues/425)) |
+| **Stable** | Preserve supported calls; incompatible changes require explicit classification and migration | native invoke/stream/state HTTP endpoints, `LangGraphApp` construction, auth levels |
+| **Beta** | Shape settled; refinements remain possible across minor releases | checkpoint backends, thread locking, async runtime ([\#422](https://github.com/yeongseon/azure-functions-langgraph-python/issues/422)), `version="v2"` pass-through ([\#423](https://github.com/yeongseon/azure-functions-langgraph-python/issues/423)), run observer contract ([\#425](https://github.com/yeongseon/azure-functions-langgraph-python/issues/425)) |
 | **Experimental** | May change or be removed | LangGraph Platform compatibility, Durable async runs ([\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408)), Service Bus trigger ([\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409)) |
 
 ---
@@ -208,7 +208,7 @@ timeout/cancellation documented from evidence; no "unlimited execution" claim.
 
 Once Service Bus ([\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409)) and Durable async runs ([\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408))
 are complete, **do not automatically add another feature family.** Hold an
-explicit **expansion checkpoint** to re-evaluate toward v1.0 rather than
+explicit **expansion checkpoint** to evaluate adoption and stability rather than
 continuing into:
 
 ```text
@@ -230,8 +230,7 @@ user-land or a sibling package.
 
 ## Stability & expansion checkpoint
 
-After the expansion checkpoint, hold a stability review (a rolling milestone, not
-a frozen v1.0 gate) and prioritize:
+After the expansion checkpoint, review stability continuously and prioritize:
 
 - [ ] Public API review / naming consistency, with each surface's stability tier declared.
 - [ ] Dependency bounds and rolling minimum/latest compatibility lanes ([\#421](https://github.com/yeongseon/azure-functions-langgraph-python/issues/421)).
@@ -282,7 +281,7 @@ install
 - [x] [\#409](https://github.com/yeongseon/azure-functions-langgraph-python/issues/409) — Service Bus trigger (P2)
 - [x] [\#408](https://github.com/yeongseon/azure-functions-langgraph-python/issues/408) — Durable async run lifecycle (P2)
 - [x] [\#426](https://github.com/yeongseon/azure-functions-langgraph-python/issues/426) — rolling 0.x version-stability policy (P2)
-- [ ] Expansion checkpoint → v1.0 stabilization / adoption phase; no automatic feature expansion
+- [ ] Expansion checkpoint → ongoing stabilization and adoption; no automatic feature expansion
 
 ## Related completed work
 

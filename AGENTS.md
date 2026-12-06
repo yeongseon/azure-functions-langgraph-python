@@ -26,6 +26,11 @@
 - Before implementing a public contract, compare upstream API behavior to current adapter source and challenge the design for gaps, security boundaries and unnecessary abstractions. Verify direct versus hosted behavior rather than treating passing internal tests as upstream parity. Keep planned and verified support separate.
 - Keep existing security, checkpoint integrity, contributor reservations and required release gates. Defer discretionary feature expansion, including optional Platform compatibility expansion, unless justified by the current roadmap or a maintainer decision.
 
+### Rolling release policy
+- Maintain this adapter on the rolling 0.x release line. Do not introduce a future major-version launch target, readiness gate, milestone, deadline or release commitment in issues, PRs, roadmaps, docs or agent plans. Prioritize concrete user impact, upstream API parity, security and verified behavior instead.
+- Distinguish adapter package releases from named upstream dependency versions (for example, `langgraph==1.0.0`) and protocol/output versions (`version="v1"`, `version="v2"`). Keep accurate dependency constraints, test evidence and compatibility details; never remove or change them merely to satisfy wording policy.
+- Before saving issue/PR content or reviewing a diff, check new release-related wording for this distinction and correct stale target language in the affected scope. Use the existing review and triage process; do not add a dedicated test or CI gate for wording. Any change to the rolling release policy requires an explicit maintainer decision.
+
 ### Contributor-reserved issues
 
 - **Reserved for outside contributors:** An issue labeled `good first issue` or `help wanted`, or already assigned to or actively claimed by an external contributor, is reserved for human-led outside work, including AI-assisted contributions directed and reviewed by that contributor. Unlabeled, unclaimed issues are not automatically reserved.
@@ -189,7 +194,7 @@ Three tools, one job each. Nothing else participates.
 | **Hatch** | building the Python package (reads `__version__` from `src/azure_functions_langgraph/__init__.py`) |
 
 - **Do NOT manually edit version strings, `CHANGELOG.md`, `.release-please-manifest.json`, or tags.** Release Please owns all of them. The public-API test reads `__version__` against `importlib.metadata.version(...)`, so no test changes are needed when bumping.
-- Releases are driven by **Conventional Commits** on `main`, but only **user-facing** types cut one: `fix:` → patch, `perf:`/`revert:` → patch, `feat:` → minor, `feat!:`/`fix!:`/`BREAKING CHANGE:` → breaking. While this package is pre-1.0, `bump-minor-pre-major` keeps a breaking change on the `0.x` line.
+- Releases are driven by **Conventional Commits** on `main`, but only **user-facing** types cut one: `fix:` → patch, `perf:`/`revert:` → patch, `feat:` → minor, `feat!:`/`fix!:`/`BREAKING CHANGE:` → breaking. The rolling `0.x` release policy uses `bump-minor-pre-major` to keep breaking changes on the minor release line.
 - **`docs:`, `ci:`, `chore:`, `test:`, `build:`, `style:` and `refactor:` do not cut a release.** They are marked `"hidden": true` in `release-please-config.json`, which keeps them out of `CHANGELOG.md`; when a batch of commits contains nothing else, the release notes render empty and Release Please logs `No user facing commits found since <sha> - skipping` and opens no Release PR. Merging such a PR and seeing no version change is the intended outcome, not a broken pipeline. A breaking change still releases whatever its type is.
 - There are **no release Makefile targets**. `make release-*`, `make changelog`, `make tag-release`, and `make publish-pypi` were deleted; a local `hatch publish` would have skipped every gate below.
 

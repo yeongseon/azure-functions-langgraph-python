@@ -353,6 +353,8 @@ breaks the Stable or Beta public API or the Native HTTP contract unless
 
 ## Releases
 
+The adapter follows the rolling 0.x release policy in [AGENTS.md](AGENTS.md#rolling-release-policy). Describe issues and PRs in terms of concrete user-facing behavior, not a future major-release target. Keep upstream dependency and protocol version references explicit and accurate.
+
 Merging to `main` does not publish a release.
 
 Release Please keeps an open **Release PR** showing what the next version would
