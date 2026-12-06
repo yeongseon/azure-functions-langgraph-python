@@ -38,7 +38,13 @@ The authoritative constraints live in the package metadata (`pyproject.toml` /
 
 ## Add to your requirements
 
-In your Azure Functions project, add to `requirements.txt`:
+In your Azure Functions project, choose an adapter release range verified for
+your application. The following is the intentionally retained published-onboarding
+baseline, not a recommendation to use an older release for new projects.
+For the latest available release, check [PyPI](https://pypi.org/project/azure-functions-langgraph/)
+and verify the graph contracts you need against that installed artifact.
+
+Add the chosen range to `requirements.txt`, for example:
 
 ```text
 azure-functions
