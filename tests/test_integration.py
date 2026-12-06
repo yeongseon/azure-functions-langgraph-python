@@ -792,35 +792,6 @@ class TestNativeVersionPassthrough:
         assert resp.status_code == 422
 
 
-class TestVersionKwargHelpers:
-    """Unit coverage for the handler's version-negotiation responses (#423)."""
-
-    def test_resolve_returns_empty_when_no_version(self) -> None:
-        from azure_functions_langgraph._handlers import _resolve_version_kwarg
-
-        def fn(input: Any, **kwargs: Any) -> None: ...
-
-        assert _resolve_version_kwarg(fn, None, "agent") == {}
-
-    def test_resolve_forwards_supported_version(self) -> None:
-        from azure_functions_langgraph._handlers import _resolve_version_kwarg
-
-        def fn(input: Any, **kwargs: Any) -> None: ...
-
-        assert _resolve_version_kwarg(fn, "v2", "agent") == {"version": "v2"}
-
-    def test_resolve_rejects_unsupported_graph(self) -> None:
-        from azure_functions_langgraph._handlers import _resolve_version_kwarg
-
-        def fn(input: Any, config: Any = None) -> None: ...
-
-        result = _resolve_version_kwarg(fn, "v2", "agent")
-        assert isinstance(result, func.HttpResponse)
-        assert result.status_code == 422
-        body = json.loads(result.get_body())
-        assert "version" in body["detail"]
-
-
 # ---------------------------------------------------------------------------
 # Async graph fakes & helpers (#422)
 # ---------------------------------------------------------------------------

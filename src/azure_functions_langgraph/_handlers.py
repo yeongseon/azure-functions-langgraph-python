@@ -25,7 +25,6 @@ from azure_functions_langgraph._execution_plan import (
     Rejection,
     admit_request_structure,
     decode_invoke_input,
-    extract_thread_id,
     has_checkpointer,
     negotiate_version,
     plan_run_config,
@@ -95,11 +94,6 @@ logger = logging.getLogger(__name__)
 # ------------------------------------------------------------------
 # Shared helper
 # ------------------------------------------------------------------
-
-
-def _extract_thread_id(config: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Extract thread_id from config, returning (thread_id, error_message)."""
-    return extract_thread_id(config)
 
 
 def _authorization_rejection(
@@ -220,16 +214,6 @@ def _report_cancelled_run(
         type(cancellation)(),
         redact_errors="context" in context_kwargs,
     )
-
-
-def _resolve_version_kwarg(
-    method: Any, version: str | None, graph_name: str
-) -> dict[str, str] | func.HttpResponse:
-    """Resolve the caller's ``version`` into forwardable kwargs or a ``422`` response."""
-    kwargs, error = negotiate_version(method, version, graph_name)
-    if error is not None:
-        return _error_response(VERSION_UNSUPPORTED_STATUS, error)
-    return kwargs
 
 
 async def _aclose_async_iterator(agen: Any) -> None:
@@ -415,9 +399,14 @@ def handle_invoke(
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
     method = reg.graph.invoke
-    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
-    if isinstance(version_kwargs, func.HttpResponse):
-        return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    version_kwargs, version_err = negotiate_version(method, request.version, reg.name)
+    if version_err:
+        return _reject(
+            observer,
+            ctx,
+            "unsupported_version",
+            _error_response(VERSION_UNSUPPORTED_STATUS, version_err),
+        )
     context_kwargs = prepare_context(method, getattr(reg, "context_factory", None), authorization)
     if isinstance(context_kwargs, Rejection):
         return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
@@ -765,9 +754,14 @@ async def handle_invoke_async(
     if denial := _authorization_rejection(status, observer, ctx):
         return denial
     method = reg.graph.ainvoke
-    version_kwargs = _resolve_version_kwarg(method, request.version, reg.name)
-    if isinstance(version_kwargs, func.HttpResponse):
-        return _reject(observer, ctx, "unsupported_version", version_kwargs)
+    version_kwargs, version_err = negotiate_version(method, request.version, reg.name)
+    if version_err:
+        return _reject(
+            observer,
+            ctx,
+            "unsupported_version",
+            _error_response(VERSION_UNSUPPORTED_STATUS, version_err),
+        )
     context_kwargs = await prepare_context_async(
         method, getattr(reg, "context_factory", None), authorization
     )
