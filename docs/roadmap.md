@@ -167,6 +167,15 @@ completion; deployable streaming example (`examples/true_streaming_agent`).
 **Exit gate:** "true streaming" means measured incremental delivery, not merely
 `Content-Type: text/event-stream`.
 
+**Current decision (2026-12-06): expansion on hold.** This phase records
+shipped history, not a new implementation commitment. `StreamingLangGraphApp`
+remains opt-in Experimental; the classic native buffered SSE contract and
+existing correctness/security and required verification remain in scope. Do not
+expand the transport, promote it to the default, or make it a release requirement.
+See the [product scope hold](../PRD.md#current-scope-hold-true-http-streaming)
+and the [canonical decision in #410](https://github.com/yeongseon/azure-functions-langgraph-python/issues/410)
+for the explicit re-entry criteria.
+
 ---
 
 ### Phase 5 — Azure-native event-driven entrypoint — **priority: low**
