@@ -128,9 +128,9 @@ reports formatting failures on changed Python files in a dedicated step.
 
 In **Test and Coverage** CI, the blocking coverage gate is pytest's
 `fail_under = 95` on the Python 3.11 matrix cell. Uploading the report to
-Codecov is non-blocking for contributor pull requests: an upload failure emits a
-warning annotation and job summary without relaxing the pytest gate or changing
-required checks. Fork PRs (no repository credentials), runs with an empty or
+Codecov is non-blocking (visible but not required): on contributor pull requests and on
+trusted pushes to `main`, an upload failure emits a warning annotation and job summary
+without relaxing the pytest gate or changing required checks. Fork PRs (no repository credentials), runs with an empty or
 unavailable `CODECOV_TOKEN`, and Dependabot runs skip the upload. A nonempty token
 only permits an attempt; check upload logs for rejected credentials. The owner
 verifies or renews `CODECOV_TOKEN` (Settings > Secrets and variables > Actions) or
