@@ -2,11 +2,11 @@
 
 ## Design Principles
 
-1. **Thin Adapter, Not a Framework** — We wrap LangGraph, not replace it. All graph logic stays in LangGraph.
-2. **Zero Boilerplate** — `register()` + `function_app` is the entire API surface.
-3. **LangGraph Conventions First** — Input/output contracts follow LangGraph's patterns (messages, config, stream_mode).
-4. **Azure Functions Native** — Use the v2 programming model directly, no intermediate web framework.
-5. **Checkpointer Agnostic** — Users bring their own checkpointer; we pass config through.
+1. **Thin Adapter, Not a Framework**: We wrap LangGraph, not replace it. All graph logic stays in LangGraph.
+2. **Zero Boilerplate**: `register()` + `function_app` is the entire API surface.
+3. **LangGraph Conventions First**: Input/output contracts follow LangGraph's patterns (messages, config, stream_mode).
+4. **Azure Functions Native**: Use the v2 programming model directly, no intermediate web framework.
+5. **Checkpointer Agnostic**: Users bring their own checkpointer; we pass config through.
 
 ## Stability policy
 
@@ -203,11 +203,11 @@ Graphs that implement `get_state(config)` (i.e., graphs compiled with a checkpoi
 
 ### 7. Azure Blob Storage checkpointer (v0.4)
 
-**Context**: LangGraph's built-in `MemorySaver` loses state on process restart. Azure Functions are stateless — each invocation may run on a different instance. Users need durable checkpoint persistence.
+**Context**: LangGraph's built-in `MemorySaver` loses state on process restart. Azure Functions are stateless, meaning each invocation may run on a different instance. Users need durable checkpoint persistence.
 
 **Decision**: Implement `AzureBlobCheckpointSaver` as an optional extra (`azure-functions-langgraph[azure-blob]`). Each checkpoint is stored as a hierarchy of blobs: `{thread_id}/{checkpoint_ns}/{checkpoint_id}/checkpoint.bin`, with separate blobs for channel values and pending writes. A `latest.json` hint blob accelerates lookups.
 
-**Consequences**: Checkpoint data survives restarts and scales across instances. Blob Storage provides high throughput and automatic geo-replication. The `azure-storage-blob` dependency is optional — import fails with a helpful message if not installed.
+**Consequences**: Checkpoint data survives restarts and scales across instances. Blob Storage provides high throughput and automatic geo-replication. The `azure-storage-blob` dependency is optional: import fails with a helpful message if not installed.
 
 **Non-goals**: Concurrent-writer conflict resolution (single-writer assumed).
 Sync I/O and optional native async Blob I/O are supported.
@@ -245,65 +245,17 @@ rollback of a valid clean pointer is not detectable by the bounded fast path.
 **Scale envelope**: The single-partition design works well for up to ~100K threads. At that scale:
 - Azure Table Storage throughput limit of ~2,000 entities/sec per partition applies.
 - Client-side metadata filtering for `search()` and `count()` becomes progressively expensive as all entities must be scanned.
+- The ~100K envelope is **not** an interactive-search guarantee, and memory scales per concurrent scan beyond the worker baseline and native allocations; measure process RSS on the target instance size.
 - Consider migrating to a multi-partition design, Azure Cosmos DB, or a dedicated database when approaching these limits.
 
-#### Benchmark findings: search and count at scale (#767)
+#### Scale findings and alternatives evaluated (#767)
 
-> **Provenance: the fake-client and Azurite numbers below are NOT Azure Storage measurements: they include no real network latency, throttling or transaction billing, and none establishes a supported thread count.** Real Azure Storage measurements are reported separately in "Real Azure measurements" after the findings.
+Target workload for the current design: low thread counts (thousands), searches that carry a selective `status`, and `get`/`create`/`update` by `thread_id` (point operations are unaffected).
 
-Reproduce with `tools/benchmark_table_store.py` (see its docstring): `"${HATCH:-hatch}" run table:python tools/benchmark_table_store.py --sizes 1000,10000,100000` (fake), `... --azurite --azurite-port 10112 --sizes 1000,10000` against an Azurite table service you start yourself (the script creates uniquely named `bench<size>r<8 hex>` tables per run, never reuses an existing table, and deletes only the tables it created) and `... --prototype-check`. Synthetic threads: about 80% `idle`, 10% `busy`, 7% `interrupted`, 3% `error`; metadata `tenant` (50 values, about 2% selectivity), `kind`, `user`. "Requests" are modeled as one per started page of 1,000 entities, the Table query page limit. Medians of 3 runs, one machine; compare ratios, not absolute values.
-
-Fake client (entities read, modeled requests, peak traced Python allocation, median latency, which here is client-side CPU only):
-
-| Threads | `search(limit=10)` unfiltered | `search(status="idle", limit=10, offset=0.6N)` | `search(metadata={"tenant": "t7"}, limit=10)` | `count(status="busy")` | `count(metadata={"tenant": "t7"})` |
-|---:|---|---|---|---|---|
-| 1,000 | 1,000 / 1 / 1.6 MiB / 8 ms | 814 / 1 / 1.3 MiB / 6 ms | 1,000 / 1 / 1.6 MiB / 7 ms | 85 / 1 / 0.1 MiB / 1 ms | 1,000 / 1 / 1.6 MiB / 7 ms |
-| 10,000 | 10,000 / 10 / 16 MiB / 88 ms | 8,016 / 9 / 13 MiB / 76 ms | 10,000 / 10 / 16 MiB / 92 ms | 967 / 1 / 1.5 MiB / 10 ms | 10,000 / 10 / 16 MiB / 92 ms |
-| 100,000 | 100,000 / 100 / 161 MiB / 1,233 ms | 80,067 / 81 / 129 MiB / 947 ms | 100,000 / 100 / 158 MiB / 1,150 ms | 10,113 / 11 / 16 MiB / 128 ms | 100,000 / 100 / 158 MiB / 1,187 ms |
-
-Azurite on loopback through the real SDK (same columns; latency includes SDK deserialization and emulator time): at 1,000 threads an unfiltered `search(limit=10)` took about 72 ms and a tenant-filtered `count()` about 63 ms; at 10,000 threads they took about 724 ms and 715 ms (peak traced allocation 29 MiB). `count(status="busy")` read only the 967 matching rows (about 62 ms), because the status filter is applied server-side.
-
-Findings (all emulator/fake-derived):
-
-- Cost scales linearly with the partition (or status) size, not with `limit` or `offset`. A `limit=10` search and a high-offset search read the same number of entities as an unbounded scan of the same filter; scan amplification (entities read per entity returned) was 100 at 1,000 threads, 1,000 at 10,000 and 10,000 at 100,000 for `limit=10`.
-- Only the `status` filter reduces entities read, and only in proportion to the status's share of threads. Metadata filters never reduce reads (the metadata is a JSON string property).
-- Peak traced Python allocation (`tracemalloc`, additional to the interpreter and library baseline; not process memory) is about 1.6 KiB per scanned thread in the fake because the whole result list is materialized before sorting; about 3 KiB per thread at 10,000 threads under Azurite with the real SDK.
-
-Thresholds used for guidance (emulator-derived; superseded by the real-Azure thresholds below): treat more than 1 modeled page (1,000 entities) read per request as scan amplification worth reviewing, and an interactive endpoint whose emulator latency exceeds about 500 ms (reached at about 10,000 threads under Azurite for unfiltered or metadata-filtered search and count) as unacceptable until measured on real Azure. A 100,000-thread single partition read about 100,000 entities (100 modeled pages) and about 1 s of client CPU in the fake for one search, so the `~100K` envelope above should not be read as an interactive-search guarantee. Target workload for the current design: low thread counts (thousands), searches that carry a selective `status`, and `get`/`create`/`update` by `thread_id` (point operations are unaffected).
-
-Operational guidance: keep `limit`/`offset` pagination cheap by narrowing with `status` where possible; avoid unfiltered high-frequency `count()` on large tables; measure on your own storage account before relying on search latency at more than a few thousand threads. See "Real Azure measurements" below for the measured numbers, the transaction-cost estimate and the restated thresholds.
-
-**Real Azure measurements (2026-11-05).** Provenance: a temporary Standard_LRS StorageV2 account in `koreacentral` (deleted after the run), `azure-data-tables` 12.7.0, `azure-core` 1.41.0, Python 3.11.15, run through `python tools/benchmark_table_store.py --connection-string-env VAR --sizes 1000,10000,50000,100000 --reps 3` from a developer machine outside Azure (connection setup 7 to 41 ms and a complete HTTPS GET about 70 to 140 ms, from five unauthenticated `curl` GETs during the run). **Latency therefore includes client-to-Azure round trips and the client's SDK deserialization; an Azure-hosted Function in the same region would see lower per-page latency, which was not measured.** Entities read, requests and traced allocations are independent of client location.
-
-Requests are **measured**, not modeled. The harness counts every HTTP request sent through the SDK transport (retries included) and keeps the count of every execution of every workload: each of the 3 timed repetitions (the runs behind the latency figures) and the separate memory pass, 28 rows x 4 = 112 executions. In all 112 the measured count equalled the modeled one request per started 1,000-entity page (at least one per query), so no retry and no extra page request was sent in any timed repetition or memory pass. The 112 executions sent 3,592 query requests; the transport total for the whole run was 5,210, which is exactly those 3,592 plus 1,610 seeding batch transactions (10, 100, 500 and 1,000 batches of up to 100 entities for the four sizes) plus 8 table create and delete requests, so seeding needed no retries either. This is the third run of the harness against Azure: in the first the request counter reported 0 and in the second it covered only the memory pass, so this run supersedes both for requests. All three runs agreed exactly on entities read, peak traced allocation and results, while the median latency of the same row differed between pairs of runs by a median factor of 1.25 and by up to 2.1x (the unfiltered 100,000-thread search took 25.0 s, 18.4 s and 20.2 s), so treat latency as an order of magnitude, not a benchmark. The table is this third run; cells are entities read / requests (measured, identical in every execution) / peak traced Python allocation of the memory pass / median latency of 3 repetitions. **The memory column is `tracemalloc`'s peak, started only for the separate memory pass: it counts the additional Python allocations of one search or count on top of the interpreter and imported libraries, and excludes that baseline and untraced native allocations. It is not process RSS.**
-
-| Threads | `search(limit=10)` unfiltered | `search(status="idle", limit=10, offset=0.6N)` | `search(metadata={"tenant": "t7"}, limit=10)` | `count(status="busy")` | `count(metadata={"tenant": "t7"})` |
-|---:|---|---|---|---|---|
-| 1,000 | 1,000 / 1 / 4.8 MiB / 224 ms | 814 / 1 / 3.9 MiB / 184 ms | 1,000 / 1 / 4.8 MiB / 196 ms | 85 / 1 / 0.4 MiB / 37 ms | 1,000 / 1 / 4.8 MiB / 200 ms |
-| 10,000 | 10,000 / 10 / 28.5 MiB / 1.9 s | 8,016 / 9 / 23.1 MiB / 1.4 s | 10,000 / 10 / 28.3 MiB / 1.7 s | 967 / 1 / 4.6 MiB / 254 ms | 10,000 / 10 / 28.3 MiB / 1.9 s |
-| 50,000 | 50,000 / 50 / 134 MiB / 8.7 s | 40,061 / 41 / 107 MiB / 6.5 s | 50,000 / 50 / 133 MiB / 8.4 s | 5,052 / 6 / 15.4 MiB / 1.3 s | 50,000 / 50 / 133 MiB / 9.6 s |
-| 100,000 | 100,000 / 100 / 265 MiB / 20.2 s | 80,067 / 81 / 211 MiB / 22.7 s | 100,000 / 100 / 263 MiB / 16.7 s | 10,113 / 11 / 28.5 MiB / 2.4 s | 100,000 / 100 / 263 MiB / 20.0 s |
-
-Real-Azure findings:
-
-- The scan-amplification model is confirmed: every search or count without a `status` match reads the whole partition, with one request per 1,000 entities, and `limit`/`offset` do not reduce reads. Cost is about 160 to 280 ms per 1,000-entity page from this client in this run (120 to 340 ms across the three runs), so latency is linear in partition size (about 0.17 to 0.20 s per 1,000 threads for full scans of 10,000 threads or more in this run; 0.13 to 0.25 s across the three runs).
-- Peak traced Python allocation is about 2.7 to 3.1 KiB per scanned entity for scans of 5,000 entities or more (the SDK entity objects plus the materialized list), larger than the fake's 1.6 KiB; at about 1,000 entities it is 4.8 to 4.9 KiB per entity, presumably because fixed per-query allocations are a larger share of a small result (not investigated). A 100,000-thread unfiltered search allocates about 265 MiB at its peak. These are additional Python allocations measured with `tracemalloc` (see the table note), not process RSS: the baseline of a deployed Functions worker (interpreter, host integration, this package, the application's graphs), untraced native allocations and allocator overhead come on top and were not measured, and the figure is incurred per concurrent search. It is therefore not an instance-sizing bound; it shows that one broad search needs memory proportional to the partition.
-- Only `status` narrows reads, in proportion to its share, so `count(status="busy")` (about 10% of rows) reads about a tenth of the entities (11 requests instead of 100 at 100,000 threads) but still takes 2.4 s (2.0 to 3.4 s across the three runs).
-
-Restated thresholds (real Azure, from an out-of-Azure client; re-measure in-region): an interactive request should stay below about 1 s, which at 160 to 280 ms per page is reached after roughly 4 to 6 pages (about 4,000 to 6,000 entities) from this client; the measured point nearest it is `count(status="busy")` at 50,000 threads, 5,052 entities in 6 requests, 1.3 s (1.0 to 1.4 s across the three runs). Unfiltered and metadata-filtered search/count therefore cross it between 1,000 and 10,000 threads (0.2 s at 1,000, 1.7 to 1.9 s at 10,000 in this run); a `status`-narrowed query crosses it at the size where its status share reaches that range (`status="busy"` count: 0.25 s at 10,000, 1.3 s at 50,000 in this run). Memory is a second bound: budget about 3 KiB of additional traced Python allocation per scanned thread per concurrent search, plus the worker's baseline and untraced native allocations, which were not measured; measure process RSS on the target instance size before sizing. These supersede the Azurite-derived 500 ms/10,000-thread rule above; guidance for the target workload (thousands of threads, selective `status`, point operations) is unchanged, and the `~100K` partition envelope must not be read as an interactive-search guarantee.
-
-Transaction cost estimate (offline method, not a bill): estimated cost = transactions / 10,000 x list price per 10,000 for the meter. Price source: the Azure Retail Prices API (read-only GET) `https://prices.azure.com/api/retail/prices?$filter=serviceName eq 'Storage' and armRegionName eq 'koreacentral' and contains(productName,'Table') and contains(skuName,'LRS') and priceType eq 'Consumption'`, retrieved 2026-11-05, USD. It lists, for Tables in `koreacentral`: legacy `Standard LRS` read, write, scan and list operations at 0.00036 per 10,000 (effective 2016-04-11) and `Account Encrypted LRS` meters at 0.00675 (read), 0.122 (scan and list), 0.0338 (write) and 0.101 (batch write) per 10,000 (effective 2021-03-01). Which meter a given account is billed on, and whether a paged query counts as read or scan, was not established from these sources, so the table brackets the estimate between the lowest and highest query-capable meters; see the [Table Storage pricing page](https://azure.microsoft.com/en-us/pricing/details/storage/tables/) and note that Microsoft documents every operation including reads as a transaction. An entity group transaction (one batch of up to 100 entities) is documented as a single billable transaction ([performance checklist](https://learn.microsoft.com/en-us/azure/storage/tables/storage-performance-checklist)), which is how the seeding batches are counted here.
-
-| Operation (requests measured) | Low (0.00036 / 10K) | High (0.122 / 10K) |
-|---|---:|---:|
-| One unfiltered search at 10,000 threads (10) | USD 0.00000036 | USD 0.000122 |
-| One unfiltered search at 100,000 threads (100) | USD 0.0000036 | USD 0.00122 |
-| 1,000 such searches per day at 100,000 threads (100,000 transactions) | USD 0.0036 per day | USD 1.22 per day |
-| This benchmark run (5,210 requests counted at the transport: 3,592 queries, 1,610 seeding batches, 8 table create and delete) | USD 0.00019 | USD 0.064 |
-
-At the high bound the dollar cost of a broad search is small in absolute terms but scales as requests per search times search rate; the dominant impacts at scale are latency and memory (traced allocation, see above), not the bill.
-
-Recommendation on an implementation follow-up (not implemented here): **split one follow-up, and only that one.** The measured impact warrants it for deployments beyond a few thousand threads (about 1.3 to 1.9 s at 10,000 and 8 to 10 s at 50,000 for a `limit=10` search from this client across the three runs; about 265 MiB of traced Python allocation at 100,000), but the evidence does not justify a broad rewrite. The smallest follow-up is an opt-in time-ordered index partition per status (`RowKey` = inverted `created_at` + thread id, the shape `--prototype-check` verifies for explicit statuses only). For a metadata-free `search(status=<explicit>, offset=0, limit=10)` it would read about `offset + limit` entities, one request, instead of up to the whole status share (for example 1 request instead of 81 for `status="idle"` at 100,000 threads, measured scan above; the index figure is modeled, not measured). It does **not** by itself cover an unfiltered `search(status=None)`: separate per-status partitions give no global newest-first order and the prototype does not check that case. For it there are two options: (a) merge reads of the four status partitions (`idle`, `busy`, `interrupted`, `error`): about one request per partition at offset 0, each reading up to `offset + limit` entities, so about 4 requests (40 entities for `limit=10`) instead of about 100 at 100,000 threads, with a high offset costing 4 x (`offset + limit`) entities; or (b) a global time-ordered index, which needs one more write per create/update and one extra partition to keep consistent. Both are modeled estimates and the merge's ordering/tie-break equivalence is not yet prototyped. It does not help `count()` or metadata filters and needs a maintainer decision on the second-write/consistency cost first (the index and thread rows cannot share one transaction across partitions). Metadata-filtered search and `count()` remain full scans and should be documented as such until promoted metadata properties or per-status counters are justified by a real workload. The decision to open that issue is the maintainer's.
+Operational guidance:
+- Keep `limit`/`offset` pagination cheap by narrowing with `status` where possible.
+- Avoid unfiltered high-frequency `count()` on large tables.
+- Measure on your own storage account before relying on search latency at more than a few thousand threads. Detailed benchmark measurements and reproduction scripts are recorded in issue #767.
 
 Bounded alternatives evaluated (no production change, public `ThreadStore` semantics unchanged):
 
@@ -311,11 +263,9 @@ Bounded alternatives evaluated (no production change, public `ThreadStore` seman
 |---|---|---|
 | Server-side `status` filter | Already used; reduces reads to the status share | None |
 | Promote selected metadata keys to Table properties and filter server-side | Would cut reads for those keys | Schema/write-path change, migration of existing rows, only for pre-declared keys; changes what is queryable |
-| Time-ordered index partition per status (`RowKey` = inverted `created_at` + thread id) | Newest-first search without metadata filter can stop after `offset + limit` rows | Second write per create/status change without cross-partition atomicity (needs batch transactions within one partition only, so index and thread rows cannot share a transaction); migration; does not help `count()` or metadata filters |
+| Time-ordered index partition per status (`RowKey` = inverted `created_at` + thread id) | Newest-first search without metadata filter can stop after `offset + limit` rows | Second write per create/status change without cross-partition atomicity; migration; does not help `count()` or metadata filters |
 | Per-status counters | `count(status=...)` without scan | Contention on counter rows; drift on partial failures |
 | Multi-partition sharding | Spreads per-partition throughput | Every search must fan out; does not reduce scan work |
-
-The index-partition option was prototyped only inside the benchmark (`--prototype-check`, not production code): on 5,000 synthetic threads including `created_at` ties, 24 combinations of status, `limit` (including 0), `offset` (including beyond the end) returned thread ids identical in order to `search()`, and `count()` equalled the index cardinality. This verifies ordering, tie-break (`RowKey` ascending on equal `created_at`), limit and count semantics for the prototype only; it does not measure write amplification or failure-recovery behavior. Real-Azure impact is now measured (see "Real Azure measurements"); the follow-up recommendation is stated there and no implementation is part of this change.
 
 ### 9. Threadless runs (v0.4)
 
@@ -333,7 +283,7 @@ The index-partition option was prototyped only inside the benchmark (`--prototyp
 
 **Decision**: Add `UpdatableStateGraph` and `StateHistoryGraph` protocols to `protocols.py`, each with `@runtime_checkable`. Route handlers use `isinstance()` checks to return 409 when a graph doesn't support the operation.
 
-**Consequences**: Graceful degradation — graphs without these capabilities still work for all other endpoints. New protocols follow the same pattern as existing `StatefulGraph` and `StreamableGraph`.
+**Consequences**: Graceful degradation: graphs without these capabilities still work for all other endpoints. New protocols follow the same pattern as existing `StatefulGraph` and `StreamableGraph`.
 
 ### 11. Ecosystem responsibility boundaries
 
@@ -350,13 +300,11 @@ The index-partition option was prototyped only inside the benchmark (`--prototyp
 
 ### 13. Auth level default
 
-**Context**: Oracle design review flagged that `LangGraphApp` defaulting to `ANONYMOUS` creates a security risk - users copy example code into Azure without changing auth settings. The official Azure Functions Python `FunctionApp` class defaults to `FUNCTION`.
+**Context**: Review flagged that `LangGraphApp` defaulting to `ANONYMOUS` creates a security risk when users copy example code into Azure without changing auth settings. The official Azure Functions Python `FunctionApp` class defaults to `FUNCTION`.
 
 **Decision**: `LangGraphApp` defaults to `AuthLevel.FUNCTION`. Passing `auth_level=ANONYMOUS` is an explicit opt-in that emits an unconditional `UserWarning`, so an accidental anonymous surface is loud in test/CI output. All examples set `auth_level` explicitly.
 
 **Consequences**: Deployed endpoints require a function key out of the box, matching the official Azure Functions `FunctionApp` default and closing the copy-paste-into-Azure security gap. The health surfaces are gated separately (`GET /api/health` liveness is `ANONYMOUS` by default and exposes only `{"status": "ok"}`; `GET /api/health/details` inherits `auth_level`, so the graph inventory is protected by default).
-
-**Decision history**: The original v0.5 plan was to keep `ANONYMOUS` as the default through v0.5.x-v0.6.x for backward compatibility and only switch to `FUNCTION` in v1.0. That plan was superseded: `FUNCTION` became the default in **v0.7.3** (#243), ahead of v1.0, because the security risk of an anonymous default outweighed the backward-compatibility concern.
 
 **Non-goals**: Environment-dependent defaults (surprising behavior), `DeprecationWarning` emission (ignored by default, creates noise without protection).
 
@@ -386,7 +334,7 @@ expiry but leaves an infinite lease requiring operator intervention.
 | Fixed finite lease for explicitly bounded work | Removes renewal bookkeeping | Must enforce a deadline including graph, tools, checkpoint I/O and cleanup, cancel and join all work before expiry, and atomically reject stale writes at storage; not provided by the current protocol/checkpointer | Existing explicit opt-out only, not a safe automatic migration |
 | Non-expiring lease (`-1`) | Removes renewal and natural-expiry overlap | A crash strands ownership; break/release must follow verified worker quiescence or write fencing; operational recovery is mandatory | Existing opt-in only, not the default |
 
-Azure permits finite leases of 15–60 seconds or an infinite lease. Its lease
+Azure permits finite leases of 15 to 60 seconds or an infinite lease. Its lease
 protects the **marker blob**, not the separate checkpoint blobs. The opaque
 release token protects owner bookkeeping, not checkpoint writes. Neither
 renewal, opt-out, nor infinite leases automatically fence in-flight writes;
@@ -520,7 +468,7 @@ identity verification or claim host-key enforcement under local Core Tools.
 - Integration tests use real `StateGraph` compiled graphs with `MemorySaver` and mocked Azure backends
 - Persistent storage integration tests verify end-to-end flows with restart simulation
 - No real LLM calls in any tests
-- Extensive unit + SDK-compatibility + integration suite; coverage tracked in CI (see `pyproject.toml` for the current gate). Historical snapshot: 645 tests, 91%+ coverage as of v0.4.0.
+- Extensive unit, SDK compatibility, and integration suite; coverage tracked in CI (see `pyproject.toml` for the current gate).
 - Coverage threshold enforced at 95% (`fail_under = 95`)
 
 
@@ -528,14 +476,14 @@ identity verification or claim host-key enforcement under local Core Tools.
 
 Two transports exist; they are not interchangeable and cannot share a function app.
 
-- **Classic (`LangGraphApp`) — buffered.** The native `POST /api/graphs/{name}/stream`
+- **Classic (`LangGraphApp`): buffered.** The native `POST /api/graphs/{name}/stream`
   and the Platform-compatible `POST /threads/{id}/runs/stream` and `POST /runs/stream`
   collect graph chunks during execution and return them as SSE events *after the run
   completes*. This is the contract of the classic `HttpRequest`/`HttpResponse` model
   (a handler returns one fully formed response), not an Azure platform limitation.
   `max_stream_response_bytes` is a safety cap on that buffer; it does not enable
   incremental delivery.
-- **`StreamingLangGraphApp` — experimental true streaming.** Uses
+- **`StreamingLangGraphApp`: experimental true streaming.** Uses
   `azurefunctions-extensions-http-fastapi` (Azure Functions runtime **4.34.1+**,
   `streaming` extra) and an async generator to flush native SSE frames as the graph
   produces them. That extension switches the **entire function app** to the
@@ -558,8 +506,8 @@ questions is tracked in [issue #378](https://github.com/yeongseon/azure-function
 
 ## See Also
 
-- [azure-functions-validation-python — Architecture](https://github.com/yeongseon/azure-functions-validation-python) — Request/response validation pipeline
-- [azure-functions-openapi-python — Architecture](https://github.com/yeongseon/azure-functions-openapi-python) — OpenAPI spec generation
-- [azure-functions-logging-python — Architecture](https://github.com/yeongseon/azure-functions-logging-python) — Structured logging with contextvars
-- [azure-functions-doctor-python — Architecture](https://github.com/yeongseon/azure-functions-doctor-python) — Pre-deploy diagnostic CLI
-- [azure-functions-scaffold-python — Architecture](https://github.com/yeongseon/azure-functions-scaffold-python) — Project scaffolding CLI
+- [azure-functions-validation-python: Architecture](https://github.com/yeongseon/azure-functions-validation-python): Request/response validation pipeline
+- [azure-functions-openapi-python: Architecture](https://github.com/yeongseon/azure-functions-openapi-python): OpenAPI spec generation
+- [azure-functions-logging-python: Architecture](https://github.com/yeongseon/azure-functions-logging-python): Structured logging with contextvars
+- [azure-functions-doctor-python: Architecture](https://github.com/yeongseon/azure-functions-doctor-python): Pre-deploy diagnostic CLI
+- [azure-functions-scaffold-python: Architecture](https://github.com/yeongseon/azure-functions-scaffold-python): Project scaffolding CLI

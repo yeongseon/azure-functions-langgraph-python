@@ -8,9 +8,8 @@ We welcome contributions to the `azure-functions-langgraph` project.
 Issues labeled `good first issue` or `help wanted`, and issues assigned to or actively claimed by an external contributor, are **reserved for outside human-led contributors** (including code prepared with AI tools under a contributor's direction and review).
 
 - You may start an **unclaimed** issue and submit a PR without advance maintainer approval or GitHub Assignee permission. First check the issue, Assignees, discussion and open PRs. A comment expressing interest is encouraged but optional; coordinate rather than duplicate someone else's work.
-- The owner, maintainer-operated coding agents, and automated backlog-clearing jobs must not take these issues away, implement competing solutions, silently change their labels/scope or close them. A generic instruction to clear the backlog is **not** an exception.
-- Maintainers are available to answer questions, confirm assignments, run protected verification, review and merge contributor PRs. They may change a reservation only through a **documented, issue-specific decision**, after coordinating any active contributor handoff; claims are not automatically expired.
-- See [AGENTS.md — Contributor-reserved issues](AGENTS.md#contributor-reserved-issues) for the full owner/agent workflow. Required CI, review and release rules remain unchanged.
+- Maintainers are available to answer questions, confirm assignments, run protected verification, review and merge contributor PRs.
+- For the full maintainer and automation exclusion rules, see [AGENTS.md: Contributor-reserved issues](AGENTS.md#contributor-reserved-issues).
 
 ## Branch Strategy
 
@@ -26,32 +25,11 @@ Recommended branch prefixes:
 
 ## PR review outcomes
 
-Use the same decision labels for every PR, whether human-authored or AI-assisted:
-
-- **`APPROVE`** a reviewed, non-blocking change; optional suggestions can accompany approval instead of delaying it.
-- **`REQUEST_CHANGES`** for an actionable must-fix defect, with the affected code and required correction clearly identified.
-- **`COMMENT`** when asking a question or when a review is not yet decisive. The author cannot approve their own PR; never imply an AI review is an independent human approval.
-- Code approval and GitHub Actions **run approval** are separate. `action_required`, pending, failed or stale required CI checks do not permit merge, even if a code review is approved. Confirm final-head CI, resolved blocking findings, applicable independent/security/integration requirements and the maintainer's merge decision before merging.
-
-See [AGENTS.md — PR review outcomes](AGENTS.md#pr-review-outcomes-common-decision-rules). Existing repository-specific branch, release, security and required-review safeguards continue to apply.
+Review outcomes and merge decisions follow the unified policy in [AGENTS.md: PR review outcomes](AGENTS.md#pr-review-outcomes-common-decision-rules). Every PR receives the same review criteria whether human-authored or AI-assisted.
 
 ## Pull Request Review and Merge Policy
 
-Apply identical PR review criteria to human-only and AI-assisted work
-(OpenCode, Codex, Claude Code, ChatGPT, Copilot, and others).
-Implementation tool choice never adds a mandatory AI review route.
-
-- Open a focused PR following [Issue or direct PR?](#issue-or-direct-pr), with
-  relevant tests, docs and a truthful account of checks performed or omitted.
-- Trust required **GitHub CI** checks at the final head for official
-  automated validation. Running `make check-all` locally is recommended,
-  not a separate merge condition; do not assume a specific runner model.
-- Review correctness, tests, security, maintainability and compatibility.
-  AI review outputs are advisory inputs, not approvals or CI substitutes.
-- Resolve actionable findings; the responsible maintainer decides on
-  merge after checking required CI and existing runtime, security,
-  release and integration safeguards. Permission/publishing changes
-  receive explicit independent scrutiny.
+Review criteria and merge gates follow [AGENTS.md: Unified PR Review and Merge Policy](AGENTS.md#unified-pr-review-and-merge-policy). The responsible maintainer decides whether to merge based on required GitHub CI and repository safeguards.
 
 ## Issue or direct PR?
 
@@ -149,29 +127,20 @@ Before opening a PR, run `"${HATCH:-hatch}" run ruff format --check <changed-pyt
 reports formatting failures on changed Python files in a dedicated step.
 
 In **Test and Coverage** CI, the blocking coverage gate is pytest's
-`fail_under = 95` on the Python 3.11 matrix cell. Uploading its report to
-Codecov is **non-blocking but visible**: an upload failure emits a warning
-annotation and an actionable job summary, without relaxing the pytest gate or
-changing required checks. A preflight skips uploads for fork PRs (without using
-repository credentials) and when `CODECOV_TOKEN` is empty/unavailable, with distinct
-warnings and summaries. Dependabot-triggered runs skip all Codecov steps.
-
-Eligible runs, including trusted pushes to `main`, use the existing token-based
-upload with `fail_ci_if_error: true`; step-level `continue-on-error` preserves the
-non-blocking reporting policy and the failure reporter inspects the raw outcome.
-A nonempty token only permits an attempt; it does not prove valid authentication.
-Check upload logs for rejected credentials, configuration or service/network errors.
-The owner must verify or renew `CODECOV_TOKEN` from the Codecov dashboard in
-**Settings > Secrets and variables > Actions**, or separately decide to adopt OIDC.
-Never print the token. Restoring reporting still requires an owner-controlled
-main-branch run: record its URL and upload result, and confirm the corresponding
-commit's report in Codecov. Local checks do not verify an external upload.
+`fail_under = 95` on the Python 3.11 matrix cell. Uploading the report to
+Codecov is non-blocking (visible but not required): on contributor pull requests and on
+trusted pushes to `main`, an upload failure emits a warning annotation and job summary
+without relaxing the pytest gate or changing required checks. Fork PRs (no repository credentials), runs with an empty or
+unavailable `CODECOV_TOKEN`, and Dependabot runs skip the upload. A nonempty token
+only permits an attempt; check upload logs for rejected credentials. The owner
+verifies or renews `CODECOV_TOKEN` (Settings > Secrets and variables > Actions) or
+decides on OIDC; never print the token. Restoring reporting requires an
+owner-controlled `main` run whose URL, upload result and Codecov report for that
+commit are confirmed; local checks do not verify an external upload.
 
 Integration tests (Azurite, Cosmos) require docker-compose services. The
-Cosmos emulator is known-flaky on GitHub-hosted runners, so CI does not run
-it on push or pull_request: it runs nightly on a schedule and on manual
-`workflow_dispatch`. Contributors touching Cosmos code should run
-`make test-cosmos` locally before merging.
+Cosmos emulator runs nightly on a schedule and on manual `workflow_dispatch`.
+Contributors touching Cosmos code should run `make test-cosmos` locally before merging.
 
 Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and
 `export HATCH=.venv/bin/hatch`), then `make install`. Routine commands never upgrade pip

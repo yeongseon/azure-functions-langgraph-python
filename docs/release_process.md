@@ -20,7 +20,7 @@ relaxed. Issue #382 remains open until owner-operated credential evidence exists
 This document describes how a new version of **azure-functions-langgraph** reaches PyPI.
 
 Releases are automated by [Release Please](https://github.com/googleapis/release-please). It decides the
-version, writes the changelog, and cuts the tag. It does **not** publish — publication is a separate,
+version, writes the changelog, and cuts the tag. It does **not** publish; publication is a separate,
 gated step.
 
 ---
@@ -130,7 +130,7 @@ Use scopes for more context: `fix(scope): short imperative summary`
 
 `docs:`, `refactor:`, `style:`, `test:`, `ci:`, `chore:`, and `build:` commits are accepted but
 marked `"hidden": true` in `release-please-config.json`, so they do not appear in `CHANGELOG.md` and
-do not by themselves justify a release — a batch containing only these types produces no Release PR.
+do not by themselves justify a release; a batch containing only these types produces no Release PR.
 
 These are configured in `release-please-config.json` under `changelog-sections`.
 
@@ -194,10 +194,10 @@ build -> lib-tests, wheel-tests, runtime-audit, azure-e2e -> publish -> notify-c
 | Tier | Catches |
 |---|---|
 | `build` | tag/`__version__` mismatch; produces the one artifact that is later uploaded |
-| `lib-tests` | library unit regressions against the **source tree** — this is where the ≥95% coverage gate is enforced |
-| `wheel-tests` | packaging regressions — runs the **same unit suite (including the `examples/` smoke tests) against the *installed built wheel*** (imports resolve from site-packages, not `src/`), so missing wheel files, bad metadata, or install-only import errors fail fast. This is how the examples are exercised against a built wheel, not just the source tree. Coverage is not re-measured here. |
-| `runtime-audit` | candidate runtime dependency audit against the built distribution — resolves and records the dependency closure actually shipped in the artifact |
-| `azure-e2e` | cloud-only drift — deploys this package's own `examples/e2e_app/` to real Azure (Y1 Consumption), runs the native LangGraph HTTP e2e (health/invoke/stream), and uploads an `azure-cert` record keyed by commit SHA + version. |
+| `lib-tests` | library unit regressions against the **source tree**; this is where the 95% coverage gate is enforced |
+| `wheel-tests` | packaging regressions: runs the **same unit suite (including the `examples/` smoke tests) against the *installed built wheel*** (imports resolve from site-packages, not `src/`), so missing wheel files, bad metadata, or install-only import errors fail fast. This is how the examples are exercised against a built wheel, not just the source tree. Coverage is not re-measured here. |
+| `runtime-audit` | candidate runtime dependency audit against the built distribution: resolves and records the dependency closure actually shipped in the artifact |
+| `azure-e2e` | cloud-only drift: deploys this package's own `examples/e2e_app/` to real Azure (Y1 Consumption), runs the native LangGraph HTTP e2e (health/invoke/stream), and uploads an `azure-cert` record keyed by commit SHA + version. |
 | `publish` | uploads the exact artifact `build` produced; it never rebuilds |
 
 `lib-tests`, `wheel-tests`, `runtime-audit`, and `azure-e2e` all depend only on `build` and run in
@@ -218,7 +218,7 @@ gh workflow run publish.yml --ref v0.9.0
 The dispatch declares no inputs. Selecting the existing tag with `--ref` makes `github.ref_name`
 match the package version validation the workflow performs. This retries the *same* release
 candidate after a transient or external failure (e.g. a flaky Azure deploy, a PyPI outage). A source
-or workflow fix instead requires a new commit on `main` and a new Release PR/tag — it is never
+or workflow fix instead requires a new commit on `main` and a new Release PR/tag; it is never
 applied retroactively to an already-cut tag. Never move or reuse a tag.
 
 ---
@@ -281,10 +281,10 @@ Credit rules:
 Compare-only reconstructed commit subjects have HTML tags removed, Markdown brackets escaped and
 unsolicited `@mentions` rendered as code spans. Existing Notes, Highlights and Upgrade blocks keep
 their lines in order, except that HTML comments, thematic breaks (`---`, `***`, `___`), lines
-starting with `<details` or `</details` and `**Full Changelog**:` lines (the layout regenerates
+starting with `&lt;details` or `&lt;/details` and `**Full Changelog**:` lines (the layout regenerates
 those) and trailing whitespace are dropped, runs of blank lines collapse to one, blank lines at the
 start and end of a block are trimmed, and links to a configured legacy repository are rewritten to
-the current one. A `<details` or `</details` line also ends the block: what follows is read as
+the current one. A `&lt;details` or `&lt;/details` line also ends the block: what follows is read as
 ordinary release text, so its bullets become items of the layout and its other lines join Notes.
 Generated `by @username` and New Contributors credits are deliberate mentions;
 notification delivery on release edits has not been verified.
@@ -397,7 +397,7 @@ A curated reference draft reconciling the v0.13.0 release presentation while pre
 | manual Azure certification dispatch | the `azure-e2e` job in `publish.yml` |
 
 These Makefile targets are **deleted**, not merely discouraged, so nothing can create a second writer
-for the version, changelog, or tags — or push an ungated artifact to PyPI.
+for the version, changelog, or tags, or push an ungated artifact to PyPI.
 
 `make publish-test` (TestPyPI) is unaffected.
 
@@ -409,8 +409,8 @@ for the version, changelog, or tags — or push an ungated artifact to PyPI.
 |---|---|
 | Any gate failed | Nothing was uploaded. Fix the cause and re-run `publish.yml` on the same tag, or fix forward on `main` and let the next Release PR cut a new version. Never move or reuse a tag. |
 | Tag exists but was never published | A valid resting state. Re-run publish, or abandon the version and let the next release take the following number. The tagged versions in this state, with what the retained records show about each, are listed in [Release status](release-status.md). |
-| Release PR stopped appearing | Check for a stale `autorelease: pending` label on an already-merged Release PR. Release Please treats that as a release in flight and will not open another. This failure is silent — the workflow still reports success. |
-| Automation unavailable (break-glass) | Bump `__version__`, match `.release-please-manifest.json`, commit, tag, push. The tag starts the same gated workflow — never bypass it. |
+| Release PR stopped appearing | Check for a stale `autorelease: pending` label on an already-merged Release PR. Release Please treats that as a release in flight and will not open another. This failure is silent; the workflow still reports success. |
+| Automation unavailable (break-glass) | Bump `__version__`, match `.release-please-manifest.json`, commit, tag, push. The tag starts the same gated workflow; never bypass it. |
 
 ---
 

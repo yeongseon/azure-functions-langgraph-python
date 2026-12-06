@@ -27,19 +27,9 @@ and turns red on a new defect; neither it nor the tool changes any release or pu
 
 ## Why a GitHub Release can exist without a PyPI file
 
-The release process works like this today (see [Release Process](release_process.md)):
+The release process works in sequential stages (see [Release Process](release_process.md)): merging the Release PR creates the tag and the GitHub Release first, and only the subsequent `publish.yml` run uploads to PyPI. If any gate fails, upload is skipped while the GitHub Release remains.
 
-1. When the Release PR is merged, Release Please creates the tag and the GitHub Release.
-2. The tag starts `publish.yml`: build, library tests, installed-wheel tests, runtime audit and
-   real-Azure certification, then `publish`. Only the `publish` job uploads to PyPI.
-3. If a gate fails, `publish` is skipped and no file is uploaded. The GitHub Release stays, because it
-   was created before the gates ran and no workflow removes it.
-
-Releases up to v0.8.2 were created by a separate `Create GitHub Release` workflow on the tag push,
-which did not wait for the publish run either.
-
-A GitHub Release is therefore the record of a release candidate. Whether that candidate was published is
-a separate fact, and PyPI is where to check it.
+A GitHub Release is therefore the record of a release candidate. Whether that candidate was published is a separate fact, and PyPI is where to check it.
 
 ## Check whether a version is on PyPI
 
@@ -115,25 +105,14 @@ How to read the table:
 
 ## Historical disposition and recovery policy
 
-As of the verification date none of the versions above has been published, and the published versions
-that follow them carry their changes. [Release Process](release_process.md#recovery) defines how such a
-tag is handled, and this page does not add to it:
+None of the versions above has been published, and subsequent published versions carry their changes. [Release Process](release_process.md#recovery) defines the recovery rules:
 
 - A tag that was never published is a valid resting state.
 - The workflow may be re-run on the unchanged tag after a transient or external failure.
-- A fix to the source or to the workflow needs a new commit and a new release; it is never applied to
-  an already-cut tag.
+- A fix to the source or to the workflow needs a new commit and a new release.
 - A tag is never moved or reused.
-- `publish.yml` is the only path that uploads to PyPI, so a file reaches PyPI only through the
-  gated run for its tag.
-
-The reasons: a tag names the exact commit that was built and tested. Moving it to another commit would
-change what readers, and anything that pinned the tag or its GitHub Release, refer to, and the tag, the
-GitHub Release and any PyPI file would stop describing the same source. Uploading outside that workflow
-would bypass the repository's required publication path and its enforced gate dependencies, even if the
-files had been tested separately.
-The GitHub Releases stay as the record of what each tag contained, and their status is stated here
-instead of being hidden by deleting them.
+- `publish.yml` is the only path that uploads to PyPI.
+- GitHub Releases remain records of their immutable candidates; they are not deleted to hide a failed publication.
 
 ## Changelog and release notes
 

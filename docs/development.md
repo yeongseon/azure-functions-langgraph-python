@@ -28,7 +28,7 @@ Running `make install` will:
 1. Create the default Hatch virtual environment with all development dependencies
 2. Install pre-commit hooks (outside CI)
 
-See [CONTRIBUTING.md — Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
+See [CONTRIBUTING.md: Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
 
 ## Project structure
 
