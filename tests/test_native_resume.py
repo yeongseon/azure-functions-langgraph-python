@@ -8,6 +8,7 @@ import dataclasses
 import inspect
 import json
 import logging
+import traceback
 from typing import Literal, TypedDict
 
 import anyio
@@ -612,3 +613,42 @@ async def test_invoke_resume_stops_before_execution_on_known_ownership_loss(
     }
     assert lock.released == lock.acquired
     assert len(lock.acquired) == 1
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_invoke_resume_failure_redacts_answer_without_context(
+    app: LangGraphApp | StreamingLangGraphApp,
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.runtime_context_support import RecordingObserver
+
+    graph = approval_graph()
+    observer = RecordingObserver()
+    app.observer = observer
+    app.register(graph, "approval", async_mode=async_mode)
+    config: dict[str, JsonValue] = {"configurable": {"thread_id": "redacted-invoke-resume"}}
+    await invoke(app, {"input": {"status": "pending"}, "config": config}, async_mode)
+
+    def fail(input: Command[str], config: RunnableConfig) -> JsonValue:
+        raise RuntimeError("ANSWER=" + str(input.resume))
+
+    async def afail(input: Command[str], config: RunnableConfig) -> JsonValue:
+        raise RuntimeError("ANSWER=" + str(input.resume))
+
+    monkeypatch.setattr(graph, "ainvoke" if async_mode else "invoke", afail if async_mode else fail)
+    secret = "RESUME_CANARY"
+    with caplog.at_level(logging.DEBUG):
+        response = await invoke(app, {"command": {"resume": secret}, "config": config}, async_mode)
+    assert response.status_code == 500
+    rendered = "".join(
+        record.getMessage()
+        + "".join(traceback.format_exception(*record.exc_info) if record.exc_info else "")
+        for record in caplog.records
+    )
+    assert secret not in response.get_body().decode() + caplog.text + rendered
+    assert len(observer.failures) == 1
+    error = observer.failures[0]
+    assert secret not in "".join(traceback.format_exception(error))
+    assert str(error) == "Graph execution failed during interrupt resume"

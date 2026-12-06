@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 import dataclasses
+from functools import partial
 import json
 import logging
 from typing import Any, Protocol, TypeVar
@@ -214,6 +215,20 @@ def _report_cancelled_run(
         type(cancellation)(),
         redact_errors="context" in context_kwargs,
     )
+
+
+async def _report_cancelled_exit(
+    observer: RunObserver,
+    ctx: RunContext,
+    context_kwargs: dict[str, Any],
+    run_started: list[bool],
+    exc_type: type[BaseException] | None,
+    exc: BaseException | None,
+    tb: object,
+) -> None:
+    """Pair a started run that unwinds on cancellation or generator close with a terminal event."""
+    if run_started and exc_type and issubclass(exc_type, (asyncio.CancelledError, GeneratorExit)):
+        _report_cancelled_run(observer, ctx, exc_type(), context_kwargs)
 
 
 async def _aclose_async_iterator(agen: Any) -> None:
@@ -449,7 +464,7 @@ def handle_invoke(
             dataclass_prompts=getattr(reg, "native_json", False),
         )
     except Exception as exc:
-        error = safe_execution_error(exc, context_kwargs)
+        error = safe_execution_error(exc, context_kwargs, resume=request.command is not None)
         logger.error(
             "Graph %s invoke failed", reg.name, exc_info=(type(error), error, error.__traceback__)
         )
@@ -770,7 +785,13 @@ async def handle_invoke_async(
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
     execution_error: BaseException | None = None
+    run_started: list[bool] = []
     async with AsyncExitStack() as lock_stack:
+        # Pushed first, so it runs after the lock release and still sees a cancellation that
+        # lands during release.
+        lock_stack.push_async_exit(
+            partial(_report_cancelled_exit, observer, ctx, context_kwargs, run_started)
+        )
         try:
             lock_token = await lock_stack.enter_async_context(
                 async_thread_lock(
@@ -796,6 +817,7 @@ async def handle_invoke_async(
                 ),
             )
         safe_observer_call(observer, "on_run_started", ctx)
+        run_started.append(True)
         try:
             run_config, guard = guard_run_config(
                 thread_lock, reg.name, lock_thread_id, lock_token, config
@@ -817,7 +839,7 @@ async def handle_invoke_async(
                 dataclass_prompts=getattr(reg, "native_json", False),
             )
         except Exception as exc:
-            error = safe_execution_error(exc, context_kwargs)
+            error = safe_execution_error(exc, context_kwargs, resume=request.command is not None)
             logger.error(
                 "Graph %s ainvoke failed",
                 reg.name,
@@ -825,8 +847,9 @@ async def handle_invoke_async(
             )
             execution_error = error
         except asyncio.CancelledError as exc:
-            cancellation = safe_execution_error(exc, context_kwargs)
-            _report_cancelled_run(observer, ctx, cancellation, context_kwargs)
+            cancellation = safe_execution_error(
+                exc, context_kwargs, resume=request.command is not None
+            )
             raise cancellation from None
 
     if execution_error is not None:
@@ -944,7 +967,13 @@ async def handle_stream_async(
         return _reject(observer, ctx, "runtime_context_failed", _error_response(*context_kwargs))
     lock_thread_id = thread_id if has_cp else None
     release_errors: list[Exception] = []
+    run_started: list[bool] = []
     async with AsyncExitStack() as lock_stack:
+        # Pushed first, so it runs after the lock release and still sees a cancellation that
+        # lands during release.
+        lock_stack.push_async_exit(
+            partial(_report_cancelled_exit, observer, ctx, context_kwargs, run_started)
+        )
         try:
             lock_token = await lock_stack.enter_async_context(
                 async_thread_lock(
@@ -994,6 +1023,7 @@ async def handle_stream_async(
 
         stream_error: BaseException | None = None
         safe_observer_call(observer, "on_run_started", ctx)
+        run_started.append(True)
         agen = None
         primary_error: BaseException | None = None
         try:
@@ -1035,7 +1065,6 @@ async def handle_stream_async(
             cancellation = safe_execution_error(
                 exc, context_kwargs, resume=request.command is not None
             )
-            _report_cancelled_run(observer, ctx, cancellation, context_kwargs)
             raise cancellation from None
         except Exception as exc:
             error = safe_execution_error(exc, context_kwargs, resume=request.command is not None)
