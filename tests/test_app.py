@@ -11,6 +11,7 @@ import warnings
 import azure.functions as func
 import pytest
 
+from azure_functions_langgraph._execution_plan import extract_thread_id
 from azure_functions_langgraph.app import LangGraphApp
 from azure_functions_langgraph.observability import RunContext
 from tests import conftest
@@ -1216,53 +1217,39 @@ class TestExtractThreadId:
     """Tests for _extract_thread_id helper."""
 
     def test_no_configurable(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({})
+        tid, err = extract_thread_id({})
         assert tid is None
         assert err is None
 
     def test_configurable_none(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": None})
+        tid, err = extract_thread_id({"configurable": None})
         assert tid is None
         assert err is None
 
     def test_configurable_not_dict(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": "bad-value"})
+        tid, err = extract_thread_id({"configurable": "bad-value"})
         assert tid is None
         assert err is not None
         assert "must be an object" in err
 
     def test_configurable_no_thread_id(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"model": "gpt-4"}})
+        tid, err = extract_thread_id({"configurable": {"model": "gpt-4"}})
         assert tid is None
         assert err is None
 
     def test_thread_id_not_string(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"thread_id": 123}})
+        tid, err = extract_thread_id({"configurable": {"thread_id": 123}})
         assert tid is None
         assert err is not None
         assert "must be a string" in err
 
     def test_valid_thread_id(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"thread_id": "t1"}})
+        tid, err = extract_thread_id({"configurable": {"thread_id": "t1"}})
         assert tid == "t1"
         assert err is None
 
     def test_empty_thread_id(self) -> None:
-        from azure_functions_langgraph._handlers import _extract_thread_id
-
-        tid, err = _extract_thread_id({"configurable": {"thread_id": ""}})
+        tid, err = extract_thread_id({"configurable": {"thread_id": ""}})
         assert tid is None
         assert err is not None
         assert "must not be empty" in err

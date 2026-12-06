@@ -35,13 +35,10 @@ from azure_functions_langgraph.observability import (
 from azure_functions_langgraph.streaming import (
     StreamingLangGraphApp,
     _aiter_graph_events,
-    _extract_thread_id,
     _format_data_event,
     _JsonError,
     _read_json_body,
-    _resolve_version_kwarg,
     _sse_event_stream,
-    _validate_optional_model,
     _validate_request,
 )
 
@@ -319,38 +316,6 @@ class TestPureHelpers:
 
     def test_format_data_event_non_dict(self) -> None:
         assert _format_data_event("hi") == 'event: data\ndata: {"data": "hi"}\n\n'
-
-    def test_extract_thread_id_none(self) -> None:
-        assert _extract_thread_id({}) == (None, None)
-
-    def test_extract_thread_id_configurable_not_dict(self) -> None:
-        tid, err = _extract_thread_id({"configurable": "nope"})
-        assert tid is None and err is not None
-
-    def test_extract_thread_id_not_string(self) -> None:
-        tid, err = _extract_thread_id({"configurable": {"thread_id": 5}})
-        assert tid is None and err is not None
-
-    def test_extract_thread_id_valid(self) -> None:
-        assert _extract_thread_id({"configurable": {"thread_id": "t1"}}) == ("t1", None)
-
-    def test_extract_thread_id_missing_thread(self) -> None:
-        assert _extract_thread_id({"configurable": {}}) == (None, None)
-
-    def test_validate_optional_model_rejects_non_model(self) -> None:
-        with pytest.raises(TypeError):
-            _validate_optional_model(dict, "request_model")
-
-    def test_validate_optional_model_allows_none(self) -> None:
-        _validate_optional_model(None, "request_model")
-
-    def test_resolve_version_none(self) -> None:
-        assert _resolve_version_kwarg(FakeSyncGraph().stream, None, "g") == {}
-
-    def test_resolve_version_unsupported(self) -> None:
-        result = _resolve_version_kwarg(FakeSyncGraph().stream, "v2", "g")
-        assert isinstance(result, _JsonError)
-        assert result.status_code == 422
 
 
 class TestReadJsonBody:
