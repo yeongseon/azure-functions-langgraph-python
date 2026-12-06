@@ -31,8 +31,12 @@ application's responsibility; there is no automatic tenant policy.
 | Durable create/poll/cancel | Host auth only, no resource callback | Protect run ownership and management operations in application/ingress policy |
 | Platform assistants search/get/count | Host auth only, no resource callback | Restrict graph inventory and entitlement externally |
 
-Platform callback contexts currently have `graph_name=None`, including RUN.
-For runs, the application must safely parse and authorize `assistant_id` from the
+Only an explicit `True` from the `authorize` callback (or its awaited result) allows a request; any other return value is denied with 403, `UnauthenticatedError` returns 401, any other callback exception returns 500 with a fixed log message, and cancellation propagates (compatibility note: non-boolean truthy values previously accepted by classic async routes are now denied).
+
+Platform callback contexts have `graph_name=None` for thread, state and history
+actions. Platform RUN routes call the callback a second time with the resolved
+graph name (see below), but the first check still has `graph_name=None`, so for runs
+the application should safely parse and authorize `assistant_id` from the
 request as well as the thread; for state/history, resolve its bound assistant
 through trusted policy storage. Collection permission is **not row filtering**:
 allowing search/count exposes the store's matching records, not only records
