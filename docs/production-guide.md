@@ -654,8 +654,9 @@ cancellation, **consistent** with the warning that Activity work can continue.
 Lock retention and an external tool already in flight remain **not covered**.
 
 **What remains unproven.** One corrected Azure run observed interrupted-Activity
-redelivery/recovery in both modes, but does not establish repeatability or direct
-owner-token handoff evidence, the post-effect / pre-checkpoint duplicate window,
+redelivery/recovery in both modes, and a subsequent targeted run demonstrated
+post-effect duplicate suppression, but these runs do not establish repeatability
+or direct owner-token handoff evidence, repeatable coverage across all crash windows,
 or universal checkpoint fencing. Premium/Flex, other Python/SDK lines,
 other task-hub providers, multi-instance scale-out, sustained load, deployment
 changes, long-running workflow compatibility and cross-region recovery are not
