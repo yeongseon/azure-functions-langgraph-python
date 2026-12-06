@@ -12,6 +12,7 @@ import azure.functions as func
 import pytest
 
 from azure_functions_langgraph._handlers import handle_invoke_async, handle_stream_async
+from azure_functions_langgraph.observability import RunContext, RunObserver
 
 _WAIT_SECONDS = 2.0
 
@@ -80,9 +81,13 @@ def _request(endpoint: str) -> func.HttpRequest:
 
 
 async def _invoke_handler(
-    endpoint: str, graph: _ControlledGraph, thread_lock: _ControlledLock
+    endpoint: str,
+    graph: _ControlledGraph,
+    thread_lock: _ControlledLock,
+    observer: RunObserver | None = None,
 ) -> func.HttpResponse:
     reg = types.SimpleNamespace(name="agent", graph=graph, stream_enabled=True)
+    extra: dict[str, Any] = {} if observer is None else {"observer": observer}
     if endpoint == "invoke":
         return await handle_invoke_async(
             _request(endpoint),
@@ -91,6 +96,7 @@ async def _invoke_handler(
             max_request_body_bytes=1_000_000,
             max_input_depth=20,
             max_input_nodes=1_000,
+            **extra,
         )
     return await handle_stream_async(
         _request(endpoint),
@@ -100,6 +106,7 @@ async def _invoke_handler(
         max_request_body_bytes=1_000_000,
         max_input_depth=20,
         max_input_nodes=1_000,
+        **extra,
     )
 
 
@@ -261,3 +268,45 @@ async def test_cancelled_acquisition_exception_is_collected() -> None:
         await asyncio.wait_for(task, _WAIT_SECONDS)
     assert thread_lock.release_calls == []
     assert graph.calls == 0
+
+
+class _EventObserver(RunObserver):
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def on_run_started(self, ctx: RunContext) -> None:
+        self.events.append("started")
+
+    def on_run_completed(self, ctx: RunContext) -> None:
+        self.events.append("completed")
+
+    def on_run_failed(self, ctx: RunContext, error: BaseException) -> None:
+        self.events.append("failed")
+
+    def on_run_rejected(self, ctx: RunContext, reason: str) -> None:
+        self.events.append("rejected")
+
+
+@pytest.mark.parametrize("endpoint", ["invoke", "stream"])
+async def test_cancel_during_release_after_success_reports_one_terminal_event(
+    endpoint: str,
+) -> None:
+    # Given a graph that already succeeded and a lock release that is blocked.
+    graph = _ControlledGraph()
+    graph.proceed.set()
+    thread_lock = _ControlledLock()
+    thread_lock.acquire_proceed.set()
+    thread_lock.release_proceed.clear()
+    observer = _EventObserver()
+    task = asyncio.create_task(_invoke_handler(endpoint, graph, thread_lock, observer))
+    assert await asyncio.to_thread(thread_lock.release_entered.wait, _WAIT_SECONDS)
+
+    # When the handler is cancelled while the lock is being released.
+    task.cancel()
+    thread_lock.release_proceed.set()
+
+    # Then cancellation propagates after one release and one terminal observer event.
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, _WAIT_SECONDS)
+    assert thread_lock.release_calls == ["owner-token"]
+    assert observer.events == ["started", "failed"]
