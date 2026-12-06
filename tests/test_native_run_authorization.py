@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import partial
 import json
+import logging
 from typing import Literal, TypedDict
 
 import anyio
@@ -212,5 +213,53 @@ async def test_invalid_thread_is_rejected_before_authorization(
     # Then parsing fails before policy, lock, or graph access.
     assert response.status_code == 400
     assert contexts == []
+    assert scenario.calls == []
+    assert scenario.lock.attempts == 0
+
+
+@pytest.mark.parametrize("endpoint", ["invoke", "stream"])
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("async_hook", [False, True])
+@pytest.mark.parametrize("value", [1, "yes", None, {}])
+async def test_non_true_decision_is_denied_on_every_classic_route(
+    endpoint: Literal["invoke", "stream"], async_mode: bool, async_hook: bool, value: object
+) -> None:
+    # Given a callback returning a non-True value, directly or awaited.
+    async def async_authorize(context: AuthorizationContext) -> object:
+        return value
+
+    def authorize(context: AuthorizationContext) -> object:
+        return value
+
+    scenario = Scenario(async_authorize if async_hook else authorize, "thread-one")  # type: ignore[arg-type]
+    # When the run is admitted.
+    response = await scenario.run(endpoint, async_mode)
+    # Then it is denied before any I/O.
+    assert response.status_code == 403
+    assert scenario.calls == []
+    assert scenario.lock.attempts == 0
+    assert scenario.observer.rejections == ["authorization_denied"]
+
+
+@pytest.mark.parametrize("endpoint", ["invoke", "stream"])
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_callback_error_canary_is_absent_everywhere(
+    endpoint: Literal["invoke", "stream"],
+    async_mode: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    canary = "SECRET-CANARY-91c2"
+
+    def authorize(context: AuthorizationContext) -> bool:
+        raise RuntimeError(canary)
+
+    scenario = Scenario(authorize, "thread-one")
+    caplog.set_level(logging.DEBUG)
+    response = await scenario.run(endpoint, async_mode)
+    assert response.status_code == 500
+    assert canary not in response.get_body().decode()
+    assert canary not in caplog.text
+    assert all(r.exc_info is None for r in caplog.records)
+    assert canary not in repr(scenario.observer.rejections)
     assert scenario.calls == []
     assert scenario.lock.attempts == 0

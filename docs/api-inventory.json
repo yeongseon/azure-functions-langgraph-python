@@ -942,7 +942,7 @@
           "consumers": {
             "docs": false,
             "examples": true,
-            "tests": false
+            "tests": true
           },
           "defined_in": "azure_functions_langgraph.authorization",
           "in_all": false,
@@ -956,7 +956,7 @@
           "consumers": {
             "docs": false,
             "examples": false,
-            "tests": false
+            "tests": true
           },
           "defined_in": "azure_functions_langgraph.authorization",
           "in_all": false,
@@ -964,6 +964,20 @@
           "methods": [],
           "name": "authorization_status_async",
           "signature": "(authorize: ThreadAuthorizer | None, context: AuthorizationContext) -> int | None"
+        },
+        {
+          "bases": [],
+          "consumers": {
+            "docs": true,
+            "examples": true,
+            "tests": true
+          },
+          "defined_in": "azure_functions_langgraph.authorization",
+          "in_all": false,
+          "kind": "alias",
+          "methods": [],
+          "name": "logger",
+          "signature": "logging.getLogger(__name__)"
         }
       ],
       "tier": "Stable-intent Core",

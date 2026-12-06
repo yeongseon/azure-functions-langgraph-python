@@ -84,7 +84,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | --- | --- | --- | --- | --- |
 | `(root)` | Stable-intent Core | README | 31 | 30 |
 | `app` | Stable-intent Core | README | 0 | 3 |
-| `authorization` | Stable-intent Core | maintainer decision | 0 | 6 |
+| `authorization` | Stable-intent Core | maintainer decision | 0 | 7 |
 | `checkpointers` | Beta | README | 6 | 6 |
 | `checkpointers.azure_blob` | Beta | README | 0 | 4 |
 | `checkpointers.cosmos` | Beta | README | 2 | 3 |
@@ -167,8 +167,9 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | `AuthorizationContext` | dataclass | no | `ETD` |
 | `ThreadAuthorizer` | protocol | no | `-TD` |
 | `UnauthenticatedError` | class | no | `ETD` |
-| `authorization_status` | function | no | `E--` |
-| `authorization_status_async` | async function | no | `---` |
+| `authorization_status` | function | no | `ET-` |
+| `authorization_status_async` | async function | no | `-T-` |
+| `logger` | alias | no | `ETD` |
 
 #### `checkpointers` — Beta
 
@@ -579,7 +580,6 @@ Names found in no example, test or doc (name match only, so a name shared by two
 | Module | Symbols |
 | --- | --- |
 | `app` | `AsyncRunsMode` |
-| `authorization` | `authorization_status_async` |
 | `contracts` | `HealthStatus`, `LangGraphVersion`, `ReadinessResponse` |
 | `durable` | `DurableClientLike`, `DurableRunStatus`, `GraphRegistrationLike`, `OrchestrationContextLike`, `OrchestrationStatusLike` |
 | `observability` | `EndpointName`, `NOOP_OBSERVER`, `request_id_from_headers`, `safe_observer_call` |
