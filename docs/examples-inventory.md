@@ -37,7 +37,6 @@ The inventory classifies each directory under one of five decisions:
 | `observability_app_insights` | keep | Application Insights telemetry | Transcript and smoke tests |
 | `official_langgraph_basic` | keep | Upstream basic StateGraph | Primary certification, wheel, manual Azure |
 | `official_langgraph_conversation` | keep | Upstream conversation baseline | Primary certification, wheel, manual Azure |
-| `openapi_bridge` | keep | OpenAPI metadata forwarding | Interop and smoke tests |
 | `platform_compat_sdk` | keep | LangGraph Platform SDK API | SDK client tests, smoke test |
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
 | `service_bus_agent` | keep | Queue-triggered agent | Startup and smoke tests |
@@ -245,22 +244,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Retained upstream-derived conversation adaptation with fake-model/Blob evidence, not original Postgres/provider parity; see the [compatibility matrix](upstream-compatibility.md#conversation-memory-with-postgres-conversation-postgres).
 
-### openapi_bridge
-
-- **Directory**: `examples/openapi_bridge`
-- **Unique Learning Purpose**: Demonstrates isolated wiring of `azure-functions-langgraph` into `azure-functions-openapi` via `register_with_openapi()`, forwarding route metadata, Pydantic schemas, and endpoint descriptions without requiring live LLM credentials.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`
-  - Docs: `docs/changelog.md`
-  - Canonical README: `examples/README.md`, `examples/openapi_bridge/README.md`, `examples/tool_calling_agent/README.md`
-  - Scripts and Tools: None
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://pypi.org/project/azure-functions-openapi/`, `https://github.com/yeongseon/azure-functions-openapi-python`
-- **Verification Tier**: Interoperability unit tests and smoke tests. Validates route metadata forwarding, schema conversion, and graceful import degradation.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: keep.
-- **Reason**: Explicitly protected by issue #1122 acceptance criteria ("Keep... OpenAPI... where no equivalent remains").
 
 ### platform_compat_sdk
 
@@ -337,7 +320,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`, `tests/test_tool_calling_agent_example.py`
   - Docs: `docs/adapter-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/tool_calling_agent/README.md`, `examples/openapi_bridge/README.md`
+  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/tool_calling_agent/README.md`
   - Scripts and Tools: `scripts/certify_primary_examples.py`
   - CI Workflows: Primary example certification lane
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
@@ -349,7 +332,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Evidence Required Before Deletion**:
   - The upstream replacement (`calculator-tools`) must pass verified execution with its declared provider on installed wheels and live Azure host, matching the repository governing rule. Substituted fake-model evidence cannot qualify.
   - Assertions preserved: tool executes exactly once with expected arguments (`lookup_order(order_id="A1001")`), tool output flows into final answer, and optional OpenAPI bridge integration is preserved.
-  - References updated and incoming links redirected across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/openapi_bridge/README.md`, PR #828's guide, and test suites.
+  - References updated and incoming links redirected across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/tool_calling_agent/README.md`, PR #828's guide, and test suites.
 
 ### true_streaming_agent
 
@@ -424,3 +407,11 @@ Per-backend and per-identity Function Apps became settings variants of the Azure
 | `sqlite_checkpoint_local` | `production_persistent_agent` | `LANGGRAPH_CHECKPOINT_BACKEND=sqlite`; the close-and-rebuild persistence demo became `tests/test_checkpoint_backend_variants.py` (with a separate-file control) |
 
 Evaluated and kept: `azure_openai_agent` (primary-certified first learning-path step; its deploy docs are test-checked), `existing_function_app` (adapter added to an existing app: distinct execution contract with its own policy and turnover tests), `maintenance_timer` (timer-triggered maintenance app that hosts no graph), `durable_async_agent` (Durable Functions async-run contract and `durable` extra), `openapi_bridge` (protected by the issue acceptance criteria), `observability_app_insights` (observer wiring with transcript test), `conversation_memory` and `tool_calling_agent` (see slice 2).
+
+### Slice 4: isolated OpenAPI bridge
+
+| Removed directory | Retained entry point | What was folded in |
+| --- | --- | --- |
+| `openapi_bridge` | `tool_calling_agent` | The `register_with_openapi` wiring already lives in the tool-calling agent; its README now carries the minimal snippet. Installed-companion behaviour stays covered by `tests/test_openapi_real_companion_interop.py`. |
+
+Evaluated and kept: `maintenance_timer` (hosts no graph; own settings/startup tests), `durable_async_agent` (distinct Durable async-run contract), `versioned_output_agent` (unique `version="v2"` shapes and the only async-mode graph), `conversation_memory` (custom checkpointer thread isolation plus state-snapshot assertions the fake-model official adaptation lacks).

@@ -39,6 +39,7 @@ def lookup_order(order_id: str) -> str:
     """Look up the delivery status of a customer order by its ID."""
     ...
 
+
 TOOLS = [lookup_order, get_weather]
 ```
 
@@ -150,6 +151,7 @@ import os
 import httpx
 from langchain_core.tools import tool
 
+
 @tool
 def lookup_order(order_id: str) -> str:
     """Look up an order via a separate 'orders' Azure Function."""
@@ -178,8 +180,19 @@ after installing its checked-in requirements.
 The package is intentionally not in this primary example's
 [`requirements.txt`](requirements.txt): its current published dependency bounds
 do not resolve with the example's LangChain 1.x stack. Install a compatible
-release separately when OpenAPI generation is required, or use the isolated
-[`openapi_bridge`](../openapi_bridge/) example to evaluate the integration.
+release separately when OpenAPI generation is required, or wire the bridge into any
+app (it forwards route metadata only; `setup_swagger` belongs to the openapi
+package, requiring `azure-functions-openapi >= 0.16.0`):
+
+```python
+from azure_functions_langgraph.openapi import register_with_openapi
+
+langgraph_app.register(graph=compiled_graph, name="echo_agent")
+register_with_openapi(langgraph_app)  # returns the number of routes forwarded
+```
+
+Pass Pydantic `request_model=` / `response_model=` to `register(...)` to surface
+full schemas; non-`BaseModel` values raise `TypeError`.
 
 ## Deploy to Azure
 
