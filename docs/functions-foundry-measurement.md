@@ -1,4 +1,14 @@
+---
+search:
+  exclude: true
+---
+
 # Functions and Foundry: bounded paired measurement
+
+**Historical maintainer evidence (2026-11-28).** This comparison is deferred
+unless explicitly resumed under [#996](https://github.com/yeongseon/azure-functions-langgraph-python/issues/996).
+It is not product positioning, a supported integration, or a release requirement.
+The original measurements and limitations are retained for reproducibility.
 
 For [#996](https://github.com/yeongseon/azure-functions-langgraph-python/issues/996),
 three deterministic upstream graphs were sent through two Functions hosts on
@@ -256,7 +266,7 @@ while writing documentation.
 | Same upstream graphs through all three paths, conversation and non-messages state | Both Functions paths measured on all three graphs; Foundry blocked before agent deployment, so the full three-path item remains incomplete |
 | Graph/host changes, configuration/resources, first-call timing, persistent state | Recorded above for Functions; precise Foundry provisioning boundary and untested runtime/storage/protocol behavior stated |
 | Sanitized raw notes and explicit untested paths | Linked output excerpts preserve request timings, responses, discovery, storage listing and the Foundry error; sensitive identifiers/credentials removed; no performance ranking |
-| Reuse #994/#995; link from #913 and inform #371 | Prior evidence audited above; linked from the [onboarding baseline](onboarding-baseline.md). This informs [#371](https://github.com/yeongseon/azure-functions-langgraph-python/issues/371), but its explicit maintainer hold on upstream outreach remains in force |
+| Reuse #994/#995; link from #913 and inform #371 | Prior evidence audited above; formerly linked from the onboarding baseline, now retained under the deferred comparison issue. This informs [#371](https://github.com/yeongseon/azure-functions-langgraph-python/issues/371), but its explicit maintainer hold on upstream outreach remains in force |
 
 Use this as partial adoption evidence, not release certification, production
 authorization, a complete Foundry comparison, or permission to submit an
