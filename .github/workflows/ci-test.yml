@@ -18,7 +18,6 @@ jobs:
     name: Classify changes
     runs-on: ubuntu-latest
     outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
       docs_changed: ${{ steps.classify.outputs.docs_changed }}
       full_required: ${{ steps.classify.outputs.full_required }}
     steps:
