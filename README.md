@@ -134,7 +134,7 @@ capability-focused apps, not cumulative production templates or prerequisites:
 
 For one observed keyless deployment and its measured limitations, see the
 [Flex Consumption + Blob production reference](docs/production-reference.md).
-It records one successful live run, not repeatability or release certification.
+It records two successful live runs, not repeatability or release certification.
 
 Also optional: [an official LangGraph guide graph hosted with minimal changes](examples/official_langgraph_basic/), an official-example adaptation (not one of the custom examples above).
 
