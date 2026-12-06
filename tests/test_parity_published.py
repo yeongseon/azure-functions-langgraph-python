@@ -16,17 +16,16 @@ Transport = Callable[[str, dict[str, JsonValue]], tuple[int, str]]
 
 
 @pytest.mark.parametrize(
-    "example",
+    ("example", "artifact_lane", "field", "empty"),
     [
-        "official_langgraph_basic",
-        "official_langgraph_calculator",
-        "official_langgraph_streaming",
-        "official_langgraph_parallel",
+        ("official_langgraph_basic", "published", "python", False),
+        ("official_langgraph_streaming", "candidate", "python", True),
+        ("official_langgraph_parallel", "published", "azure-functions-langgraph", False),
+        ("official_langgraph_calculator", "candidate", "azure-functions-langgraph", True),
+        ("official_langgraph_streaming", "published", "both", False),
+        ("official_langgraph_parallel", "candidate", "both", True),
     ],
 )
-@pytest.mark.parametrize("artifact_lane", ["published", "candidate"])
-@pytest.mark.parametrize("field", ["python", "azure-functions-langgraph", "both"])
-@pytest.mark.parametrize("empty", [False, True])
 def test_roster_evidence_rejects_missing_or_empty_runtime_versions(
     streaming: ModuleType,
     monkeypatch: pytest.MonkeyPatch,

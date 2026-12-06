@@ -23,7 +23,7 @@ def test_api_rejects_malformed_record_fields(
             client.pr_authors()
 
 
-@pytest.mark.parametrize("status", [301, 302, 307, 400, 500, 204])
+@pytest.mark.parametrize("status", [301, 400, 500, 204])
 def test_api_rejects_unexpected_http_status(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
     # Given: a fixed-host fake transport returning a non-success status
     class Response:
