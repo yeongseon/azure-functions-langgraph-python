@@ -1,15 +1,17 @@
 from collections.abc import Iterator
 from functools import wraps
 import inspect
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
-from langchain_core.runnables import Runnable
+from langchain_core.runnables import Runnable, RunnableBinding
+from langgraph.graph import END, START, StateGraph
 from langgraph.types import StreamMode
 import pytest
 
 from azure_functions_langgraph._execution_plan import (
     method_accepts_context,
     method_accepts_version,
+    negotiate_version,
     prepare_context,
     prepare_context_async,
     prepare_stream_kwargs,
@@ -186,6 +188,28 @@ def test_bound_graph_presets_and_positional_config_remain_callable(
     assert plan.error is None
     assert plan.kwargs == {"stream_mode": "values"}
     assert list(graph.stream({"count": 4}, config={}, **plan.kwargs)) == [{"count": 4}]
+
+
+class _State(TypedDict):
+    value: int
+
+
+@pytest.mark.parametrize("name", ["invoke", "ainvoke", "stream", "astream"])
+def test_bound_upstream_graph_negotiates_like_its_bound_graph(name: str) -> None:
+    # Given an upstream graph and the same graph behind a RunnableBinding.
+    builder = StateGraph(_State)
+    builder.add_node("n", lambda state: {"value": state["value"]})
+    builder.add_edge(START, "n")
+    builder.add_edge("n", END)
+    graph = builder.compile()
+    bound = RunnableBinding(bound=graph, kwargs={})
+
+    # When negotiating "v2" on every execution method.
+    bare = negotiate_version(getattr(graph, name), "v2", "g")
+    wrapped = negotiate_version(getattr(bound, name), "v2", "g")
+
+    # Then the wrapper's forwarding **kwargs never counts as version support.
+    assert wrapped == bare
 
 
 def test_builtin_without_version_rejected() -> None:

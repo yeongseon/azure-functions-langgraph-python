@@ -73,6 +73,27 @@ def _scalar_mode_annotation(annotation: object) -> bool:
     return annotation is str or annotation is type(None)
 
 
+def unwrap_upstream_binding(method: Any) -> tuple[Any, dict[str, Any]]:
+    """Follow upstream ``RunnableBindingBase`` wrappers to the bound object's method.
+
+    Returns ``(selected_method, merged_bound_kwargs)``. Only the exact upstream
+    wrapper methods are unwrapped; their ``**kwargs`` catch-all merely forwards,
+    so it is not evidence the graph accepts ``version``. A custom graph with its
+    own ``**kwargs`` method is not unwrapped. Inspection only; callers keep
+    executing the original method.
+    """
+    bound_kwargs: dict[str, Any] = {}
+    while getattr(method, "__func__", None) in (
+        RunnableBindingBase.invoke,
+        RunnableBindingBase.ainvoke,
+        RunnableBindingBase.stream,
+        RunnableBindingBase.astream,
+    ):
+        bound_kwargs = {**method.__self__.kwargs, **bound_kwargs}
+        method = getattr(method.__self__.bound, method.__name__)
+    return method, bound_kwargs
+
+
 def prepare_stream_kwargs(
     method: Any,
     request: StreamRequest | NativeJsonStreamRequest,
@@ -87,16 +108,8 @@ def prepare_stream_kwargs(
     """
     from azure_functions_langgraph._execution_plan import method_accepts_context, negotiate_version
 
-    selected = method
-    bound_kwargs: dict[str, Any] = {}
-    bound = False
-    while getattr(selected, "__func__", None) in (
-        RunnableBindingBase.stream,
-        RunnableBindingBase.astream,
-    ):
-        bound = True
-        bound_kwargs = {**selected.__self__.kwargs, **bound_kwargs}
-        selected = getattr(selected.__self__.bound, selected.__name__)
+    selected, bound_kwargs = unwrap_upstream_binding(method)
+    bound = selected is not method
     try:
         signature = inspect.signature(selected, eval_str=False, follow_wrapped=False)
         parameters = signature.parameters
