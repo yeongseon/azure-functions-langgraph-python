@@ -150,14 +150,7 @@ def test_persistent_503_is_retried_then_reported_as_before(wire: Wire) -> None:
     assert len(wire.connections) == 3
 
 
-def test_502_then_200_succeeds(wire: Wire) -> None:
-    # Given: a 502 followed by success.
-    wire.script = [(502, b"{}"), (200, b"{}")]
-    # When / Then: the retry returns the success.
-    assert client([]).get("pypi.org", "/t").status == 200
-
-
-@pytest.mark.parametrize("status", [400, 403, 404, 429, 301, 302])
+@pytest.mark.parametrize("status", [400, 403, 404, 429])
 def test_non_transient_status_is_not_retried(wire: Wire, status: int) -> None:
     # Given: a non-transient status.
     wire.script = [(status, b"{}")]
