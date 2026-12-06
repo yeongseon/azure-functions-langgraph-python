@@ -70,6 +70,16 @@ def test_workflow_cannot_publish_tag_or_edit_releases() -> None:
     assert 'exit "$status"' in text
 
 
+def test_actions_are_pinned_to_full_commit_shas() -> None:
+    # Given: every external action reference.
+    refs = re.findall(r"uses:\s*(\S+)(?:\s+#\s*(\S+))?", WORKFLOW.read_text())
+    # Then: each is a 40-hex SHA with a version comment.
+    assert refs
+    for ref, comment in refs:
+        assert re.fullmatch(r"[\w.\-]+/[\w.\-]+@[0-9a-f]{40}", ref), ref
+        assert comment, ref
+
+
 @pytest.mark.parametrize("event", ["workflow_run", "schedule"])
 def test_default_branch_checkout_is_not_overridden(event: str) -> None:
     # Given: the checkout step used for workflow_run and schedule events.
