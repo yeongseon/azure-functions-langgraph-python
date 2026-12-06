@@ -1,6 +1,6 @@
 # azure-functions-langgraph — Full LLM Reference
 
-> Deploy LangGraph agents as Azure Functions with zero boilerplate.
+> Deploy existing LangGraph graphs as Azure Functions HTTP endpoints with minimal hosting wiring.
 
 ## Package Info
 
@@ -30,90 +30,25 @@ pip install azure-functions-langgraph[streaming]     # Native true SSE transport
 
 ### Main Class
 
+Use the installed `LangGraphApp` signature and the [API Reference](https://yeongseon.dev/azure-functions-python/langgraph/api/) and [Configuration](https://yeongseon.dev/azure-functions-python/langgraph/configuration/) for authoritative parameters. Do not copy an independently maintained constructor signature.
+
 ```python
 from azure_functions_langgraph import LangGraphApp
 
-@dataclass
-class LangGraphApp:
-    # Constructor fields (dataclass). auth_level defaults to FUNCTION:
-    # passing ANONYMOUS emits an unconditional UserWarning.
-    auth_level: azure.functions.AuthLevel = AuthLevel.FUNCTION
-    health_auth_level: azure.functions.AuthLevel = AuthLevel.ANONYMOUS
-    health_details_auth_level: azure.functions.AuthLevel | None = None
-    max_stream_response_bytes: int = 1024 * 1024
-    max_request_body_bytes: int = 1024 * 1024
-    max_input_depth: int = 32
-    max_input_nodes: int = 10_000
-    platform_compat: bool = False
-    async_runs: AsyncRunsMode = False
-    thread_lock: ThreadLock | None = None
-    observer: RunObserver | None = None
-    route_prefix: str = "/api"  # metadata-only; must match host.json routePrefix
-
-    def register(
-        self,
-        graph: Any,  # InvocableGraph or AsyncInvocableGraph
-        name: str,
-        description: str | None = None,
-        stream: bool = True,
-        auth_level: azure.functions.AuthLevel | None = None,
-        *,
-        request_model: type[BaseModel] | None = None,
-        response_model: type[BaseModel] | None = None,
-        async_mode: bool = False,
-    ) -> None: ...
-
-    @property
-    def function_app(self) -> azure.functions.FunctionApp: ...
-
-    # thread_store is a property, not a constructor argument:
-    #   gapp.thread_store = store
-    @property
-    def thread_store(self) -> ThreadStore | None: ...
-
-    def get_app_metadata(self) -> AppMetadata: ...
+gapp = LangGraphApp()
+gapp.register(graph, "my_agent")
+app = gapp.function_app
 ```
+
+Registration accepts existing graph-like objects. Select `async_mode=True` for async methods; current source also supports `native_json=True`, `context_factory` and `allowed_configurable_keys`. Check the installed signature and version before using these options. For existing FunctionApp composition see the experimental `to_blueprint()` contract in the Usage Guide. The optional Platform thread store is assigned via `gapp.thread_store`, not a constructor argument.
 
 ### Protocols
 
-```python
-from azure_functions_langgraph import InvocableGraph, StreamableGraph, StatefulGraph, CloneableGraph
-
-class InvocableGraph(Protocol):
-    def invoke(self, input: dict[str, Any], config: dict[str, Any] | None = ...) -> Any: ...
-
-class StreamableGraph(Protocol):
-    def stream(self, input: dict[str, Any], config: dict[str, Any] | None = ..., stream_mode: str = ...) -> Iterator[Any]: ...
-
-class StatefulGraph(Protocol):
-    def get_state(self, config: dict[str, Any]) -> Any: ...
-
-class CloneableGraph(Protocol):
-    def copy(self, *, update: dict[str, Any] | None = ...) -> Any: ...
-
-# Also exported: AsyncInvocableGraph (ainvoke), AsyncStreamableGraph (astream).
-# azure_functions_langgraph.protocols also defines UpdatableStateGraph
-# (update_state) and StateHistoryGraph (get_state_history).
-```
+Graph registration is protocol-based, not tied to one concrete LangGraph class. Consult the API Reference for InvocableGraph, StreamableGraph, StatefulGraph and async protocols; stream/state routes depend on the registered graph's capabilities.
 
 ### Request/Response Contracts
 
-```python
-from azure_functions_langgraph import InvokeRequest, InvokeResponse, StreamRequest, HealthResponse, GraphInfo, ErrorResponse, StateResponse
-
-class InvokeRequest(BaseModel):
-    input: dict[str, Any]
-    config: dict[str, Any] | None = None
-
-class InvokeResponse(BaseModel):
-    output: Any
-    metadata: dict[str, Any] | None = None
-
-class StreamRequest(BaseModel):
-    input: dict[str, Any]
-    config: dict[str, Any] | None = None
-    stream_mode: str = "values"
-```
+The default invoke and stream request uses a dictionary input or an explicit resume command, not both. For current source, opt-in native JSON registration permits scalar/list/null inputs and outputs. Runtime context is server-owned, never a client request field. Stream mode lists, subgraphs, and output version requests are subject to the installed upstream capability. The authoritative HTTP shapes, error semantics and migrations are in the [Usage Guide](https://yeongseon.dev/azure-functions-python/langgraph/usage/); the [upstream compatibility matrix](https://yeongseon.dev/azure-functions-python/langgraph/upstream-compatibility/) distinguishes published and candidate evidence. Do not infer installed support from source documentation.
 
 ### Checkpointers (Optional)
 
@@ -145,7 +80,7 @@ gapp.thread_store = store
 - `GET /api/health` — Anonymous liveness probe (`{"status": "ok"}`)
 - `GET /api/health/details` — Registered-graph inventory (protected by default)
 
-### Platform-Compatible Routes (when `platform_compat=True`)
+### Platform-Compatible Routes (experimental, when `platform_compat=True`)
 - `POST /api/assistants/search` — List assistants
 - `POST /api/threads` — Create thread
 - `GET /api/threads/{thread_id}` — Get thread
@@ -230,7 +165,7 @@ app = gapp.function_app
 ## Design Principles
 
 1. Thin adapter — wraps LangGraph, doesn't replace it
-2. Zero boilerplate — `register()` + `function_app` is the entire API
+2. Minimal hosting wiring — `register()` + `function_app` is the default deployment path
 3. LangGraph conventions first — input/output follow LangGraph patterns
 4. Azure Functions native — v2 programming model, no intermediate framework
 5. Checkpointer-agnostic — users bring their own
@@ -241,7 +176,7 @@ app = gapp.function_app
   `StreamingLangGraphApp` uses the app-wide FastAPI/ASGI transport to flush
   native SSE frames incrementally; it cannot be mixed with classic routes in
   the same function app.
-- Azure Blob checkpointer is synchronous (single-writer assumed)
+- Checkpoint safety depends on the backend and locking topology; process-local locks do not coordinate multiple workers. Consult the production guide before scaling.
 - `MemorySaver` loses state on process restart (use Azure Blob for persistence)
 
 ## Ecosystem
