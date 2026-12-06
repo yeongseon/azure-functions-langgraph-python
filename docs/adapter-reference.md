@@ -2,35 +2,9 @@
 
 > Rolling 0.x: stable core HTTP contracts, Beta storage/locking, and explicitly experimental optional transports. See the canonical [README](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md).
 
-> Part of the **Azure Functions Python DX Toolkit** — dogfood-tested by [azure-functions-cookbook-python](https://github.com/yeongseon/azure-functions-cookbook-python).
-
-
-[![PyPI](https://img.shields.io/pypi/v/azure-functions-langgraph.svg)](https://pypi.org/project/azure-functions-langgraph/)
-[![Downloads](https://static.pepy.tech/badge/azure-functions-langgraph/month)](https://pepy.tech/project/azure-functions-langgraph)
-[![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](https://pypi.org/project/azure-functions-langgraph/)
-[![CI](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml/badge.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml)
-[![Release](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/publish.yml/badge.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/publish.yml)
-[![Security Scans](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/security.yml/badge.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/security.yml)
-[![codecov](https://codecov.io/gh/yeongseon/azure-functions-langgraph-python/branch/main/graph/badge.svg)](https://codecov.io/gh/yeongseon/azure-functions-langgraph-python)
-[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://pre-commit.com/)
-[![Docs](https://img.shields.io/badge/docs-yeongseon.dev-blue)](https://yeongseon.dev/azure-functions-python/langgraph/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
-
-Read this in: [한국어](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.ko.md) | [日本語](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.ja.md) | [简体中文](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.zh-CN.md)
-
-> **Stability — rolling 0.x, per surface.** The package is classified Beta; optional transports remain Experimental. The canonical [README stability table](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md#stability--rolling-0x-per-surface) defines each surface's contract.
->
-> | Surface | Tier | What it means |
-> | --- | --- | --- |
-> | Core — `LangGraphApp` construction, native invoke / stream / state HTTP endpoints, auth levels | **Stable** | API frozen; a breaking change warrants a major bump |
-> | Checkpoint backends, thread locking, native async runtime (`ainvoke`/`astream`), `version="v2"` pass-through, `RunObserver` contract | **Beta** | Shape settled; may be refined before v1.0 |
-> | LangGraph Platform compatibility, true HTTP streaming, Azure Service Bus trigger, Durable async run lifecycle | **Experimental** | May change or be removed between minor releases |
-
-Deploy [LangGraph](https://github.com/langchain-ai/langgraph) graphs as **Azure Functions** HTTP endpoints with minimal boilerplate.
-
----
-
-Part of the **Azure Functions Python DX Toolkit**
+Use this reference for optional integrations, operational details and migration.
+For initial setup, see [Installation](installation.md), [Quickstart](getting-started.md)
+and the [5-minute tutorial](tutorial-5-min.md). The README is the canonical stability table.
 
 ## Why this exists
 
@@ -55,6 +29,10 @@ This package provides a focused adapter for serving LangGraph graphs on Azure Fu
 - **Persistent storage backends** — Azure Blob Storage checkpointer and Azure Table Storage thread store (v0.4+)
 
 ## LangGraph Platform comparison
+
+Optional and experimental; not needed for native graph deployment. The
+[SDK support matrix](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md)
+is authoritative for supported operations and limitations.
 
 | Feature | LangGraph Platform | azure-functions-langgraph |
 |---------|-------------------|--------------------------|
@@ -410,45 +388,8 @@ media-type/header support would need separate v2 producer work.
 
 ## Installation
 
-```bash
-pip install azure-functions-langgraph
-```
-
-For persistent storage with Azure services:
-
-```bash
-# Azure Blob Storage checkpointer
-pip install azure-functions-langgraph[azure-blob]
-
-# Azure Table Storage thread store
-pip install azure-functions-langgraph[azure-table]
-
-# Both
-pip install azure-functions-langgraph[azure-blob,azure-table]
-```
-
-For database or Cosmos DB checkpointer backends:
-
-```bash
-# Postgres checkpointer
-pip install azure-functions-langgraph[postgres]
-
-# SQLite checkpointer (local dev)
-pip install azure-functions-langgraph[sqlite]
-
-# Cosmos DB checkpointer
-pip install azure-functions-langgraph[cosmos]
-```
-
-Your Azure Functions app should also include:
-
-```text
-azure-functions
-langgraph
-azure-functions-langgraph
-```
-
-For local development, follow [Development Setup](development.md#setup) for the step-by-step repository setup with Hatch or the local `.venv` bootstrap.
+See [Installation](installation.md) for dependency requirements and optional extras,
+and [Development Setup](development.md#setup) for contributor environments.
 
 ## Quick Start
 
@@ -478,59 +419,11 @@ the protected graph inventory. Continue with the [full 5-minute tutorial](tutori
 
 ### Recommended learning path
 
-Once the Quick Start echo agent runs, these four examples each demonstrate **one capability** on top of a real Azure OpenAI agent. They are focused, standalone samples — read them in this order, but they are **not** a strict cumulative build: each one is its own Azure Functions app and does not include the features of the others.
-
-| Example | Real model | Per-thread memory | Tool loop | Persistent storage |
-| --- | :---: | :---: | :---: | :---: |
-| [**`azure_openai_agent`**](../examples/azure_openai_agent/) | ✅ | — | — | — |
-| [**`conversation_memory`**](../examples/conversation_memory/) | ✅ | ✅ in-memory (`InMemorySaver`) | — | — |
-| [**`tool_calling_agent`**](../examples/tool_calling_agent/) | ✅ | — (no checkpointer) | ✅ (tools in `tools.py`, OpenAPI/Swagger wired in) | — |
-| [**`production_persistent_agent`**](../examples/production_persistent_agent/) | ✅ | ✅ | — (single chat node) | ✅ (Azure Blob checkpointer; Managed Identity in production, Azurite locally) |
-
-Per-`thread_id` state separation is **not** authenticated user ownership: any caller who can reach the endpoint and knows a `thread_id` can continue that thread. Treat these samples as minimal starting points, not a ready-made multi-user service.
-
-> **[Build your own agent](https://github.com/yeongseon/azure-functions-cookbook-python/blob/main/docs/patterns/ai-and-agents/personal-langgraph-agent.md):** the cookbook ships an integrated, runnable recipe ([`personal_langgraph_agent`](https://github.com/yeongseon/azure-functions-cookbook-python/tree/main/examples/ai-and-agents/personal_langgraph_agent)) that combines a model, your own read-only tool, conversation memory, and optional durable Blob storage, with deployment guidance. This repository intentionally keeps the examples above small; integrated recipes live in the cookbook (tracked in [cookbook#343](https://github.com/yeongseon/azure-functions-cookbook-python/issues/343)). Ownership: your LangGraph/application code owns prompts, models, tools and graph logic; this package owns the Azure Functions deployment adapter; the cookbook owns integrated usage recipes.
-
-Every example is a standalone Azure Functions app with explicit `AGENT_MODEL_MODE=fake|azure_openai` selection; checked-in local templates choose deterministic fake mode so CI needs no cloud credentials, while Azure deployment instructions choose live mode and fail fast on incomplete settings.
-
-```python
-from langgraph.graph import END, START, StateGraph
-from typing import TypedDict
-
-import azure.functions as func
-
-from azure_functions_langgraph import LangGraphApp
-
-
-# 1. Define your state
-class AgentState(TypedDict):
-    messages: list[dict[str, str]]
-
-
-# 2. Define your nodes
-def chat(state: AgentState) -> dict:
-    user_msg = state["messages"][-1]["content"]
-    return {"messages": state["messages"] + [{"role": "assistant", "content": f"Echo: {user_msg}"}]}
-
-
-# 3. Build graph
-builder = StateGraph(AgentState)
-builder.add_node("chat", chat)
-builder.add_edge(START, "chat")
-builder.add_edge("chat", END)
-graph = builder.compile()
-
-# 4. Deploy (default is `AuthLevel.FUNCTION` — requires a function key when deployed).
-app = LangGraphApp()
-app.register(graph=graph, name="echo_agent")
-func_app = app.function_app  # ← use this as your Azure Functions app
-```
-
-Start the Functions host locally:
-
-```bash
-func start
-```
+Follow the [README learning path](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md#recommended-learning-path)
+for the four independent agent examples, or use the [upstream compatibility matrix](upstream-compatibility.md)
+for official LangGraph scenarios. The [Quickstart](getting-started.md) owns the
+minimal graph construction and registration snippet. Examples are not ready-made
+multi-user services; thread IDs do not establish authenticated ownership.
 
 ### Verify locally and on Azure
 
