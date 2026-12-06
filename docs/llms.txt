@@ -10,8 +10,12 @@ Part of the **Azure Functions Python DX Toolkit**. Deploy compiled LangGraph gra
 - [Configuration](https://yeongseon.dev/azure-functions-python/langgraph/configuration/): Configure graph deployment.
 
 ## User Guide
-- [Usage](https://yeongseon.dev/azure-functions-python/langgraph/usage/): Decorator reference and graph wiring.
+- [Usage](https://yeongseon.dev/azure-functions-python/langgraph/usage/): Native HTTP contracts, graph registration, interrupt resume, and streaming.
 - [Architecture](https://yeongseon.dev/azure-functions-python/langgraph/architecture/): How graphs map to endpoints.
+
+- [Upstream Compatibility](https://yeongseon.dev/azure-functions-python/langgraph/upstream-compatibility/): Verified scenarios, artifact and dependency limits.
+
+The default path registers existing graphs with LangGraphApp; Platform SDK and Durable run routes are optional. Verify the installed version before using features documented on main.
 
 ## Deployment
 - [Choose a Plan](https://yeongseon.dev/azure-functions-python/langgraph/choose-a-plan/): Hosting options.
