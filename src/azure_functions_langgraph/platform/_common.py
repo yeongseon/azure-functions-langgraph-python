@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 import json
 import logging
@@ -27,8 +27,19 @@ from azure_functions_langgraph.authorization import (
     authorization_status,
 )
 from azure_functions_langgraph.locks import ThreadLock
-from azure_functions_langgraph.observability import NOOP_OBSERVER, RunObserver
-from azure_functions_langgraph.platform._sse import format_end_event, format_error_event
+from azure_functions_langgraph.observability import (
+    NOOP_OBSERVER,
+    RunContext,
+    RunObserver,
+    finish_context,
+    safe_observer_call,
+)
+from azure_functions_langgraph.platform._sse import (
+    format_data_event,
+    format_end_event,
+    format_error_event,
+    format_metadata_event,
+)
 from azure_functions_langgraph.platform.contracts import (
     Assistant,
     Checkpoint,
@@ -123,6 +134,10 @@ def _platform_error(
     )
 
 
+def _json_ok(body: str) -> func.HttpResponse:
+    return func.HttpResponse(body=body, mimetype="application/json", status_code=200)
+
+
 def _merge_thread_metadata(
     store: ThreadStore,
     thread_id: str,
@@ -189,26 +204,50 @@ def _normalize_stream_mode(
     return raw_mode, None
 
 
-def _check_stream_overflow(
+def _buffer_run_stream(
+    deps: PlatformRouteDeps,
+    ctx: RunContext,
+    open_stream: Callable[[], Iterable[Any]],
+    stream_mode: Any,
     chunks: list[str],
-    buffered_bytes: int,
-    chunk_bytes: int,
-    max_bytes: int,
 ) -> bool:
-    """Guard the buffered SSE size cap shared by every streaming route.
+    """Buffer one run's SSE events into *chunks*, enforcing the buffered size cap.
 
-    Returns ``True`` when appending *chunk_bytes* would push the buffer past
-    *max_bytes*; on overflow the standard error + end events are appended to
-    *chunks* so the caller can release any locks and emit the SSE response.
-    Pass ``chunk_bytes=0`` for the initial metadata-only check.
+    Emits the metadata event and ``on_run_started``. Returns ``True`` when the
+    stream completed (the caller appends the end event). On overflow the
+    standard error + end events are appended, ``on_run_failed`` is reported and
+    ``False`` is returned so the caller can release locks and emit the response.
     """
-    if buffered_bytes + chunk_bytes > max_bytes:
+    max_bytes = deps.max_stream_response_bytes
+    meta_chunk = format_metadata_event(ctx.run_id)
+    chunks.append(meta_chunk)
+    buffered_bytes = len(meta_chunk.encode())
+    safe_observer_call(deps.observer, "on_run_started", ctx)
+
+    def overflowed(chunk_bytes: int) -> bool:
+        if buffered_bytes + chunk_bytes <= max_bytes:
+            return False
         chunks.append(
             format_error_event(f"stream response exceeded max buffered size ({max_bytes} bytes)")
         )
         chunks.append(format_end_event())
+        safe_observer_call(
+            deps.observer,
+            "on_run_failed",
+            finish_context(ctx),
+            RuntimeError("stream response exceeded max buffered size"),
+        )
         return True
-    return False
+
+    if overflowed(0):
+        return False
+    for event in open_stream():
+        chunk = format_data_event(stream_mode, event)
+        if overflowed(len(chunk.encode())):
+            return False
+        chunks.append(chunk)
+        buffered_bytes += len(chunk.encode())
+    return True
 
 
 _UNSUPPORTED_FIELDS: dict[str, str] = {
