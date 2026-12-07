@@ -602,9 +602,32 @@ Migration notes:
 - On custom graph methods, explicit versions still follow their keyword-forwarding contract;
   methods that cannot accept `version` and unknown values such as `"v9"` return `422`.
 
-A runnable, offline comparison (no Azure host, network, credentials or model calls) is in
-[`examples/versioned_output_agent`](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/versioned_output_agent):
-`python compare_shapes.py`.
+The comparison above is asserted offline (no Azure host, network, credentials or model calls)
+against real two-node graphs in `tests/test_version_and_async_modes.py`; it skips on `langgraph<1.1`.
+
+### Async nodes with `async_mode=True`
+
+Register a graph whose nodes are `async def` coroutines with `async_mode=True` and the native
+`invoke`/`stream` endpoints `await` `graph.ainvoke` / `graph.astream` instead of the synchronous
+methods:
+
+```python
+langgraph_app.register(graph=async_compiled_graph, name="async_agent", async_mode=True)
+```
+
+```bash
+curl -X POST http://localhost:7071/api/graphs/async_agent/invoke \
+  -H "Content-Type: application/json" \
+  -d '{"input": {"user_text": "Ada", "history": [], "turn_count": 0}}'
+```
+
+- The endpoints are async Azure Functions handlers that `await` the graph on the worker's event loop.
+- The per-thread lock (graph has a checkpointer and the request carries a `thread_id`) is offloaded
+  with `asyncio.to_thread`, so a blocking distributed lock backend never stalls the event loop.
+- A `CompiledStateGraph` exposes both sync and async methods, so the flag only selects which one the
+  handlers call. A graph exposing only async methods is served async with or without the flag.
+- `stream` flushes buffered SSE frames after the run completes; `async_mode` changes how the graph
+  is called, not the buffering.
 
 ## Health endpoint
 

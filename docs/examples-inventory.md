@@ -43,7 +43,6 @@ The inventory classifies each directory under one of five decisions:
 | `simple_agent` | keep | Minimal HTTP Quickstart | Walkthrough and doc tests |
 | `tool_calling_agent` | candidate-replace-by-upstream | Tool loop with Azure OpenAI | Primary certification, unit |
 | `true_streaming_agent` | keep | True HTTP chunked streaming | GitHub Actions e2e, unit |
-| `versioned_output_agent` | candidate-replace-by-upstream | v1 versus v2 output formats plus async mode | Shape comparison and async-mode tests |
 
 ---
 
@@ -351,29 +350,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Core streaming differentiator explicitly protected by issue #1122 acceptance criteria ("Keep... true HTTP streaming... where no equivalent remains").
 
-### versioned_output_agent
-
-- **Directory**: `examples/versioned_output_agent`
-- **Unique Learning Purpose**: Teaches the output schema difference between default (v1) responses and opt-in `version="v2"` responses. Proves backward compatibility and schema stability across API versions.
-- **References**:
-  - Tests: `tests/test_examples_smoke.py`, `tests/test_versioned_output_example.py`
-  - Docs: `docs/usage.md`, `mkdocs.yml`
-  - Canonical README: `examples/README.md`, `examples/versioned_output_agent/README.md`
-  - Scripts and Tools: `examples/versioned_output_agent/compare_shapes.py`
-  - CI Workflows: Run in standard test suites (`.github/workflows/ci-test.yml`) and release wheel suite (`wheel-tests` in `.github/workflows/publish.yml`)
-  - Makefile: None
-- **External Links**: `https://langchain-ai.github.io/langgraph/reference/streaming/`
-- **Verification Tier**: Offline behavioural tests comparing v1 flat state against v2 wrapped `StreamPart` structures.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in `docs/examples/index.md` and requires its README to exist.
-- **Decision**: candidate-replace-by-upstream.
-- **Reason**: Candidate for consolidation into unit tests or upstream v2 streaming cases.
-- **Evidence Required Before Deletion or Move**:
-  - Verified upstream v2 streaming replacement demonstrated on installed candidate wheels and validated on a live Azure host, matching the repository governing rule.
-  - Assertions preserved: v1 flat state shape in `invoke` (`{"output": ...}`), v2 wrapped shape in `invoke` (`{"output": {"value": ..., "interrupts": []}}`), v1 bare state snapshots in `stream`, v2 stream parts in `stream` (`{"type": "values", "ns": [], "data": ..., "interrupts": []}`), equivalence of inner payload data between v1 and v2, and rejection of invalid version strings with status 422.
-  - Update references in `docs/usage.md`, `mkdocs.yml`, and `examples/README.md`, keeping PR #828's example navigation intact.
-
-
----
 
 ## Consolidation slice 1
 
@@ -389,8 +365,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 
 | Removed directory | Retained entry point | What was folded in |
 | --- | --- | --- |
-| `async_agent` | `versioned_output_agent` | `async_graph.py` registered with `async_mode=True`; offline async invoke/stream assertions now in `tests/test_versioned_output_example.py` |
-| `production_auth` | `production_persistent_agent` | Per-graph `auth_level` snippet and verification notes in its README; per-graph auth behaviour is also covered by library unit tests |
+| `async_agent` | `production_auth` | `production_persistent_agent` | Per-graph `auth_level` snippet and verification notes in its README; per-graph auth behaviour is also covered by library unit tests |
 
 Evaluated and kept: `conversation_memory` (primary-certified learning-path step with state-snapshot assertions the official adaptation lacks; the official adaptation uses a fake model and Blob substitution and does not establish Postgres/provider parity), `tool_calling_agent` (tool loop with a scripted fake model that avoids cross-request iterator state; it has no checkpointer and does not demonstrate checkpointed thread isolation; its optional OpenAPI wiring is not proof of installed-companion behaviour; the official calculator parity is substituted-partial and does not replace it), `openapi_bridge` (protected by the issue acceptance criteria), `maintenance_timer` (each has its own tests). The five per-backend storage examples kept at that time were merged in slice 3 below.
 
@@ -415,3 +390,11 @@ Evaluated and kept: `azure_openai_agent` (primary-certified first learning-path 
 | `openapi_bridge` | `tool_calling_agent` | The `register_with_openapi` wiring already lives in the tool-calling agent; its README now carries the minimal snippet. Installed-companion behaviour stays covered by `tests/test_openapi_real_companion_interop.py`. |
 
 Evaluated and kept: `maintenance_timer` (hosts no graph; own settings/startup tests), `durable_async_agent` (distinct Durable async-run contract), `versioned_output_agent` (unique `version="v2"` shapes and the only async-mode graph), `conversation_memory` (custom checkpointer thread isolation plus state-snapshot assertions the fake-model official adaptation lacks).
+
+## Consolidation slice 5: versioned output
+
+| Removed directory | Retained entry point | What was folded in |
+| --- | --- | --- |
+| `versioned_output_agent` | `docs/usage.md` (Output versions, Async nodes with `async_mode=True`) | The default-versus-`v2` shape table, migration notes and an `async_mode=True` snippet live in the usage guide. The offline real-graph v1-versus-v2 invoke/stream comparison, unknown-version `422`, async invoke and buffered async SSE assertions moved, with their two deterministic graphs inlined, to `tests/test_version_and_async_modes.py` |
+
+Library-level pass-through coverage (`tests/test_version_capability.py` and the parity suites) is unchanged; no example host is needed to exercise either contract.
