@@ -33,6 +33,18 @@ application's responsibility; there is no automatic tenant policy.
 
 Only an explicit `True` from the `authorize` callback (or its awaited result) allows a request; any other return value is denied with 403, `UnauthenticatedError` returns 401, any other callback exception returns 500 with a fixed log message, and cancellation propagates (compatibility note: non-boolean truthy values previously accepted by classic async routes are now denied).
 
+### Upgrading to 0.17: authorization changes
+
+Keep authorization enabled when you upgrade; none of the changes below is a reason to remove `authorize`.
+
+- **Callbacks must return exactly `True` to allow.** Any other value (for example `1`, a non-empty string, or `None`) now returns 403 on every transport, including classic async routes that previously treated truthy values as allowed. Return `True` or `False` explicitly.
+- **Callback errors are contained.** An exception other than `UnauthenticatedError` returns a sanitized 500 and logs a fixed message with no exception text. `UnauthenticatedError` still returns 401.
+- **Platform assistant get, search and count now authorize.** They call `authorize` with `RUN` and the assistant's graph name; search and count list only the graphs your callback allows. A callback that only expected thread, state and run actions must now also accept assistant requests for graphs it permits.
+- **`async_runs="durable"` with `authorize` fails at build time** with `ValueError`, because run records carry no principal and the built-in create, poll and cancel routes cannot check per-run ownership. Do not drop `authorize` to get past the error. Choose one of:
+  - Keep `authorize` on the app that serves user-facing routes and run Durable runs in a separate Function App that has no app-wide callback, reachable only through an ingress that enforces ownership (for example API Management or an equivalent gateway). Function keys are not user identity.
+  - Register an app-owned `DFApp` with your own per-run ownership checks.
+  - Use the native invoke and buffered stream routes, which do enforce `authorize`, where asynchronous Durable runs are not needed.
+
 Platform callback contexts have `graph_name=None` for thread, state and history
 actions. Platform RUN routes call the callback a second time with the resolved
 graph name (see below), but the first check still has `graph_name=None`, so for runs
