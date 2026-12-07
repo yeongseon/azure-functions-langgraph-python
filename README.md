@@ -132,9 +132,8 @@ Optional, after the [default path](docs/tutorial-5-min.md). These are independen
 capability-focused apps, not cumulative production templates or prerequisites:
 
 1. [Azure OpenAI agent](examples/azure_openai_agent/)
-2. [Conversation memory](examples/conversation_memory/)
-3. [Tool calling](examples/tool_calling_agent/)
-4. [Persistent production wiring](examples/production_persistent_agent/)
+2. [Conversation memory](examples/azure_openai_agent/#conversation-memory-conversation_agent) and [Tool calling](examples/azure_openai_agent/#tool-calling-tool_calling_agent) (graphs in the same app)
+3. [Persistent production wiring](examples/production_persistent_agent/)
 
 For one observed keyless deployment and its measured limitations, see the
 [Flex Consumption + Blob production reference](docs/production-reference.md).

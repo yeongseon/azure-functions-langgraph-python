@@ -11,9 +11,7 @@ EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 GRAPH_EXAMPLES: tuple[tuple[str, str], ...] = (
     ("simple_agent", "compiled_graph"),
     ("azure_openai_agent", "compiled_graph"),
-    ("conversation_memory", "compiled_graph"),
     ("platform_compat_sdk", "compiled_graph"),
-    ("tool_calling_agent", "compiled_graph"),
     ("production_persistent_agent", "compiled_graph"),
     ("versioned_output_agent", "compiled_graph"),
     ("observability_app_insights", "compiled_graph"),
@@ -30,16 +28,16 @@ def test_example_graph_compiles(example: str, attr: str, monkeypatch: pytest.Mon
 
     if example in {
         "azure_openai_agent",
-        "conversation_memory",
-        "tool_calling_agent",
         "production_persistent_agent",
     }:
         monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
-    mod = load_example_file(example_dir / "graph.py", f"_examples_{example}_graph")
+    graph_files = ("graph.py", "conversation_graph.py", "tool_graph.py")
+    for name in graph_files if example == "azure_openai_agent" else graph_files[:1]:
+        mod = load_example_file(example_dir / name, f"_examples_{example}_{name[:-3]}")
 
-    graph = getattr(mod, attr)
-    assert graph is not None
-    assert hasattr(graph, "invoke"), f"{example}.{attr} missing invoke()"
+        graph = getattr(mod, attr)
+        assert graph is not None
+        assert hasattr(graph, "invoke"), f"{example}/{name}.{attr} missing invoke()"
 
 
 REQUIRED_FILES = (
@@ -53,9 +51,7 @@ EXAMPLE_DIRS = (
     "simple_agent",
     "official_langgraph_basic",
     "azure_openai_agent",
-    "conversation_memory",
     "platform_compat_sdk",
-    "tool_calling_agent",
     "production_persistent_agent",
     "versioned_output_agent",
     "observability_app_insights",

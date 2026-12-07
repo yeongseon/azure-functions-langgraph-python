@@ -3,12 +3,12 @@
 **The persistence capstone of the adoption learning path.** It composes a real
 Azure OpenAI chat agent, per-`thread_id` memory and durable Azure storage into one
 production-oriented Azure Functions app. It has **no tool-calling loop**; the tool
-step lives in [`tool_calling_agent`](../tool_calling_agent/), which has no checkpointer.
+step lives in the `tool_calling_agent` graph of [`azure_openai_agent`](../azure_openai_agent/#tool-calling-tool_calling_agent), which has no checkpointer.
 
 | Step | Example | What it adds |
 | --- | --- | --- |
 | 1 | [`azure_openai_agent`](../azure_openai_agent/) | A **real** Azure OpenAI chat agent (API-key or Managed Identity auth). |
-| 2 | [`conversation_memory`](../conversation_memory/) | **State across requests** via a checkpointer keyed by `thread_id`. |
+| 2 | [`conversation_agent` graph](../azure_openai_agent/#conversation-memory-conversation_agent) | **State across requests** via a checkpointer keyed by `thread_id`. |
 | 3 | [Managed Identity storage](#settings-variants) *(a settings variant of this example)* | Azure-native **durable** storage + Managed Identity wiring. |
 | **Capstone** | **`production_persistent_agent`** *(this example)* | A **real agent whose memory survives restarts and scale-out**, on Azure Blob, with Managed Identity in prod and Azurite locally. |
 

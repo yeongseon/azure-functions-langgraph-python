@@ -3,7 +3,7 @@
 An example's ``function_app.py`` does ``from graph import ...`` and its ``graph.py`` imports
 ``model_config`` and ``tools`` by those bare names, so the first example that runs in a process
 leaves its own ``graph`` in ``sys.modules`` and the next example imports the wrong one. The loader
-forgets those three names before it runs a file, and ``restore_example_imports`` (used by the
+forgets those names before it runs a file, and ``restore_example_imports`` (used by the
 autouse fixture in ``conftest.py``) puts ``sys.modules`` and ``sys.path`` back after each test.
 """
 
@@ -17,7 +17,13 @@ from pathlib import Path
 import sys
 from types import ModuleType
 
-EXAMPLE_LOCAL_MODULES = ("graph", "model_config", "tools")
+EXAMPLE_LOCAL_MODULES = (
+    "graph",
+    "conversation_graph",
+    "tool_graph",
+    "model_config",
+    "tools",
+)
 
 
 @dataclass(frozen=True)
@@ -60,7 +66,7 @@ def restore_example_imports(snapshot: ImportSnapshot, roots: Iterable[Path]) -> 
     """Undo what a test imported from an example: its modules and its directories on ``sys.path``.
 
     Only what lives under ``roots`` is removed, so a library that a test happened to import for
-    the first time is never dropped. ``graph``, ``model_config`` and ``tools`` go back to what they
+    the first time is never dropped. the example-local modules go back to what they
     were, whoever defined them.
     """
     resolved = tuple(os.path.realpath(root) for root in roots)

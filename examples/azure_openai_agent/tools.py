@@ -1,4 +1,4 @@
-"""Deterministic demo tools for the tool_calling_agent example.
+"""Deterministic demo tools for the azure_openai_agent example.
 
 These tools are **your LangGraph application's** business logic — they are not
 provided by ``azure-functions-langgraph``. The package only exposes the compiled

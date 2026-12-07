@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import os
-from typing import assert_never
+from typing import Any, assert_never
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
@@ -64,3 +64,33 @@ def load_azure_openai_config(mode: ModelMode) -> AzureOpenAIConfig | None:
             )
         case unreachable:
             assert_never(unreachable)
+
+
+def build_azure_chat_model(config: AzureOpenAIConfig) -> Any:
+    """Build ``AzureChatOpenAI`` for API-key or Managed Identity / Entra ID auth.
+
+    ``langchain_openai`` and ``azure.identity`` are imported lazily so the fake
+    model path never needs them. DefaultAzureCredential picks up the Function
+    App's Managed Identity in Azure and ``az login`` locally.
+    """
+    from langchain_openai import AzureChatOpenAI
+
+    if config.use_entra_id and not config.api_key:
+        from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+        token_provider = get_bearer_token_provider(
+            DefaultAzureCredential(),
+            "https://cognitiveservices.azure.com/.default",
+        )
+        return AzureChatOpenAI(
+            azure_endpoint=config.endpoint,
+            azure_deployment=config.deployment,
+            api_version=config.api_version,
+            azure_ad_token_provider=token_provider,
+        )
+    return AzureChatOpenAI(
+        azure_endpoint=config.endpoint,
+        azure_deployment=config.deployment,
+        api_version=config.api_version,
+        api_key=config.api_key,
+    )

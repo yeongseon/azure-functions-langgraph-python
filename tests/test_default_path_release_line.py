@@ -38,7 +38,7 @@ def test_default_path_example_uses_a_single_release_line() -> None:
 def test_default_path_matches_the_primary_examples() -> None:
     default = _specifiers((ROOT / "examples" / "simple_agent" / "requirements.txt").read_text())
     primary = _primary_examples()
-    assert len(primary) == 4
+    assert primary == ["azure_openai_agent", "production_persistent_agent"]
     for name in primary:
         text = (ROOT / "examples" / name / "requirements.txt").read_text()
         assert _specifiers(text) == default, name
