@@ -46,7 +46,7 @@
       "status": "unverified",
       "evidence": [],
       "issues": [1111, 1112, 1117],
-      "runner": "--parity --examples official_langgraph_calculator in the existing installed-wheel certifier (published and candidate CI rosters, both dependency lanes) runs the retained original graph with a deterministic fake CalculatorModel substitution; this is substituted-partial regression evidence, never original Anthropic parity. Original-provider execution stays unverified pending authorized credentials (#1112). Keep custom tool_calling_agent OpenAPI tests; fake-provider runs must stay separate.",
+      "runner": "--parity --examples official_langgraph_calculator in the existing installed-wheel certifier (published and candidate CI rosters, both dependency lanes) runs the retained original graph with a deterministic fake CalculatorModel substitution; this is substituted-partial regression evidence, never original Anthropic parity. Original-provider execution stays unverified pending authorized credentials (#1112). Keep the custom tool_calling_agent graph (examples/azure_openai_agent) OpenAPI tests; fake-provider runs must stay separate.",
       "limitations": ["No original-provider, local-host or Azure execution claimed; only the fake-model installed-handler lane runs in CI. Credentials/provider authorization not exercised.", "Conditional routing is reused for graph-control coverage; structured output is not selected."]
     },
     {

@@ -1,4 +1,4 @@
-"""Pin #984's current app-wide boundary, not a future authorization policy.
+"""Pin the Durable trust boundary: app-wide host auth, fail closed with ``authorize`` (#1227).
 
 Invoke registered handlers with in-process clients: this does not exercise host
 key enforcement or prove that a multi-principal deployment is safe.
@@ -13,8 +13,18 @@ import azure.functions as func
 import pytest
 
 from azure_functions_langgraph import LangGraphApp
-from azure_functions_langgraph.authorization import AuthorizationContext
 from tests.test_durable import FakeDurableClient, FakeGraph, FakeStatus, _Enum
+
+
+def test_durable_routes_refuse_to_build_with_native_authorizer() -> None:
+    # Given: a native policy; run records carry no principal, so poll/cancel
+    # ownership cannot be expressed with the existing authorize contract.
+    app = LangGraphApp(async_runs="durable", authorize=lambda _context: False)
+    app.register(FakeGraph(), name="agent")
+
+    # When / Then: building fails closed instead of silently serving the routes.
+    with pytest.raises(ValueError, match="cannot be combined with authorize"):
+        _ = app.function_app
 
 
 @pytest.mark.parametrize(
@@ -25,22 +35,16 @@ from tests.test_durable import FakeDurableClient, FakeGraph, FakeStatus, _Enum
         ("aflg_durable_cancel_run", "POST", "runs/r1/cancel", 202, (0, 1)),
     ],
 )
-async def test_registered_durable_routes_bypass_native_authorizer(
+async def test_registered_durable_routes_unchanged_without_authorizer(
     handler_name: str,
     method: str,
     path: str,
     expected_status: int,
     expected_calls: tuple[int, int],
 ) -> None:
-    # Given: a native policy denying every caller, and a known in-flight run.
+    # Given: no native policy (authorize=None) and a known in-flight run.
     pytest.importorskip("azure.durable_functions")
-    seen: list[AuthorizationContext] = []
-
-    def deny(context: AuthorizationContext) -> bool:
-        seen.append(context)
-        return False
-
-    app = LangGraphApp(async_runs="durable", authorize=deny)
+    app = LangGraphApp(async_runs="durable")
     app.register(FakeGraph(), name="agent")
     handlers = {
         f.get_function_name(): f.get_user_function() for f in app.function_app.get_functions()
@@ -56,8 +60,7 @@ async def test_registered_durable_routes_bypass_native_authorizer(
     # When: the registered app handler runs with an already-injected client.
     response = await unwrap(handlers[handler_name])(request, client)
 
-    # Then: native denial does not protect the lifecycle or its output.
+    # Then: lifecycle behavior is unchanged.
     assert response.status_code == expected_status
     assert json.loads(response.get_body())["run_id"] == "r1"
     assert (len(client.started), len(client.terminated)) == expected_calls
-    assert seen == []

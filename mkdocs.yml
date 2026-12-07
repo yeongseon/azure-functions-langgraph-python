@@ -29,9 +29,7 @@ nav:
   - Examples:
       - Beginner:
           - Simple Agent (walkthrough): examples/simple_agent.md
-          - Azure OpenAI agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/azure_openai_agent
-          - Conversation memory: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/conversation_memory
-          - Tool calling agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/tool_calling_agent
+          - Azure OpenAI agent (chat, memory, tools): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/azure_openai_agent
       - Production:
           - Persistent production agent: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent
           - App Insights telemetry: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/observability_app_insights

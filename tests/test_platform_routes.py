@@ -4663,3 +4663,78 @@ class TestNonJsonToolMessageArtifact:
         assert json.loads(resp.get_body())[0]["values"]["messages"][0]["artifact"] == (
             "<opaque artifact>"
         )
+
+
+# ---------------------------------------------------------------------------
+# Assistant authorization (#1227)
+# ---------------------------------------------------------------------------
+
+
+def _assistant_app(authorize: Any) -> LangGraphApp:
+    return _build_platform_app(
+        graphs={"open": FakeCompiledGraph(), "secret": FakeCompiledGraph()},
+        authorize=authorize,
+    )
+
+
+def _assistant_calls(app: LangGraphApp) -> dict[str, Any]:
+    fa = app.function_app
+    return {
+        "search": lambda: _get_fn(fa, "aflg_platform_assistants_search")(
+            _post_request("/api/assistants/search")
+        ),
+        "count": lambda: _get_fn(fa, "aflg_platform_assistants_count")(
+            _post_request("/api/assistants/count")
+        ),
+        "get": lambda: _get_fn(fa, "aflg_platform_assistants_get")(
+            _get_request("/api/assistants/secret", assistant_id="secret")
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("exc", "status"), [(None, 403), (UnauthenticatedError(), 401), (RuntimeError(), 500)]
+)
+def test_assistant_routes_deny_with_authorizer(exc: Exception | None, status: int) -> None:
+    # Given: a policy that denies every graph.
+    def policy(_context: Any) -> bool:
+        if exc is not None:
+            raise exc
+        return False
+
+    calls = _assistant_calls(_assistant_app(policy))
+
+    # When / Then: get is denied; search/count are denied (error) or empty (403).
+    assert calls["get"]().status_code == status
+    if status == 403:
+        assert json.loads(calls["search"]().get_body()) == []
+        assert json.loads(calls["count"]().get_body()) == 0
+    else:
+        assert calls["search"]().status_code == status
+        assert calls["count"]().status_code == status
+
+
+def test_assistant_routes_filter_per_graph_and_allow() -> None:
+    # Given: a policy allowing only the "open" graph, using the RUN action.
+    seen: list[Any] = []
+
+    def policy(context: Any) -> bool:
+        seen.append((context.action, context.graph_name))
+        return bool(context.graph_name == "open")
+
+    calls = _assistant_calls(_assistant_app(policy))
+
+    # When / Then: only the allowed graph is visible; the denied one is 403.
+    assert [a["graph_id"] for a in json.loads(calls["search"]().get_body())] == ["open"]
+    assert json.loads(calls["count"]().get_body()) == 1
+    assert calls["get"]().status_code == 403
+    assert ("run", "secret") in seen
+
+
+def test_assistant_routes_unchanged_without_authorizer() -> None:
+    # Given: authorize=None.
+    calls = _assistant_calls(_assistant_app(None))
+
+    # Then: behavior is unchanged.
+    assert json.loads(calls["count"]().get_body()) == 2
+    assert calls["get"]().status_code == 200

@@ -493,14 +493,16 @@ client doubles do not certify host key enforcement, tenant isolation or Azure.
 
 **Current app-wide trust boundary.** Built-in create/poll/cancel routes inherit
 the app-level host `auth_level`. They do **not** call
-`LangGraphApp(authorize=...)`. The topology check prevents a stricter per-graph
+`LangGraphApp(authorize=...)`; because run records carry no principal, building
+an app with both `async_runs="durable"` and `authorize` fails closed with a
+`ValueError` rather than silently serving the routes ([#1227](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1227)). The topology check prevents a stricter per-graph
 host-auth requirement from being bypassed through shared routes; it does not
 establish principal, tenant, graph, thread or run ownership. Function keys alone
 do not establish per-principal ownership for any lifecycle operation. Possession
 of a run ID is not authorization. Treat these routes as a trusted app-wide
 control plane, not a tenant-isolated API. A multi-principal application needs
 an independently enforced ownership boundary on every operation, with direct
-backend access prevented; setting the native authorizer is insufficient.
+backend access prevented; the native authorizer cannot express it.
 
 **Accepted directions:**
 

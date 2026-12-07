@@ -3,7 +3,9 @@
 #
 # langchain-openai + azure-identity are example-only dependencies. They are NOT
 # part of the base azure-functions-langgraph install — the package stays a
-# deployment adapter and does not pull in model SDKs.
+# deployment adapter and does not pull in model SDKs. The conversation checkpointer
+# (InMemorySaver) ships with langgraph and the demo tools in tools.py are
+# dependency-free, so neither adds a dependency.
 
 azure-functions
 azure-functions-langgraph>=0.14.2,<0.15

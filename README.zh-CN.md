@@ -54,9 +54,8 @@ func_app = app.function_app
 ## 学习路径
 
 1. [Azure OpenAI](examples/azure_openai_agent/)
-2. [对话记忆](examples/conversation_memory/)
-3. [工具调用](examples/tool_calling_agent/)
-4. [持久化存储](examples/production_persistent_agent/)
+2. [对话记忆](examples/azure_openai_agent/#conversation-memory-conversation_agent) and [工具调用](examples/azure_openai_agent/#tool-calling-tool_calling_agent) (graphs in the same app)
+3. [持久化存储](examples/production_persistent_agent/)
 
 各示例均为展示特定功能的独立应用，可在无云凭证的情况下使用 fake 模型进行测试。
 [详细参考与迁移](docs/adapter-reference.md)、[SDK 支持范围](COMPATIBILITY.md)、[贡献指南](CONTRIBUTING.md)。

@@ -54,9 +54,8 @@ func_app = app.function_app
 ## 学習順序
 
 1. [Azure OpenAI](examples/azure_openai_agent/)
-2. [会話メモリ](examples/conversation_memory/)
-3. [ツール呼び出し](examples/tool_calling_agent/)
-4. [永続ストレージ](examples/production_persistent_agent/)
+2. [会話メモリ](examples/azure_openai_agent/#conversation-memory-conversation_agent) and [ツール呼び出し](examples/azure_openai_agent/#tool-calling-tool_calling_agent) (graphs in the same app)
+3. [永続ストレージ](examples/production_persistent_agent/)
 
 各例は独立した機能別アプリで、クラウド資格情報なしの fake モデルで検証できます。
 [詳細参照と移行](docs/adapter-reference.md)、[SDK 対応範囲](COMPATIBILITY.md)、[貢献ガイド](CONTRIBUTING.md)。
