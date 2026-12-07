@@ -5,7 +5,7 @@ three preceding examples into one production-oriented deployment:
 
 1. [`azure_openai_agent`](../azure_openai_agent/) — a **real** Azure OpenAI chat
    agent (API-key or Managed Identity / Entra ID auth).
-2. [`conversation_memory`](../conversation_memory/) — graph **state** across
+2. ``conversation_agent`` in [`azure_openai_agent`](../azure_openai_agent/) — graph **state** across
    requests via a checkpointer keyed by ``thread_id``.
 3. Managed Identity storage (a settings variant of this example) — that state made
    **durable and Azure-native** on ``AzureBlobCheckpointSaver``, wired with

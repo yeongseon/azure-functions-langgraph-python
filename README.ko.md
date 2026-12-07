@@ -54,9 +54,8 @@ func_app = app.function_app
 ## 학습 경로
 
 1. [Azure OpenAI](examples/azure_openai_agent/)
-2. [대화 메모리](examples/conversation_memory/)
-3. [도구 호출](examples/tool_calling_agent/)
-4. [영구 저장소](examples/production_persistent_agent/)
+2. [대화 메모리](examples/azure_openai_agent/#conversation-memory-conversation_agent) and [도구 호출](examples/azure_openai_agent/#tool-calling-tool_calling_agent) (graphs in the same app)
+3. [영구 저장소](examples/production_persistent_agent/)
 
 예제는 개별 기능을 보여주는 독립 앱이며 클라우드 자격 증명 없이 fake 모델로 테스트할 수 있습니다.
 [상세 참조와 마이그레이션](docs/adapter-reference.md), [SDK 지원 범위](COMPATIBILITY.md), [기여 안내](CONTRIBUTING.md).

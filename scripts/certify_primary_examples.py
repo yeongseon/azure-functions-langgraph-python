@@ -16,8 +16,6 @@ from typing import Final, Literal
 
 PRIMARY_EXAMPLES: Final = (
     "azure_openai_agent",
-    "conversation_memory",
-    "tool_calling_agent",
     "production_persistent_agent",
 )
 ADAPTER_REQUIREMENT: Final = re.compile(
@@ -25,10 +23,13 @@ ADAPTER_REQUIREMENT: Final = re.compile(
     re.IGNORECASE,
 )
 GRAPH_NAMES: Final = {
-    "azure_openai_agent": "azure_openai_agent",
-    "conversation_memory": "conversation_agent",
-    "tool_calling_agent": "tool_calling_agent",
-    "production_persistent_agent": "production_persistent_agent",
+    "azure_openai_agent": ("azure_openai_agent", "conversation_agent", "tool_calling_agent"),
+    "production_persistent_agent": ("production_persistent_agent",),
+}
+# Modules that each build one Azure OpenAI client when imported in azure_openai mode.
+MODEL_MODULES: Final = {
+    "azure_openai_agent": ("graph", "conversation_graph", "tool_graph"),
+    "production_persistent_agent": ("graph",),
 }
 
 
@@ -167,9 +168,10 @@ def _primary_smoke(example: str, venv: Path, repo: Path, lane: str) -> tuple[str
         "from pathlib import Path\n"
         "import azure_functions_langgraph\n"
         "import function_app\n"
-        "metadata = function_app.langgraph_app.get_app_metadata().graphs"
-        f"[{GRAPH_NAMES[example]!r}]\n"
-        "assert any(route.method == 'POST' and route.path.endswith('/invoke') "
+        "graphs = function_app.langgraph_app.get_app_metadata().graphs\n"
+        f"for name in {GRAPH_NAMES[example]!r}:\n"
+        "    metadata = graphs[name]\n"
+        "    assert any(route.method == 'POST' and route.path.endswith('/invoke') "
         "for route in metadata.routes)\n"
         "module_path = Path(azure_functions_langgraph.__file__).resolve()\n"
         f"repo = Path({str(repo)!r}).resolve()\n"
@@ -191,8 +193,8 @@ def _primary_smoke(example: str, venv: Path, repo: Path, lane: str) -> tuple[str
         "from unittest.mock import patch\n"
         "with patch('langchain_openai.AzureChatOpenAI') as client:\n"
         "    client.return_value.bind_tools.return_value = client.return_value\n"
-        "    import graph\n"
-        "    assert client.call_count == 1\n"
+        f"    import {', '.join(MODEL_MODULES[example])}\n"
+        f"    assert client.call_count == {len(MODEL_MODULES[example])}\n"
         "    kwargs = client.call_args.kwargs\n"
         "    assert kwargs['azure_deployment'] == 'certification-deployment'\n"
         "    print(f'mocked AzureChatOpenAI kwargs={sorted(kwargs)}')\n"
@@ -233,8 +235,8 @@ PARITY_EXAMPLES: Final = (
     "official_langgraph_interrupt_v3",
 )
 GRAPH_NAMES.update(
-    official_langgraph_basic="official_basic",
-    official_langgraph_conversation="official_conversation",
+    official_langgraph_basic=("official_basic",),
+    official_langgraph_conversation=("official_conversation",),
 )
 
 

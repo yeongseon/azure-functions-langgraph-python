@@ -26,8 +26,7 @@ The inventory classifies each directory under one of five decisions:
 
 | Directory | Decision | Primary Role | Verification Coverage |
 | --- | --- | --- | --- |
-| `azure_openai_agent` | keep | Azure OpenAI integration | Primary certification, unit |
-| `conversation_memory` | candidate-replace-by-upstream | Multi-turn thread state | Primary certification, unit |
+| `azure_openai_agent` | keep | Azure OpenAI integration, thread memory and tool loop (three graphs) | Primary certification, unit |
 | `durable_async_agent` | keep | Durable Functions orchestration | Smoke test |
 | `e2e_app` | keep | Real-Azure release gate | GitHub Actions release gate |
 | `e2e_durable_app` | keep | Durable cloud test fixture | Unit tests, dispatch-only e2e workflow |
@@ -41,7 +40,6 @@ The inventory classifies each directory under one of five decisions:
 | `production_persistent_agent` | keep | Flagship production blueprint | Primary certification, table CI, unit, manual Azure |
 | `service_bus_agent` | keep | Queue-triggered agent | Startup and smoke tests |
 | `simple_agent` | keep | Minimal HTTP Quickstart | Walkthrough and doc tests |
-| `tool_calling_agent` | candidate-replace-by-upstream | Tool loop with Azure OpenAI | Primary certification, unit |
 | `true_streaming_agent` | keep | True HTTP chunked streaming | GitHub Actions e2e, unit |
 | `versioned_output_agent` | candidate-replace-by-upstream | v1 versus v2 output formats plus async mode | Shape comparison and async-mode tests |
 
@@ -56,11 +54,11 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 ### azure_openai_agent
 
 - **Directory**: `examples/azure_openai_agent`
-- **Unique Learning Purpose**: Teaches connecting a LangGraph agent to a live Azure OpenAI chat deployment. Demonstrates credential handling, deployment name configuration, and the deterministic fake model fallback (`AGENT_MODEL_MODE=fake`) for testing without cloud credentials.
+- **Unique Learning Purpose**: Teaches connecting a LangGraph agent to a live Azure OpenAI chat deployment. Demonstrates credential handling, deployment name configuration, and the deterministic fake model fallback (`AGENT_MODEL_MODE=fake`) for testing without cloud credentials. The same app also hosts `conversation_agent` (in-memory checkpointer: same `thread_id` accumulates history, another thread is isolated, `/state` snapshot) and `tool_calling_agent` (hand-rolled tool loop plus the optional OpenAPI bridge), all on one shared model setup.
 - **References**:
-  - Tests: `tests/test_azure_openai_deploy_docs.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`
+  - Tests: `tests/test_azure_openai_agent_example.py` (conversation isolation, state snapshot, tool execution), `tests/test_azure_openai_deploy_docs.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`
   - Docs: `docs/adapter-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/azure_openai_agent/README.md`, `examples/conversation_memory/README.md`, `examples/production_persistent_agent/README.md`, `examples/tool_calling_agent/README.md`
+  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/azure_openai_agent/README.md`, `examples/production_persistent_agent/README.md`
   - Scripts and Tools: `scripts/certify_primary_examples.py`
   - CI Workflows: Run in primary example certification lanes
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
@@ -70,26 +68,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: Core Azure AI reference required by the repository scope. Issue #1122 explicitly mandates keeping Azure OpenAI agent examples.
 
-### conversation_memory
-
-- **Directory**: `examples/conversation_memory`
-- **Unique Learning Purpose**: Demonstrates multi-turn state persistence using an in-memory checkpointer (`MemorySaver`). Shows how passing a `thread_id` accumulates conversation history across distinct HTTP requests while keeping different threads completely isolated.
-- **References**:
-  - Tests: `tests/test_conversation_memory_example.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`
-  - Docs: `docs/adapter-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/conversation_memory/README.md`, `examples/production_persistent_agent/README.md`, `examples/tool_calling_agent/README.md`
-  - Scripts and Tools: `scripts/certify_primary_examples.py`
-  - CI Workflows: Primary example certification lane
-  - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
-- **External Links**: `https://langchain-ai.github.io/langgraph/how-tos/memory/manage-conversation-history/`
-- **Verification Tier**: Certified primary example. Verified by behavioural unit tests, model mode tests, and installed-wheel import certification.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. The shared certification changes from PR #1136 are merged.
-- **Decision**: candidate-replace-by-upstream.
-- **Reason**: Per issue #1113, true upstream replacement requires demonstrating parity with the official example's declared PostgreSQL checkpointer and model provider configuration on installed candidate wheels and live Azure. In-memory and Azure Blob substitution evidence (such as the existing fake/Blob adaptation) must be recorded separately and cannot qualify as original parity evidence for deleting custom `conversation_memory`.
-- **Evidence Required Before Deletion**:
-  - Official upstream conversation baseline running with the declared PostgreSQL checkpointer and provider configuration verified on installed candidate wheels and validated on a live Azure host, matching the repository governing rule. Substituted in-memory or Blob evidence must remain separate.
-  - Assertions preserved: history accumulation for identical `thread_id`, strict cross-thread isolation (Alice turns hidden from Bob), state snapshot inspection via `/state`, and deterministic credential-free execution mode.
-  - Update references and redirect incoming tutorial links across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/tool_calling_agent/README.md`, `examples/production_persistent_agent/README.md`, PR #828's guide, and test suites.
 
 ### durable_async_agent
 
@@ -313,26 +291,6 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **Decision**: keep.
 - **Reason**: The single minimal Quickstart required by issue #1122 acceptance criteria ("Keep one minimal Quickstart...").
 
-### tool_calling_agent
-
-- **Directory**: `examples/tool_calling_agent`
-- **Unique Learning Purpose**: Teaches agent tool calling loops with Azure OpenAI and a hand-rolled `ToolNode`. Includes the optional OpenAPI bridge wiring so tool-enabled endpoints show up in generated OpenAPI schemas.
-- **References**:
-  - Tests: `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`, `tests/test_tool_calling_agent_example.py`
-  - Docs: `docs/adapter-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/tool_calling_agent/README.md`
-  - Scripts and Tools: `scripts/certify_primary_examples.py`
-  - CI Workflows: Primary example certification lane
-  - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
-- **External Links**: `https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx`
-- **Verification Tier**: Certified primary example. behavioural tests assert tool execution and argument passing using deterministic fake mode.
-- **Open PRs and Contributor Claims**: Active contributor PR #828 links to this example in its proposed guide and requires its README to exist. The shared certification changes from PR #1136 are merged.
-- **Decision**: candidate-replace-by-upstream.
-- **Reason**: Candidate for replacement by the official LangGraph calculator tools example (`calculator-tools` in `examples/official_langgraph_cases.json`). However, per issue #1112, true upstream replacement requires demonstrating tool-calling parity with the official declared provider on installed candidate wheels and live Azure. Fake-model regression runs must be recorded separately as `substituted-partial` and cannot qualify as original provider parity evidence for deleting custom `tool_calling_agent`.
-- **Evidence Required Before Deletion**:
-  - The upstream replacement (`calculator-tools`) must pass verified execution with its declared provider on installed wheels and live Azure host, matching the repository governing rule. Substituted fake-model evidence cannot qualify.
-  - Assertions preserved: tool executes exactly once with expected arguments (`lookup_order(order_id="A1001")`), tool output flows into final answer, and optional OpenAPI bridge integration is preserved.
-  - References updated and incoming links redirected across `README.md`, translations, `Makefile`, `scripts/certify_primary_examples.py`, `examples/tool_calling_agent/README.md`, PR #828's guide, and test suites.
 
 ### true_streaming_agent
 
@@ -412,6 +370,14 @@ Evaluated and kept: `azure_openai_agent` (primary-certified first learning-path 
 
 | Removed directory | Retained entry point | What was folded in |
 | --- | --- | --- |
-| `openapi_bridge` | `tool_calling_agent` | The `register_with_openapi` wiring already lives in the tool-calling agent; its README now carries the minimal snippet. Installed-companion behaviour stays covered by `tests/test_openapi_real_companion_interop.py`. |
-
+| `openapi_bridge` | `azure_openai_agent` | The `register_with_openapi` wiring lives in the merged `tool_calling_agent` registration; the README carries the minimal snippet. Installed-companion behaviour stays covered by `tests/test_openapi_real_companion_interop.py`. |
 Evaluated and kept: `maintenance_timer` (hosts no graph; own settings/startup tests), `durable_async_agent` (distinct Durable async-run contract), `versioned_output_agent` (unique `version="v2"` shapes and the only async-mode graph), `conversation_memory` (custom checkpointer thread isolation plus state-snapshot assertions the fake-model official adaptation lacks).
+
+## Consolidation slice 5
+
+| Removed directory | Retained entry point | What was folded in |
+| --- | --- | --- |
+| `conversation_memory` | `azure_openai_agent` | `conversation_graph.py` registered as `conversation_agent` (same route names); thread-accumulation, thread-isolation and state-snapshot assertions moved to `tests/test_azure_openai_agent_example.py` |
+| `tool_calling_agent` | `azure_openai_agent` | `tool_graph.py` and `tools.py` registered as `tool_calling_agent`, plus the OpenAPI bridge wiring; tool-execution assertions moved to `tests/test_azure_openai_agent_example.py`; the optional-package startup test now loads the merged entry point |
+
+The three apps carried identical Azure OpenAI model setup; it now lives once in `model_config.py` (`build_azure_chat_model`). The primary certifier installs the merged app once and checks all three graphs' routes and Azure client construction. Official-parity evidence (#1112, #1113) is unchanged: substituted fake-model runs remain separate from original provider/Postgres proof, so this is a consolidation of custom apps, not an upstream replacement.

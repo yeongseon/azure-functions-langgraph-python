@@ -31,8 +31,6 @@ def test_primary_example_inventory_matches_learning_path() -> None:
     # Then: every primary example is certified in learning-path order
     assert PRIMARY_EXAMPLES == (
         "azure_openai_agent",
-        "conversation_memory",
-        "tool_calling_agent",
         "production_persistent_agent",
     )
 
@@ -147,13 +145,13 @@ def test_tool_calling_example_starts_without_optional_openapi_package(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given: a clean primary install without azure-functions-openapi
-    example_dir = Path(__file__).resolve().parents[1] / "examples" / "tool_calling_agent"
+    example_dir = Path(__file__).resolve().parents[1] / "examples" / "azure_openai_agent"
     monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
     monkeypatch.setitem(sys.modules, "azure_functions_openapi", None)
 
     # When: the Functions entry point is loaded
     module = load_example_file(
-        example_dir / "function_app.py", "_install_certification_tool_calling_function_app"
+        example_dir / "function_app.py", "_install_certification_azure_openai_function_app"
     )
 
     # Then: native route metadata remains available and the optional bridge is skipped

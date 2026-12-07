@@ -1,8 +1,7 @@
 """Azure OpenAI tool-calling agent deployed as Azure Functions.
 
-Builds on the [`azure_openai_agent`](../azure_openai_agent/) (base model setup)
-and [`conversation_memory`](../conversation_memory/) (state) examples by adding a
-**tool-calling loop**:
+Builds on the stateless ``graph.py`` (base model setup) and
+``conversation_graph.py`` (state) in this app by adding a **tool-calling loop**:
 
     HTTP request
       -> agent node (Azure OpenAI decides whether to call a tool)
@@ -30,11 +29,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
-from model_config import ModelMode, load_azure_openai_config, load_model_mode
+from model_config import (
+    ModelMode,
+    build_azure_chat_model,
+    load_azure_openai_config,
+    load_model_mode,
+)
+
 from tools import TOOLS
-from typing import TypedDict
 
 MODEL_MODE = load_model_mode()
 
@@ -63,30 +67,7 @@ def build_chat_model() -> Any:
     """
     config = load_azure_openai_config(MODEL_MODE)
     if config is not None:
-        # Import lazily so the fake path never requires langchain-openai.
-        from langchain_openai import AzureChatOpenAI
-
-        if config.use_entra_id and not config.api_key:
-            from azure.identity import DefaultAzureCredential, get_bearer_token_provider
-
-            token_provider = get_bearer_token_provider(
-                DefaultAzureCredential(),
-                "https://cognitiveservices.azure.com/.default",
-            )
-            model: Any = AzureChatOpenAI(
-                azure_endpoint=config.endpoint,
-                azure_deployment=config.deployment,
-                api_version=config.api_version,
-                azure_ad_token_provider=token_provider,
-            )
-        else:
-            model = AzureChatOpenAI(
-                azure_endpoint=config.endpoint,
-                azure_deployment=config.deployment,
-                api_version=config.api_version,
-                api_key=config.api_key,
-            )
-        return model.bind_tools(TOOLS)
+        return build_azure_chat_model(config).bind_tools(TOOLS)
 
     from langchain_core.messages import AIMessage
 
@@ -132,7 +113,8 @@ try:
 except ImportError as exc:  # pragma: no cover - defensive import guard
     raise ImportError(
         "langgraph and langchain-core are required for this example. Install with: "
-        "pip install azure-functions-langgraph langgraph langchain-core langchain-openai azure-identity"
+        "pip install azure-functions-langgraph langgraph langchain-core "
+        "langchain-openai azure-identity"
     ) from exc
 
 

@@ -13,10 +13,10 @@ from tests.example_imports import load_example_file
 
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 MODEL_EXAMPLES = (
-    "azure_openai_agent",
-    "conversation_memory",
-    "tool_calling_agent",
-    "production_persistent_agent",
+    "azure_openai_agent/graph.py",
+    "azure_openai_agent/conversation_graph.py",
+    "azure_openai_agent/tool_graph.py",
+    "production_persistent_agent/graph.py",
 )
 AZURE_SETTINGS = (
     "AZURE_OPENAI_ENDPOINT",
@@ -27,8 +27,8 @@ AZURE_SETTINGS = (
 
 
 def _load_graph(example: str) -> Any:
-    module_name = f"_model_mode_{example}_{uuid.uuid4().hex}"
-    return load_example_file(EXAMPLES_DIR / example / "graph.py", module_name)
+    module_name = f"_model_mode_{uuid.uuid4().hex}"
+    return load_example_file(EXAMPLES_DIR / example, module_name)
 
 
 def _clear_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -184,14 +184,14 @@ def test_live_sdk_construction_error_does_not_downgrade(monkeypatch: pytest.Monk
 
     # When / Then
     with pytest.raises(SDKConstructionError):
-        _load_graph("azure_openai_agent")
+        _load_graph("azure_openai_agent/graph.py")
 
 
 def test_tool_fake_is_state_aware_for_independent_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     # Given
     _clear_model_settings(monkeypatch)
     monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
-    module = _load_graph("tool_calling_agent")
+    module = _load_graph("azure_openai_agent/tool_graph.py")
     request = {"messages": [{"role": "human", "content": "status"}]}
 
     # When
@@ -207,7 +207,7 @@ def test_missing_tool_name_has_helpful_error(monkeypatch: pytest.MonkeyPatch) ->
     # Given
     _clear_model_settings(monkeypatch)
     monkeypatch.setenv("AGENT_MODEL_MODE", "fake")
-    module = _load_graph("tool_calling_agent")
+    module = _load_graph("azure_openai_agent/tool_graph.py")
     module.FAKE_TOOL_CALL = module.FakeToolCall(name="removed_tool", args={})
 
     # When / Then

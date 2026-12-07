@@ -1,7 +1,7 @@
 """Stateful conversation agent — checkpointer-backed LangGraph on Azure Functions.
 
 This is the **stateful delta** on top of the stateless
-[`azure_openai_agent`](../azure_openai_agent/) example. The graph shape is the
+stateless `graph.py` in this app. The graph shape is the
 same real-Azure-OpenAI chat agent (with a deterministic fake-model fallback for
 credential-free CI), with **one** change: the compiled graph is given a
 **checkpointer**, so passing the same ``thread_id`` across HTTP requests keeps
@@ -35,7 +35,12 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Any, TypedDict
 
-from model_config import ModelMode, load_azure_openai_config, load_model_mode
+from model_config import (
+    ModelMode,
+    build_azure_chat_model,
+    load_azure_openai_config,
+    load_model_mode,
+)
 
 MODEL_MODE = load_model_mode()
 
@@ -54,30 +59,7 @@ def build_chat_model() -> Any:
     """
     config = load_azure_openai_config(MODEL_MODE)
     if config is not None:
-        # Import lazily so the fake path never requires langchain-openai.
-        from langchain_openai import AzureChatOpenAI
-
-        if config.use_entra_id and not config.api_key:
-            from azure.identity import DefaultAzureCredential, get_bearer_token_provider
-
-            token_provider = get_bearer_token_provider(
-                DefaultAzureCredential(),
-                "https://cognitiveservices.azure.com/.default",
-            )
-            return AzureChatOpenAI(
-                azure_endpoint=config.endpoint,
-                azure_deployment=config.deployment,
-                api_version=config.api_version,
-                azure_ad_token_provider=token_provider,
-            )
-
-        # API-key path.
-        return AzureChatOpenAI(
-            azure_endpoint=config.endpoint,
-            azure_deployment=config.deployment,
-            api_version=config.api_version,
-            api_key=config.api_key,
-        )
+        return build_azure_chat_model(config)
 
     # Deterministic fallback — no cloud, no secrets, no langchain-openai.
     #

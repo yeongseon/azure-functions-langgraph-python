@@ -35,10 +35,14 @@ Usage::
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
-from model_config import ModelMode, load_azure_openai_config, load_model_mode
-from typing import TypedDict
+from model_config import (
+    ModelMode,
+    build_azure_chat_model,
+    load_azure_openai_config,
+    load_model_mode,
+)
 
 MODEL_MODE = load_model_mode()
 
@@ -57,37 +61,10 @@ def build_chat_model() -> Any:
     """
     config = load_azure_openai_config(MODEL_MODE)
     if config is not None:
-        # Import lazily so the fake path never requires langchain-openai.
-        from langchain_openai import AzureChatOpenAI
-
-        if config.use_entra_id and not config.api_key:
-            # Managed Identity / Entra ID path. DefaultAzureCredential picks up
-            # the Function App's Managed Identity in Azure and `az login`
-            # locally — the same code path works in both environments.
-            from azure.identity import DefaultAzureCredential, get_bearer_token_provider
-
-            token_provider = get_bearer_token_provider(
-                DefaultAzureCredential(),
-                "https://cognitiveservices.azure.com/.default",
-            )
-            return AzureChatOpenAI(
-                azure_endpoint=config.endpoint,
-                azure_deployment=config.deployment,
-                api_version=config.api_version,
-                azure_ad_token_provider=token_provider,
-            )
-
-        # API-key path.
-        return AzureChatOpenAI(
-            azure_endpoint=config.endpoint,
-            azure_deployment=config.deployment,
-            api_version=config.api_version,
-            api_key=config.api_key,
-        )
+        return build_azure_chat_model(config)
 
     # Deterministic fallback — no cloud, no secrets, no langchain-openai.
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
-    from langchain_core.messages import AIMessage
 
     logging.getLogger(__name__).warning(
         "example agent is using the deterministic fake model",
@@ -105,7 +82,8 @@ try:
 except ImportError as exc:  # pragma: no cover - defensive import guard
     raise ImportError(
         "langgraph and langchain-core are required for this example. Install with: "
-        "pip install azure-functions-langgraph langgraph langchain-core langchain-openai azure-identity"
+        "pip install azure-functions-langgraph langgraph langchain-core "
+        "langchain-openai azure-identity"
     ) from exc
 
 

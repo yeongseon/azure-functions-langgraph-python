@@ -79,7 +79,7 @@ def test_restore_puts_sys_modules_and_sys_path_back_after_an_example_ran(tmp_pat
     function_app = _write_example(tmp_path, "left_behind", "left")
     load_example_file(function_app, "_isolation_left_behind_function_app")
     sys.path.insert(0, str(tmp_path / "left_behind"))
-    assert all(name in sys.modules for name in EXAMPLE_LOCAL_MODULES)
+    assert {"graph", "model_config", "tools"} <= sys.modules.keys()
 
     # When the test is over.
     restore_example_imports(snapshot, roots=[tmp_path])
