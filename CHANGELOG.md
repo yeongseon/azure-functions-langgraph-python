@@ -6,7 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### ⚠ BREAKING CHANGES
 
-* **security:** LangGraphApp(async_runs="durable", authorize=...) now raises ValueError at build time. Previously the Durable routes were served without calling authorize.
+* **security:** `LangGraphApp(async_runs="durable", authorize=...)` now raises `ValueError` at build time; the Durable routes could not enforce per-run ownership and previously ran without calling `authorize` ([#1229](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1229)). Keep `authorize` and run Durable runs in a separate app behind an ownership-enforcing ingress, or use an app-owned `DFApp`; see [Upgrading to 0.17](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/security.md#upgrading-to-017-authorization-changes).
+* **security:** an `authorize` callback must return exactly `True` to allow a request; other values, including truthy ones, are now denied with 403 on every route, and callback exceptions return a sanitized 500 ([#1225](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1225)).
+* **security:** Platform assistant get, search and count now call `authorize` with `RUN` and the graph name, and list only allowed graphs ([#1229](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1229)).
 * **native:** support JSON inputs and interrupt resume on stream routes ([#1176](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1176))
 * **native:** preserve multiple stream modes and subgraph events ([#1174](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1174))
 * **native:** forward server-owned runtime context to invoke and stream ([#1170](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1170))
@@ -20,7 +22,6 @@ All notable changes to this project will be documented in this file.
 
 ### Bug Fixes
 
-* **app:** reject a bare string for allowed_configurable_keys at registration ([#1202](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1202)) ([7c4cefd](https://github.com/yeongseon/azure-functions-langgraph-python/commit/7c4cefd11d27a854d64c15cc4c4d8f4b31a7ec73))
 * **app:** reject a bare string for allowed_configurable_keys at registration ([#1202](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1202)) ([cc35c16](https://github.com/yeongseon/azure-functions-langgraph-python/commit/cc35c1696c56230d2a664850556cee4d29bf2bbe))
 * **checkpointers:** encode dot-only ids in Blob checkpoint paths ([#1213](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1213)) ([9ffe9a1](https://github.com/yeongseon/azure-functions-langgraph-python/commit/9ffe9a1d5478d008d09c8a1200d14925ae7f4175))
 * **checkpointers:** list all namespaces when AzureBlobCheckpointSaver.list gets no checkpoint_ns ([#1201](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1201)) ([70b7b1c](https://github.com/yeongseon/azure-functions-langgraph-python/commit/70b7b1c97b0c835066359537f5545ea47e7418f8))
