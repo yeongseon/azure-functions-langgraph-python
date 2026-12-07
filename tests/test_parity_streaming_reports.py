@@ -62,19 +62,15 @@ def _assert_ci_roster(workflow: dict[str, Any]) -> None:
             assert "\n" not in argument
             tokens = shlex.split(argument.removeprefix("CERTIFY_ARGS="))
             assert "--ci-roster" in tokens
-            published = {
+            roster = {
                 "official_langgraph_basic",
                 "official_langgraph_calculator",
+                "official_langgraph_functional",
+                "official_langgraph_interrupt",
                 "official_langgraph_parallel",
                 "official_langgraph_streaming",
             }
-            candidate = published | {
-                "official_langgraph_functional",
-                "official_langgraph_interrupt",
-            }
-            assert {token for token in tokens if token.startswith("official_langgraph_")} == (
-                candidate if job == "examples-candidate-wheel" else published
-            )
+            assert {token for token in tokens if token.startswith("official_langgraph_")} == roster
             lanes.append(tokens[tokens.index("--dependencies") + 1])
         assert sorted(lanes) == ["current", "minimum"]
 

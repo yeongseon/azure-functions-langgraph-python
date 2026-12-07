@@ -201,6 +201,8 @@ streaming, thread storage or multi-user authorization.
 
 ### Azure re-verification (2026-11-26)
 
+> Historical record: this run used the then-pinned `0.14.2`. `requirements.txt` now pins `0.17.0`, which has handler-level published-wheel evidence only and no new Azure run.
+
 Run on 2026-11-26 UTC by the maintainer-authorized verification run for #994,
 from the files in this directory as shipped, with the published
 `azure-functions-langgraph==0.14.2` pinned in `requirements.txt`. It follows the

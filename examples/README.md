@@ -68,7 +68,7 @@ Utility examples (e.g. `maintenance_timer`) may omit `graph.py` when they do not
 
 The four primary learning-path examples and the default-path `simple_agent` (the example the
 5-minute tutorial installs) intentionally target the published
-`azure-functions-langgraph>=0.14.2,<0.15` line in their checked-in requirements.
+`azure-functions-langgraph>=0.17.0,<0.18` line in their checked-in requirements.
 They are onboarding artifacts that a newcomer can install from PyPI; they do not
 claim to install unreleased behavior from development `main`. Release Please
 does not manage these example bounds, so changing that published target is an
@@ -87,7 +87,7 @@ these lanes differ from import smoke, real Functions host smoke, and release
 cloud certification.
 
 The checker also includes both pinned official examples. Their requirements
-target exactly published **0.14.2**, independently of the four-example learning
+target exact published releases (Basic **0.17.0**, memory **0.14.2**), independently of the four-example learning
 path range above. Add `--local-host` for the opt-in Core Tools/Azurite check;
 see the [official memory example](official_langgraph_conversation/) for exact
 ports, baseline substitutions and recorded local scope. This adds no Azure CI
