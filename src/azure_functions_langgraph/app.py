@@ -635,6 +635,14 @@ class LangGraphApp:
             raise ValueError(message)
 
     def _validate_topology(self) -> None:
+        if self.async_runs == "durable" and self.authorize is not None:
+            # Durable run records carry no principal, so poll/cancel ownership
+            # cannot be checked with the existing authorize contract (#1227).
+            raise ValueError(
+                "async_runs='durable' cannot be combined with authorize: Durable "
+                "create/poll/cancel routes cannot enforce per-run ownership. "
+                "Remove authorize, or use an app-owned DFApp with your own ownership checks."
+            )
         # One validation pass over the immutable topology plan, before any route
         # exists: a rejected configuration exports nothing and runs no graph (#880).
         enforce_topology(

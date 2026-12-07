@@ -28,8 +28,8 @@ application's responsibility; there is no automatic tenant policy.
 | Platform threaded/threadless `runs/wait`, `runs/stream` | `RUN`; threadless ID is `None` | Authorize execution separately from reading; authorize requested assistant |
 | Native sync/async invoke and buffered stream | `RUN`, registered graph name and validated thread ID (or `None`); enforced since [#722](https://github.com/yeongseon/azure-functions-langgraph-python/pull/722) closed #687 | Authorize execution independently of state reads, including threadless execution |
 | `StreamingLangGraphApp` native invoke and true stream | Opt-in `StreamingThreadAuthorizer`, `RUN`, registered graph and validated thread ID (or `None`) | Verify the ASGI principal, graph entitlement and thread ownership; see [true-stream authorization](#true-stream-authorization) |
-| Durable create/poll/cancel | Host auth only, no resource callback | Protect run ownership and management operations in application/ingress policy |
-| Platform assistants search/get/count | Host auth only, no resource callback | Restrict graph inventory and entitlement externally |
+| Durable create/poll/cancel | Not supported with `authorize`: building `async_runs="durable"` with a callback raises `ValueError` (run records carry no principal, so per-run ownership cannot be checked) | Without `authorize`, host auth only; protect run ownership in application/ingress policy, or use an app-owned `DFApp` |
+| Platform assistants search/get/count | `RUN` with the assistant's graph name; search/count list only graphs the callback allows (403 hides a graph; 401/500 abort) | Authorize each graph; `authorize=None` is unchanged host-auth only |
 
 Only an explicit `True` from the `authorize` callback (or its awaited result) allows a request; any other return value is denied with 403, `UnauthenticatedError` returns 401, any other callback exception returns 500 with a fixed log message, and cancellation propagates (compatibility note: non-boolean truthy values previously accepted by classic async routes are now denied).
 
@@ -163,8 +163,7 @@ not continuous revocation or an atomic ownership transaction with checkpoints.
 To adopt it, adapt the identity-verification integration to an ASGI `Request`;
 do not pass a callback assuming `func.HttpRequest.get_json()` or `.get_body()`.
 ASGI body methods are awaitable. Classic `LangGraphApp` authorization is unchanged.
-Durable management and Platform assistant entitlement remain the separate gaps
-in the route table. The tests drive real compiled graphs, in-memory checkpoints
+Durable ownership stays an application responsibility (see the route table). The tests drive real compiled graphs, in-memory checkpoints
 and ASGI responses; they are not Functions-host or Azure identity certification.
 
 ### Shared persistence is a trust boundary
@@ -254,8 +253,7 @@ can still register late.
 Platform run routes (`/runs/wait`, `/runs/stream`, `/threads/{id}/runs/*`) also
 call `authorize` a second time after `assistant_id` is resolved, with
 `AuthorizationContext.graph_name` set to the registered graph name, so a callback
-can deny per graph before the graph runs. Thread-scoped routes (`/threads/{id}/runs/wait|stream`) perform this graph-aware check before the thread lookup, so a denial is uniform for existing and missing threads and never reveals thread existence. Durable lifecycle routes rely on the host
-key only; they do not invoke `authorize` callbacks.
+can deny per graph before the graph runs. Thread-scoped routes (`/threads/{id}/runs/wait|stream`) perform this graph-aware check before the thread lookup, so a denial is uniform for existing and missing threads and never reveals thread existence. Platform assistant get/search/count call `authorize` with `RUN` and the assistant's graph name. Durable lifecycle routes rely on the host key only, and an app configured with `authorize` refuses to build with `async_runs="durable"`.
 
 ### Shared-state topology
 
