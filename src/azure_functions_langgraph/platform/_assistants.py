@@ -7,6 +7,11 @@ import azure.functions as func
 from pydantic import ValidationError
 
 from azure_functions_langgraph._validation import sanitized_validation_errors, validate_body_size
+from azure_functions_langgraph.authorization import (
+    AuthorizationAction,
+    AuthorizationContext,
+    authorization_status,
+)
 from azure_functions_langgraph.platform._common import (
     PlatformRouteDeps,
     _check_unknown_platform_fields,
@@ -33,6 +38,30 @@ def _assistant_matches(reg_name: str, filters: AssistantSearch | AssistantCount)
         and (filters.graph_id is None or reg_name == filters.graph_id)
         and (filters.name is None or filters.name.casefold() in reg_name.casefold())
     )
+
+
+def _visible_assistants(
+    deps: PlatformRouteDeps,
+    req: func.HttpRequest,
+    filters: AssistantSearch | AssistantCount,
+) -> list[str] | func.HttpResponse:
+    """Matching assistant names the configured ``authorize`` allows (``RUN``, per graph).
+
+    A 403 hides that graph; 401/500 abort the request.
+    """
+    names: list[str] = []
+    for reg_name in deps.registrations:
+        if not _assistant_matches(reg_name, filters):
+            continue
+        status = authorization_status(
+            deps.authorize,
+            AuthorizationContext(AuthorizationAction.RUN, reg_name, None, req),
+        )
+        if status in (401, 500):
+            return _platform_error(status, "Access denied")
+        if status is None:
+            names.append(reg_name)
+    return names
 
 
 def register_assistant_routes(
@@ -67,11 +96,12 @@ def register_assistant_routes(
         if limit_error is not None:
             return limit_error
 
-        results: list[Assistant] = []
-        for reg_name, reg in deps.registrations.items():
-            if not _assistant_matches(reg_name, search):
-                continue
-            results.append(_registration_to_assistant(reg_name, reg))
+        visible = _visible_assistants(deps, req, search)
+        if isinstance(visible, func.HttpResponse):
+            return visible
+        results: list[Assistant] = [
+            _registration_to_assistant(n, deps.registrations[n]) for n in visible
+        ]
 
         page = results[search.offset : search.offset + search.limit]
         return _json_ok(json.dumps([a.model_dump(mode="json") for a in page], default=str))
@@ -99,14 +129,21 @@ def register_assistant_routes(
         except ValidationError as exc:
             return _platform_error(422, sanitized_validation_errors(exc))
 
-        total = sum(_assistant_matches(reg_name, count_req) for reg_name in deps.registrations)
-
-        return _json_ok(json.dumps(total))
+        visible = _visible_assistants(deps, req, count_req)
+        if isinstance(visible, func.HttpResponse):
+            return visible
+        return _json_ok(json.dumps(len(visible)))
 
     @app.function_name(name="aflg_platform_assistants_get")
     @app.route(route="assistants/{assistant_id}", methods=["GET"], auth_level=auth)
     def assistants_get(req: func.HttpRequest) -> func.HttpResponse:
         assistant_id = req.route_params.get("assistant_id", "")
+        status = authorization_status(
+            deps.authorize,
+            AuthorizationContext(AuthorizationAction.RUN, assistant_id, None, req),
+        )
+        if status is not None:
+            return _platform_error(status, "Access denied")
         reg = deps.registrations.get(assistant_id)
         if reg is None:
             return _platform_error(404, f"Assistant {assistant_id!r} not found")
