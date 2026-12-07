@@ -58,7 +58,7 @@ The baseline CI workflow (`.github/workflows/ci-test.yml`) exercises example tes
 - **References**:
   - Tests: `tests/test_azure_openai_agent_example.py` (conversation isolation, state snapshot, tool execution), `tests/test_azure_openai_deploy_docs.py`, `tests/test_example_install_certification.py`, `tests/test_example_model_modes.py`, `tests/test_examples_smoke.py`
   - Docs: `docs/adapter-reference.md`, `mkdocs.yml`
-  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/azure_openai_agent/README.md`, `examples/conversation_memory/README.md`, `examples/production_persistent_agent/README.md`, `examples/tool_calling_agent/README.md`
+  - Canonical README: `README.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, `examples/README.md`, `examples/azure_openai_agent/README.md`, `examples/production_persistent_agent/README.md`
   - Scripts and Tools: `scripts/certify_primary_examples.py`
   - CI Workflows: Run in primary example certification lanes
   - Makefile: `Makefile` (`make certify-examples-published`, `make certify-examples-candidate`)
@@ -370,7 +370,7 @@ Evaluated and kept: `azure_openai_agent` (primary-certified first learning-path 
 
 | Removed directory | Retained entry point | What was folded in |
 | --- | --- | --- |
-| `openapi_bridge` 
+| `openapi_bridge` | `azure_openai_agent` | The `register_with_openapi` wiring lives in the merged `tool_calling_agent` registration; the README carries the minimal snippet. Installed-companion behaviour stays covered by `tests/test_openapi_real_companion_interop.py`. |
 Evaluated and kept: `maintenance_timer` (hosts no graph; own settings/startup tests), `durable_async_agent` (distinct Durable async-run contract), `versioned_output_agent` (unique `version="v2"` shapes and the only async-mode graph), `conversation_memory` (custom checkpointer thread isolation plus state-snapshot assertions the fake-model official adaptation lacks).
 
 ## Consolidation slice 5
