@@ -50,14 +50,15 @@ PUBLISHED_ROSTER: Final = frozenset(
         "official_langgraph_calculator",
         "official_langgraph_streaming",
         "official_langgraph_parallel",
+        "official_langgraph_functional",
+        "official_langgraph_interrupt",
     }
 )
-# The published wheel predates native command.resume and native_json registration, so only
-# candidate wheels can honestly exhibit these two cases. Upstream v3 events stay unselected.
+# The published 0.17.0 wheel carries native command.resume and native_json registration, so the
+# published and candidate rosters now match. Upstream v3 events stay unselected.
 CI_ROSTER: Final = {
     "published": PUBLISHED_ROSTER,
-    "candidate": PUBLISHED_ROSTER
-    | {"official_langgraph_functional", "official_langgraph_interrupt"},
+    "candidate": PUBLISHED_ROSTER,
 }
 
 

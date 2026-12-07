@@ -756,7 +756,7 @@ jobs:
         run: >-
           make certify-examples-published HATCH=python CERTIFY_PYTHON=python
           CERTIFY_ARGS='--parity --ci-roster --dependencies minimum
-          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel
+          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel official_langgraph_functional official_langgraph_interrupt
           --output-dir /tmp/opencode/examples-published/parity-minimum'
 
       - name: Compare published wheel on current LangGraph
@@ -764,7 +764,7 @@ jobs:
         run: >-
           make certify-examples-published HATCH=python CERTIFY_PYTHON=python
           CERTIFY_ARGS='--parity --ci-roster --dependencies current
-          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel
+          --examples official_langgraph_basic official_langgraph_calculator official_langgraph_streaming official_langgraph_parallel official_langgraph_functional official_langgraph_interrupt
           --output-dir /tmp/opencode/examples-published/parity-current'
 
       - name: Upload resolver reports and installed versions

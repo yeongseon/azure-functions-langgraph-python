@@ -445,7 +445,7 @@ to this stateless selection. Existing calculator routing coverage remains unchan
 Select `official_langgraph_parallel` in the existing certifier. The same pinned
 source is staged under `LangGraphApp`; the shared report requires all seven
 comparisons and matching fingerprints. Missing host evidence, altered causal
-ordering, mismatched fingerprints and unexpected skips fail. The four published
+ordering, mismatched fingerprints and unexpected skips fail. The published
 and candidate CI parity commands include Send after both candidate host lanes passed;
 CI remains installed-handler coverage, not a recurring host or Azure gate.
 **Azure not covered: no authorization; no cloud calls were run.**

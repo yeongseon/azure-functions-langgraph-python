@@ -11,7 +11,7 @@
 # matching extra, e.g. azure-functions-langgraph[sqlite]; see README "Settings variants".
 
 azure-functions
-azure-functions-langgraph[azure-blob,azure-table,azure-identity]>=0.14.2,<0.15
+azure-functions-langgraph[azure-blob,azure-table,azure-identity]>=0.17.0,<0.18
 langgraph>=1.0,<2.0
 langchain-core>=1.0,<2.0
 langchain-openai>=1.0,<2.0
