@@ -54,6 +54,11 @@ def test_agent_runtime_context_middleware_and_structured_output_match_direct(
     assert result["messages_match"] is True
     assert result["structured_response"] == result["direct_structured_response"]
     assert result["structured_response"] == {"answer": "You help ada.|ada"}
+    # And the buffered stream ends with the same state, so context reaches the streaming route.
+    assert result["stream_status"] == 200
+    assert result["stream_ends"] is True
+    assert result["stream_messages_match"] is True
+    assert result["stream_structured_response"] == result["structured_response"]
     # And context supplied over HTTP is rejected, while no factory fails as upstream does (500).
     assert result["http_context_status"] == 422
     assert result["no_context_status"] == 500
