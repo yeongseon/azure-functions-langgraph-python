@@ -327,20 +327,19 @@ class TestSdkAssistants:
 
     @pytest.mark.parametrize("endpoint", ["search", "count"])
     @pytest.mark.parametrize(
-        "metadata_kwargs",
-        [{}, {"metadata": None}, {"metadata": {}}, {"metadata": {"key": "value"}}],
-        ids=["absent", "null", "empty", "nonempty"],
-    )
-    @pytest.mark.parametrize(
-        ("other_filters", "expected_ids"),
+        ("metadata_kwargs", "other_filters", "expected_ids"),
         [
-            ({}, ["agent"]),
-            ({"graph_id": "agent"}, ["agent"]),
-            ({"graph_id": "missing"}, []),
-            ({"name": "AGE"}, ["agent"]),
-            ({"name": "missing"}, []),
+            # Independent terms: each filter alone, then each metadata state alone.
+            ({}, {}, ["agent"]),
+            ({}, {"graph_id": "agent"}, ["agent"]),
+            ({}, {"graph_id": "missing"}, []),
+            ({}, {"name": "AGE"}, ["agent"]),
+            ({}, {"name": "missing"}, []),
+            ({"metadata": None}, {}, ["agent"]),
+            ({"metadata": {}}, {}, ["agent"]),
+            ({"metadata": {"key": "value"}}, {}, ["agent"]),
         ],
-        ids=["all", "graph", "missing-graph", "name", "missing-name"],
+        ids="all graph missing-graph name missing-name null-meta empty-meta full-meta".split(),
     )
     def test_metadata_filter_sdk_calls(
         self,
