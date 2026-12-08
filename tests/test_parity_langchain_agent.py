@@ -43,6 +43,22 @@ def test_agent_matches_direct_tool_loop_and_no_context_control(agent: ModuleType
     assert evidence.fingerprints["native"] == evidence.fingerprints["hosted"]
 
 
+def test_agent_runtime_context_middleware_and_structured_output_match_direct(
+    agent: ModuleType,
+) -> None:
+    # Given a create_agent whose tool and dynamic-prompt middleware read the runtime context and
+    # that answers through structured output, registered with a server-owned context factory.
+    result = agent.context_probe()
+    # Then the hosted run equals the direct run, including the structured response.
+    assert result["status"] == 200
+    assert result["messages_match"] is True
+    assert result["structured_response"] == result["direct_structured_response"]
+    assert result["structured_response"] == {"answer": "You help ada.|ada"}
+    # And context supplied over HTTP is rejected, while no factory fails as upstream does (500).
+    assert result["http_context_status"] == 422
+    assert result["no_context_status"] == 500
+
+
 @pytest.mark.parametrize(
     "mutation",
     ["arguments", "result", "linkage", "control", "end", "delimiter", "envelope", "prefix"],

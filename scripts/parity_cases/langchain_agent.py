@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
@@ -15,11 +16,22 @@ from unittest.mock import patch
 
 import azure.functions as func
 from certify_upstream_examples import BASELINES, ROOT, load_file
-from langchain_core.messages import message_to_dict
+from langchain.agents import create_agent
+from langchain.agents.middleware import ModelRequest, dynamic_prompt
+from langchain.agents.structured_output import ToolStrategy
+from langchain.tools import ToolRuntime, tool
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    SystemMessage,
+    ToolMessage,
+    message_to_dict,
+)
+from langchain_core.outputs import ChatGeneration, ChatResult
 from parity_cases.offline import offline_execution
 from parity_cases.streaming_updates import parse_sse
 from parity_report import Observation, Record, compare, fingerprint
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 from upstream_baselines.langchain_create_agent_model import WeatherModel
 
 from azure_functions_langgraph import LangGraphApp
@@ -227,3 +239,99 @@ def stage_host(app: Path, env: dict[str, str]) -> None:
         "LANGCHAIN_HANDLER",
     ):
         env[flag] = "false"
+
+
+@dataclass
+class Ctx:
+    user_name: str
+
+
+class Reply(BaseModel):
+    answer: str
+
+
+@tool
+def whoami(runtime: ToolRuntime[Ctx]) -> str:
+    """Return the current user name from the runtime context."""
+    return runtime.context.user_name
+
+
+@dynamic_prompt
+def context_prompt(request: ModelRequest) -> str:
+    return f"You help {request.runtime.context.user_name}."
+
+
+class ContextModel(BaseChatModel):
+    """Scripted tool loop: read the context in a tool, then answer through structured output."""
+
+    @property
+    def _llm_type(self) -> str:
+        return "substituted-context-offline"
+
+    def bind_tools(self, tools: object, **kwargs: object) -> ContextModel:
+        return self
+
+    def _generate(
+        self, messages: list[object], stop: object = None, run_manager: object = None, **kw: object
+    ) -> ChatResult:
+        last = messages[-1]
+        system = next((m.content for m in messages if isinstance(m, SystemMessage)), "")
+        if isinstance(last, ToolMessage) and last.name == "whoami":
+            call = {"name": "Reply", "args": {"answer": f"{system}|{last.content}"}}
+            reply = AIMessage(content="", id="a2", tool_calls=[{**call, "id": "c2"}])
+        elif isinstance(last, ToolMessage):
+            reply = AIMessage(content="done", id="a3")
+        else:
+            call = {"name": "whoami", "args": {}}
+            reply = AIMessage(content="", id="a1", tool_calls=[{**call, "id": "c1"}])
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+def context_probe() -> dict[str, JsonValue]:
+    """Supplemental handler diagnostic: a create_agent with context, middleware and structure.
+
+    Not an additional official scenario, host claim or provider claim: the model is a scripted
+    substitution. The tool and the dynamic-prompt middleware both read the server-owned context.
+    """
+    agent = create_agent(
+        ContextModel(),
+        tools=[whoami],
+        middleware=[context_prompt],
+        context_schema=Ctx,
+        response_format=ToolStrategy(Reply),
+    )
+    payload: dict[str, JsonValue] = {"messages": [{"role": "user", "content": "hi"}]}
+    direct = agent.invoke(payload, context=Ctx("ada"))
+    app = LangGraphApp()
+    app.register(agent, "agent", context_factory=lambda authorization: Ctx("ada"))
+    functions = {
+        f.get_function_name(): f.get_user_function() for f in app.function_app.get_functions()
+    }
+
+    def post(name: str, body: dict[str, JsonValue]) -> func.HttpResponse:
+        return functions[name](
+            func.HttpRequest(method="POST", url="/x", body=json.dumps(body).encode())
+        )
+
+    hosted = post("aflg_agent_invoke", {"input": payload})
+    rejected = post("aflg_agent_invoke", {"input": payload, "context": {"user_name": "mallory"}})
+    bare = LangGraphApp()
+    bare.register(agent, "agent")
+    bare_fn = {
+        f.get_function_name(): f.get_user_function() for f in bare.function_app.get_functions()
+    }
+    control = bare_fn["aflg_agent_invoke"](
+        func.HttpRequest(method="POST", url="/x", body=json.dumps({"input": payload}).encode())
+    )
+    output = json.loads(hosted.get_body())["output"]
+    expected = normalize(
+        json.loads(json.dumps({"messages": direct["messages"]}, default=message_to_dict))
+    )
+    return {
+        "status": hosted.status_code,
+        "messages_match": normalize(output["messages"]) == expected["messages"],
+        "structured_response": output.get("structured_response"),
+        "direct_structured_response": direct["structured_response"].model_dump(),
+        "http_context_status": rejected.status_code,
+        "no_context_status": control.status_code,
+    }
