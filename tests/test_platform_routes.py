@@ -305,23 +305,25 @@ class TestPlatformCompatFlag:
 # ---------------------------------------------------------------------------
 
 
+_ALL_ASSISTANTS = ["alpha", "beta", "alphabet"]
+
+
 @pytest.mark.parametrize("endpoint", ["search", "count"])
 @pytest.mark.parametrize(
-    "metadata_body",
-    [{}, {"metadata": None}, {"metadata": {}}, {"metadata": {"key": "value"}}],
-    ids=["absent", "null", "empty", "nonempty"],
-)
-@pytest.mark.parametrize(
-    ("other_filters", "expected_ids"),
+    ("metadata_body", "other_filters", "expected_ids"),
     [
-        ({}, ["alpha", "beta", "alphabet"]),
-        ({"graph_id": "alpha"}, ["alpha"]),
-        ({"graph_id": "missing"}, []),
-        ({"name": "ALPH"}, ["alpha", "alphabet"]),
-        ({"name": "missing"}, []),
-        ({"graph_id": "beta", "name": "ALPH"}, []),
+        # One conjunction of independent terms: vary each alone, plus one combined filter.
+        ({}, {}, _ALL_ASSISTANTS),
+        ({}, {"graph_id": "alpha"}, ["alpha"]),
+        ({}, {"graph_id": "missing"}, []),
+        ({}, {"name": "ALPH"}, ["alpha", "alphabet"]),
+        ({}, {"name": "missing"}, []),
+        ({}, {"graph_id": "beta", "name": "ALPH"}, []),
+        ({"metadata": None}, {}, _ALL_ASSISTANTS),
+        ({"metadata": {}}, {}, _ALL_ASSISTANTS),
+        ({"metadata": {"key": "value"}}, {}, _ALL_ASSISTANTS),
     ],
-    ids=["all", "graph", "missing-graph", "name", "missing-name", "combined"],
+    ids="all graph missing-graph name missing-name combined null-meta empty-meta full-meta".split(),
 )
 def test_assistants_metadata_filter_cases(
     endpoint: str,
