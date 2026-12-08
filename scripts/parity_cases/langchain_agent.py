@@ -287,19 +287,23 @@ class ContextModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
 
-def context_probe() -> dict[str, JsonValue]:
-    """Supplemental handler diagnostic: a create_agent with context, middleware and structure.
-
-    Not an additional official scenario, host claim or provider claim: the model is a scripted
-    substitution. The tool and the dynamic-prompt middleware both read the server-owned context.
-    """
-    agent = create_agent(
+def context_agent() -> LangGraphLike:
+    return create_agent(
         ContextModel(),
         tools=[whoami],
         middleware=[context_prompt],
         context_schema=Ctx,
         response_format=ToolStrategy(Reply),
     )
+
+
+def context_probe() -> dict[str, JsonValue]:
+    """Supplemental handler diagnostic: a create_agent with context, middleware and structure.
+
+    Not an additional official scenario, host claim or provider claim: the model is a scripted
+    substitution. The tool and the dynamic-prompt middleware both read the server-owned context.
+    """
+    agent = context_agent()
     payload: dict[str, JsonValue] = {"messages": [{"role": "user", "content": "hi"}]}
     direct = agent.invoke(payload, context=Ctx("ada"))
     app = LangGraphApp()
@@ -314,6 +318,9 @@ def context_probe() -> dict[str, JsonValue]:
         )
 
     hosted = post("aflg_agent_invoke", {"input": payload})
+    streamed = post("aflg_agent_stream", {"input": payload})
+    frames = streamed.get_body().decode().strip().split("\n\n")
+    last = json.loads(frames[-2].split("data: ", 1)[1])
     rejected = post("aflg_agent_invoke", {"input": payload, "context": {"user_name": "mallory"}})
     bare = LangGraphApp()
     bare.register(agent, "agent")
@@ -332,6 +339,10 @@ def context_probe() -> dict[str, JsonValue]:
         "messages_match": normalize(output["messages"]) == expected["messages"],
         "structured_response": output.get("structured_response"),
         "direct_structured_response": direct["structured_response"].model_dump(),
+        "stream_status": streamed.status_code,
+        "stream_ends": frames[-1] == "event: end\ndata: {}",
+        "stream_structured_response": last.get("structured_response"),
+        "stream_messages_match": normalize(last["messages"]) == expected["messages"],
         "http_context_status": rejected.status_code,
         "no_context_status": control.status_code,
     }
