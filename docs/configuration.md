@@ -298,13 +298,30 @@ app = LangGraphApp(
 
 ## Graph registration
 
-The `register()` method accepts:
+`LangGraphApp.register()` accepts the following parameters. Parameters from
+`request_model` onward are keyword-only.
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `graph` | Any (must satisfy `InvocableGraph` protocol) | Yes | A compiled LangGraph graph or any object with an `invoke()` method |
-| `name` | `str` | Yes | Unique name used in URL routes (`/api/graphs/{name}/invoke`) |
-| `description` | `str` or `None` | No | Human-readable description shown in the `/api/health/details` endpoint |
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `graph` | `Any` satisfying `InvocableGraph` or `AsyncInvocableGraph` | Required | A compiled graph or an object with `invoke()` or `ainvoke()`; see the native/Platform distinction below |
+| `name` | `str` | Required | Unique name used in URL routes (`/api/graphs/{name}/invoke`) |
+| `description` | `str` or `None` | `None` | Human-readable description shown in `/api/health/details` |
+| `stream` | `bool` | `True` | Register the native buffered stream endpoint; execution requires the corresponding graph streaming method |
+| `auth_level` | `func.AuthLevel` or `None` | `None` | Override the app's auth level for this graph's native endpoints; `None` inherits the app setting |
+| `request_model` | Pydantic model class or `None` | `None` | Request metadata for OpenAPI/bridge discovery; does not replace runtime request validation |
+| `response_model` | Pydantic model class or `None` | `None` | Response metadata for OpenAPI/bridge discovery; does not validate graph results |
+| `async_mode` | `bool` | `False` | Use native async graph methods; requires `ainvoke()` |
+| `allowed_configurable_keys` | `frozenset[str]` | `frozenset()` | Additional client-selectable keys under `config.configurable`; see [configuration admission](#native-client-configuration-admission) |
+| `native_json` | `bool` | `False` | Accept finite JSON scalar/list/null input and preserve JSON output/state values; see [native JSON](usage.md#native-json-inputs-and-outputs) |
+| `context_factory` | Callable or `None` | `None` | Resolve server-owned runtime context for native invoke/stream; see [factory lifecycle and errors](#context_factory-per-registration) |
+
+Native routes accept graphs with only `ainvoke()` and serve them asynchronously
+even when `async_mode=False`. For graphs exposing both sync and async methods,
+`async_mode=True` selects `ainvoke()`/`astream()`. The experimental
+`platform_compat=True` surface always uses synchronous `invoke()`/`stream()` and
+rejects an async-only graph at registration. A graph without a compatible stream
+method can still be registered; its stream endpoint returns 501. Use
+`stream=False` to omit that native endpoint.
 
 ```python
 app = LangGraphApp()

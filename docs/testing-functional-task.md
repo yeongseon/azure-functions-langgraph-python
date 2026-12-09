@@ -36,6 +36,12 @@ Core Tools evidence is recorded below; Azure remains unverified.
 
 ## Stream artifact follow-up
 
+This section records the historical candidate runs. For the later published
+`0.17.0` handler verification and current CI roster, see
+[current published-wheel status](upstream-compatibility.md#current-published-wheel-status).
+That result does not establish published-wheel local-host or Azure verification
+for this scenario.
+
 Initial runs recorded 2026-12-04 UTC and reviewed reruns 2026-12-05 UTC after
 stream input/resume support merged in #1176:
 candidate `azure_functions_langgraph-0.16.0-py3-none-any.whl` built from runtime
@@ -90,19 +96,19 @@ Recorded ports were `24114`/`24214` (current) and `24314`/`24414` (minimum), wit
 Functional API selected first. The runner stopped its owned process groups and
 removed temporary keys/logs/storage. Local `.evidence-current/` and
 `.evidence-minimum/` reports are temporary, not published evidence archives.
-**Published-wheel: not run** (no newly certified index artifact).
+**Published-wheel: not run in this candidate session** (no newly certified index artifact).
 **Azure: not run, no authorization.** Historical published failures below are not
 reclassified as current successes.
 
-Roster addition under #1111: Functional API is now in the **candidate** CI roster
+The initial roster addition under #1111 placed Functional API in the **candidate** CI roster
 only (see [testing.md](testing.md#interrupt-contract-split-1160)). It passed invoke
 (`native_json=True`) and handler-level stream input/resume on the minimum
 (LangGraph `1.0.0`, v1; v2 rejected) and current (output versions 1 and 2) candidate
 lanes, and on the exact declared dependency floor (LangGraph `1.0.0`,
 langchain-core `0.3.67`, SDK `0.2.2`, Pydantic `2.7.4`, azure-functions `1.21.0`)
-with Core Tools. The published roster is unchanged: the published wheel resolved from
-the example pin is `0.14.2`, which lacks the `native_json` registration opt-in, so it
-reports `blocked: installed wheel lacks native_json registration`. #1120 is
+with Core Tools. The published roster was unchanged at that time: the example pin
+resolved to `0.14.2`, which lacks the `native_json` registration opt-in, so it
+reported `blocked: installed wheel lacks native_json registration`. #1120 is
 historical closed work.
 
 ## Candidate local-host evidence, 2026-12-04
@@ -153,7 +159,7 @@ not because Functional API failed. Its summary retains Functional API as
 [interrupt evidence](testing.md#official-interrupt-and-resume-local-findings) and
 [focused minimum-driver blocker](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 That earlier change left the explicit CI parity roster unchanged. Functional API
-itself passed both lanes and is now in the candidate-only roster (above); the
+itself passed both lanes and was subsequently added to the candidate roster (above); the
 interrupt blocker was an invoke-versus-v3 coupling that the
 [contract split](testing.md#interrupt-contract-split-1160) removed.
 
@@ -179,7 +185,7 @@ No new test or policy exception was needed.
 
 This advances only the **candidate local-host** level. Hosted historical checkpoint
 replay, task-write/history inspection, restart recovery, published-wheel success
-and Azure remain unclaimed. Native-only replay observations are not hosted replay.
+and Azure are not established by this dated run. Native-only replay observations are not hosted replay.
 
 ## Historical reproduction before the opt-in
 

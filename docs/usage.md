@@ -565,7 +565,7 @@ data: {}
 ```
 
 !!! warning "Buffered streaming"
-    `LangGraphApp` collects all chunks first, then returns one SSE-formatted response. For true incremental delivery, install `azure-functions-langgraph[streaming]` and use `StreamingLangGraphApp`. Its FastAPI/ASGI transport is an app-wide choice and cannot be mixed with classic routes in the same function app; see the package README's **Streaming behavior** section.
+    `LangGraphApp` collects all chunks first, then returns one SSE-formatted response. For true incremental delivery, install `azure-functions-langgraph[streaming]` and use `StreamingLangGraphApp`. Its FastAPI/ASGI transport is an app-wide choice and cannot be mixed with classic routes in the same function app; see [streaming behavior](adapter-reference.md#streaming-behavior).
 
 ### Stream error handling
 
@@ -766,7 +766,14 @@ All error responses follow a consistent format:
 
 ## Using with checkpointers
 
-Thread-based conversation state is managed through LangGraph's checkpointer mechanism. The library passes the `config` from the request body directly to `graph.invoke()` or `graph.stream()`.
+Thread-based conversation state is managed through LangGraph's checkpointer
+mechanism. Native routes validate the request's `config` before passing it to the
+selected graph method. By default, only `config.configurable.thread_id` is
+client-selectable. Register additional application keys with
+`allowed_configurable_keys`; top-level controls such as `recursion_limit` and
+`callbacks` remain server-owned. Unapproved configuration returns HTTP 400. See
+[configuration admission](configuration.md#native-client-configuration-admission)
+for the allow-list and server-side `graph.with_config(...)` setup.
 
 ```python
 from langgraph.checkpoint.memory import InMemorySaver
