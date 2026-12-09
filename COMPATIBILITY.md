@@ -123,7 +123,7 @@ This is partial, experimental SDK compatibility, not LangGraph Platform parity.
 |---|---|---|
 | `runs.wait` (threaded) | ✅ Full | Buffered result; thread bound to assistant on first run. |
 | `runs.wait` (threadless via `runs/wait`) | ⚠️ Partial | Requires the graph to satisfy `CloneableGraph` so the checkpointer can be disabled per call; otherwise `501` (`_runs.py:388-394`). `thread_id` in `config.configurable` is rejected with `422`. |
-| `runs.stream` (threaded + threadless) | ⚠️ Partial | **Buffered SSE**, not token-level streaming (see README "Streaming behavior"). Multi-`stream_mode` lists with more than one element → `501` (`_runs.py:188-192, 463-467`). Streaming requires the graph to implement `StreamableGraph` → `501` otherwise (`_runs.py:215-219, 498-502`). |
+| `runs.stream` (threaded + threadless) | ⚠️ Partial | **Buffered SSE**, not token-level streaming (see [streaming behavior](docs/adapter-reference.md#streaming-behavior)). Multi-`stream_mode` lists with more than one element → `501` (`_runs.py:188-192, 463-467`). Streaming requires the graph to implement `StreamableGraph` → `501` otherwise (`_runs.py:215-219, 498-502`). |
 | `runs.create` (fire-and-forget) | ❌ Not exposed | Only `wait` and `stream` variants are available. |
 | `runs.get` / `list` / `cancel` / `delete` / `join` / `join_stream` | ❌ Not exposed | No async run registry yet. |
 
@@ -188,7 +188,7 @@ are **native** routes, not `langgraph-sdk` calls:
 
 Graph user code runs only in a Durable **activity**, never the orchestrator, so
 replay determinism holds. Durable history does **not** replace LangGraph
-checkpoints. See the README "Durable async run lifecycle" section and
+checkpoints. See [Durable async run lifecycle](docs/adapter-reference.md#durable-async-run-lifecycle-experimental) and
 [`examples/durable_async_agent/`](examples/durable_async_agent/).
 
 ### Webhooks, cron, store
@@ -201,19 +201,24 @@ checkpoints. See the README "Durable async run lifecycle" section and
 
 ## When you should use LangGraph Platform instead
 
-This package targets the common case of "deploy LangGraph graphs on Azure
-Functions and talk to them with `langgraph-sdk`." If your application relies
-on any of the following, **prefer LangGraph Platform** (or another long-running
-host) over this package:
+For an application that requires the following capabilities through
+`langgraph-sdk`, **prefer LangGraph Platform** (or another host implementing those
+SDK contracts). These limits describe this adapter's experimental
+Platform-compatible surface; native HTTP routes have a separate feature set.
 
 - True token-level streaming on the **Platform-compatible** endpoints (vs. buffered SSE); note the native `StreamingLangGraphApp` does offer true incremental SSE, but only on its native `/api/graphs/{name}/stream` route, not the Platform-compatible surface
 - `interrupt_before` / `interrupt_after` flows
 - Webhook callbacks on run completion
-- Resumption from a specific `checkpoint_id` or via `command`
+- SDK `RunCreate.checkpoint_id` or `RunCreate.command` for resumption
 - `multitask_strategy` other than `reject` (interrupt, rollback, enqueue)
 - Asynchronous run lifecycle (`runs.create` + `runs.get`/`cancel`/`join`)
 - Cron / scheduled runs
 - The long-term `Store` API
+
+Native `/invoke` and `/stream` support `command.resume` with an enabled
+checkpointer and the original authorized thread. See
+[resuming interrupts](docs/usage.md#resuming-interrupts). That native contract does
+not add support for the SDK's `RunCreate.command` field.
 
 ## Breaking Changes Policy
 

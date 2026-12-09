@@ -17,7 +17,7 @@ app.register(graph=builder, name="agent")
 
 `LangGraphApp` returns buffered SSE: it collects all chunks from `graph.stream()` and returns them after the run completes. This is the classic adapter's implementation choice, not an Azure Functions worker limitation.
 
-For true incremental SSE, install the `streaming` extra and use the experimental `StreamingLangGraphApp`. It uses the app-wide FastAPI/ASGI transport on Azure Functions runtime 4.34.1+, so it cannot share one function app with classic `LangGraphApp` routes. See the package README's **Streaming behavior** section.
+For true incremental SSE, install the `streaming` extra and use the experimental `StreamingLangGraphApp`. It uses the app-wide FastAPI/ASGI transport on Azure Functions runtime 4.34.1+, so it cannot share one function app with classic `LangGraphApp` routes. See [streaming behavior](adapter-reference.md#streaming-behavior).
 
 ## How does thread_id work?
 
@@ -30,7 +30,12 @@ Thread IDs enable conversation state through LangGraph's checkpointer mechanism.
 }
 ```
 
-The library passes `config` directly to `graph.invoke()` or `graph.stream()`. The checkpointer (configured when compiling the graph) handles state persistence.
+Native routes pass validated `config` to the selected graph method. By default,
+only `config.configurable.thread_id` is client-selectable; additional application
+keys need `allowed_configurable_keys` at registration. Unapproved keys and
+top-level controls such as `recursion_limit` return HTTP 400. See
+[configuration admission](configuration.md#native-client-configuration-admission).
+The checkpointer, configured when compiling the graph, handles state persistence.
 
 ## Is LangGraph required at import time?
 
@@ -41,6 +46,11 @@ However, `langgraph` is listed as a dependency and will be installed automatical
 ## Can I use this with any graph, not just LangGraph?
 
 Yes. The library uses `typing.Protocol` for graph acceptance. Any object with an `invoke(input, config)` method satisfies `InvocableGraph` and can be registered. If it also has a `stream(input, config, stream_mode)` method, it satisfies `LangGraphLike` and the stream endpoint works too.
+
+Native routes also accept an async-only graph with `ainvoke()` and use
+`astream()` for streaming when available. Platform-compatible routes require
+synchronous methods and reject async-only graphs. See
+[graph registration](configuration.md#graph-registration).
 
 ## Can I register multiple graphs?
 
@@ -79,7 +89,7 @@ app = LangGraphApp()  # FUNCTION is the default
 | Feature | LangGraph Platform | azure-functions-langgraph |
 |---------|-------------------|--------------------------|
 | Hosting | LangChain Cloud (paid) | Your Azure subscription |
-| Streaming | True SSE | Buffered SSE (v0.2) |
+| Streaming | True SSE | Buffered SSE on `LangGraphApp`; optional native incremental SSE on Experimental `StreamingLangGraphApp` |
 | Threads | Built-in | Via LangGraph checkpointer |
 | Infrastructure | Managed | Azure Functions (serverless) |
 | Cost model | Per-seat/usage | Azure Functions pricing |
@@ -89,8 +99,6 @@ app = LangGraphApp()  # FUNCTION is the default
 No. This package requires the Azure Functions Python **v2 programming model** (the decorator-based model using `azure.functions.FunctionApp`).
 
 ## What Python versions are supported?
-
-Python 3.11, 3.12, 3.13, and 3.14.
 
 Python 3.11, 3.12, 3.13, and 3.14.
 

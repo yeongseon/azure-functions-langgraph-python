@@ -15,18 +15,32 @@ Status values reflect verified execution in this repository or recorded historic
 deployments, such as the Basic Azure run on published 0.14.2. Work in progress in
 open pull requests is labeled as not yet merged when applicable.
 
-Merged pull request #1136 established an installed-wheel CI parity gate roster
-for three scenarios: basic StateGraph, calculator tools with a deterministic fake
-model, and streaming updates (version v2). That roster enforces passing behavior
-for basic StateGraph and calculator tools across both dependency lanes, while streaming
-updates must pass on current dependencies and is accepted as a probed blocker on
-the minimum lane (LangGraph 1.0.0). The roster now also gates parallel Send on
-both lanes after candidate installed-wheel Core Tools comparisons passed. Candidate
-streaming requires separate nested fake-model implicit/v1 traces on minimum and
-implicit, version 1 and version 2 traces on current. The official minimum v2 result remains blocked.
-CI roster runs are installed-handler evidence, not local-host or Azure evidence.
-Postgres conversation memory is not part of this roster. Functional API tasks and
-interrupt resume are added to the **candidate** roster only (see below).
+## Current published-wheel status
+
+Published `0.17.0` carries native `command.resume` and `native_json`. The published
+and candidate **CI parity gate rosters** now contain the same six scenarios:
+basic StateGraph, calculator tools with a deterministic fake model, streaming
+updates, parallel Send, Functional API tasks, and interrupt/resume. Postgres
+conversation memory and the optional adoption probes are not in this roster.
+
+Published-wheel handler runs of all six scenarios passed on the minimum and
+current dependency lanes on 2026-12-07, as recorded in
+[the published-roster update](https://github.com/yeongseon/azure-functions-langgraph-python/pull/1232)
+and [its verification record](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1114#issuecomment-7482484414).
+These are installed-handler results. They do not establish a local Functions host
+run of published `0.17.0` for Functional API or interrupt/resume, or Azure evidence
+for that installed published wheel. Historical `0.14.2` Azure and local-host runs
+retain their original artifact and scope.
+
+### Earlier candidate validation
+
+Merged pull request #1136 initially established the installed-wheel CI parity
+gate roster for basic StateGraph, calculator tools and streaming updates.
+Subsequent candidate comparisons added parallel Send, Functional API tasks and
+interrupt/resume before their published-roster promotion above. Candidate streaming
+requires separate nested fake-model implicit/v1 traces on minimum and implicit,
+version 1 and version 2 traces on current. The official minimum v2 result remains
+blocked; CI roster runs are installed-handler evidence, not local-host or Azure evidence.
 
 Candidate `0.16.0` built from main `ec1f614` was first checked under Core Tools on
 2026-12-04, when interrupt/resume was blocked on minimum because the v3 event driver
@@ -36,11 +50,8 @@ invoke and `Command(resume=...)` versus hosted `command.resume`, output version 
 streams, upstream v3 events (separate `official_langgraph_interrupt_v3` selection,
 blocked where `stream_events` is absent) and hosted HTTP v3 (**unsupported**, not
 verified). The invoke contract passes on the exact declared floor, the
-resolver-selected minimum and current lanes. Functional API and the interrupt
-invoke/stream contract are in both the candidate and the published CI rosters since the
-published wheel moved to `0.17.0` (the example pin), which carries native resume and
-`native_json`. Published-wheel handler runs of all six selected scenarios passed on the
-minimum and current dependency lanes on 2026-12-07; Azure evidence for the published wheel is not claimed. See [the stream artifact record](testing-functional-task.md#stream-artifact-follow-up)
+resolver-selected minimum and current lanes. See the
+[historical stream artifact record](testing-functional-task.md#stream-artifact-follow-up)
 and [#1160](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1160).
 
 ## Native HTTP API boundary
@@ -58,7 +69,7 @@ Planned work is described in the [design](https://github.com/yeongseon/azure-fun
 | Runtime context | Optional per-registration server-owned `context_factory` forwards the typed object on native invoke/stream; explicit selected-method capability required. HTTP top-level `context` is rejected. See [wiring and migration](usage.md#server-owned-runtime-context). Platform retains its separate contract. |
 | State and persistence | Existing native state read where exposed; supplied graph/checkpointer/store remain in-process upstream components. No native state-history/update or general replay HTTP contract. |
 | Event streaming v3 | No native HTTP event-stream v3 contract; not equivalent to v2 stream. |
-| LangChain create_agent / Deep Agents | Bounded substituted-model no-context installed-wheel handler and local-host probes below. Deep Agents current optional lane only; minimum unresolved/unimportable. No broader ecosystem certification. |
+| LangChain create_agent / Deep Agents | Bounded substituted-model no-context installed-wheel handler and local-host probes below, plus a separate [create_agent context/middleware/structured-output probe](#langchain-adoption-langchain-create-agent). Deep Agents current optional lane only; minimum unresolved/unimportable. No broader ecosystem certification. |
 
 See the linked design and roadmap for implementation owners. Do not interpret
 the selected LangGraph example results below as complete LangChain or Deep
@@ -87,8 +98,10 @@ pending/final saved values and next nodes, cleared IDs, rejection checkpoint
 field preservation and zero decisions. This compares pending values/next/interrupt
 ID after refusals, not checkpoint IDs or intermediate writes. See [interrupt scope and exact lanes](testing.md#official-interrupt-and-resume-local-findings)
 and [Functional artifact evidence](testing-functional-task.md#stream-artifact-follow-up).
-Published-wheel and Azure runs are **not run**. Hosted-returned thread identity,
-historical replay and cross-execution ID equality remain unclaimed.
+Those December 4-5 runs used a candidate wheel, with no published-wheel or Azure
+execution. The later [published 0.17.0 handler results](#current-published-wheel-status)
+are separate evidence. Hosted-returned thread identity, historical replay and
+cross-execution ID equality remain unclaimed.
 
 The existing Functional API and approval scenarios now include separate
 `diagnostics.streams` comparisons without changing their original driver evidence
@@ -125,8 +138,8 @@ Choose free ports. Request the separate `official_langgraph_interrupt_v3`
 selection to probe upstream v3 events; it is blocked on LangGraph without the driver
 and never replaced by invoke or v1 stream results. Interrupt IDs are checked against
 each run's checkpoint, not equated across independent executions. No historical
-replay, exactly-once effects, restart persistence, new published-wheel evidence or
-Azure certification is claimed. See [wire migration](usage.md#stream-input-and-resume-migration).
+replay, exactly-once effects, restart persistence or Azure certification is claimed
+by these candidate runs. See [wire migration](usage.md#stream-input-and-resume-migration).
 
 ## Representative Scenario Matrix
 
@@ -136,24 +149,27 @@ registered handlers on minimum and current dependencies; no blocked streaming
 report is accepted. Candidate certification retains updates/v2, supplemental
 multi-mode/message/subgraph checks, and exact minimum v2 blocker accounting with
 hosted rejection evidence. Both lanes still require the deterministic Send
-output, reducer, state and causal-order comparison. A published v1 pass is not
-v2 or resume evidence. See the [lane policy](testing-streaming-parity.md#what-is-compared).
+output, reducer, state and causal-order comparison. A published streaming-updates v1 pass is not
+v2 or resume evidence; the Functional API and interrupt cases carry their own
+per-version contracts. The 0.17.0 handler results in the table refer to the
+[published-wheel record above](#current-published-wheel-status); dated local-host
+and Azure evidence remains separate. See the [lane policy](testing-streaming-parity.md#what-is-compared).
 
 | Scenario / API | Pinned upstream source | Original model / backend | Original scenario status | Execution evidence | Hosted differences / substitutions | Blocker / limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `basic-stategraph` | [Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx) (`42bc913`) | None (deterministic `AIMessage`) / stateless | Azure verified | Historical published `0.14.2` on Flex Consumption (`koreacentral`, 2026-11-26, exact deployed packages uncaptured); local wheel `0.14.2` and unit tests | HTTP JSON dict input replaces native `HumanMessage`; buffered SSE instead of incremental delivery | Single Flex plan/region historical check; no persistence or authenticated thread ownership |
-| `calculator-tools` | [Quickstart calculator](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx) (`e54c90a`) | Anthropic `claude-sonnet-4-6` / stateless | unverified | None for original Anthropic execution; deterministic fake-model installed-handler parity (`substituted-partial`) in `tests/test_shared_parity.py` and in both published and candidate CI rosters on minimum and current dependencies | Model substituted with deterministic fake in the parity and CI lanes; interactive driver removed | Original provider unverified pending authorized Anthropic credentials; fake-model test is not provider parity |
+| `basic-stategraph` | [Define and update state guide](https://github.com/langchain-ai/docs/blob/42bc913ad89c7f288667184ae9fc485d9fa28023/src/snippets/code-samples/langgraph-graph-api-state-define-py.mdx) (`42bc913`) | None (deterministic `AIMessage`) / stateless | Azure verified | Published `0.17.0`: installed handlers on minimum/current (2026-12-07). Historical published `0.14.2` on Flex Consumption (`koreacentral`, 2026-11-26, exact deployed packages uncaptured); local wheel `0.14.2` and unit tests | HTTP JSON dict input replaces native `HumanMessage`; buffered SSE instead of incremental delivery | Single Flex plan/region historical check; no persistence or authenticated thread ownership |
+| `calculator-tools` | [Quickstart calculator](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-quickstart-graph-py.mdx) (`e54c90a`) | Anthropic `claude-sonnet-4-6` / stateless | unverified | None for original Anthropic execution; substituted-model published `0.17.0` installed handlers pass on minimum/current (2026-12-07). Deterministic fake-model parity in `tests/test_shared_parity.py` and both CI rosters | Model substituted with deterministic fake in the parity and CI lanes; interactive driver removed | Original provider unverified pending authorized Anthropic credentials; fake-model test is not provider parity |
 | `conversation-postgres` | [Add memory (Postgres sync)](https://github.com/langchain-ai/docs/blob/15c95b5f33287dff462acb53e1f34aaed69d5c21/src/oss/langgraph/add-memory.mdx) (`15c95b5`) | Anthropic `claude-haiku-4-5-20251001` / `PostgresSaver` | blocked | None for original Postgres/Anthropic run; separate adaptation with fake model and Azure Blob checkpointer exists | Model replaced with deterministic fake; backend replaced with Azure Blob Saver; `stream_events` replaced with invoke | Blocked: no configured PostgreSQL service or authorized Anthropic access; adaptation does not establish Postgres parity |
-| `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0`: invoke/`command.resume` passes on the exact declared floor, resolver-selected minimum and current; v1 streams everywhere, v2 on current (2026-12-05 UTC); `docs/testing.md#interrupt-contract-split-1160` | Interactive driver removed; explicit HTTP `command.resume`; scoped ID normalization; upstream v3 events are a separate selection | Upstream v3 events blocked where `stream_events` is absent (separate selection, nonzero when requested); hosted HTTP v3 unsupported; v2 rejected on minimum; returned thread metadata/replay not verified; candidate roster only, published wheel `0.14.2` cannot exhibit it; Azure not run |
-| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools invoke and scalar/null streams on minimum `1.0.0` (v1) and current `1.2.25` (output versions 1 and 2), 2026-12-04 UTC; `docs/testing-functional-task.md` | Entrypoint registered directly with opt-in `native_json=True`; scalar JSON payload; full type-sensitive stream comparison | Opt-in required; minimum v2 rejected; completed same-thread continuation only, no hosted historical replay/task-write inspection; candidate CI roster only (published `0.14.2` lacks `native_json`); Azure not run |
-| `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | [Candidate 0.16.0 installed handlers and both Core Tools transports](testing.md#streaming-and-send-candidate-evidence-2026-12-05) (2026-12-05): current 1.2.25 v2 passes; minimum 1.0.0 v2 blocked with separate v1 delivery. Published 0.14.2 handlers and both hosts pass the distinct v1 contract on both dependency lanes | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp`; supplemental nested messages/tool-call chunks use a fake model | Local only; no Azure evidence. Published v1 never substitutes for candidate v2; no original-provider tokens or HTTP v3 support |
-| `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | local-host verified | Candidate 0.16.0 and published 0.14.2 installed handlers and buffered Core Tools on LangGraph 1.0.0 and 1.2.25; both CI rosters include Send | Unchanged pinned graph registered under `LangGraphApp` and invoked with JSON input | Causal phases and reducer membership, not sibling completion order; no nested Send graph or Azure evidence |
+| `interrupt-resume` | [Interrupts approval](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-interrupts-approval-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Published `0.17.0`: installed handlers on minimum/current (2026-12-07). Historical candidate `0.16.0`: invoke/`command.resume` and buffered Core Tools on the exact declared floor, resolver-selected minimum and current; v1 streams everywhere, v2 on current (2026-12-05 UTC); [contract split](testing.md#interrupt-contract-split-1160) | Interactive driver removed; explicit HTTP `command.resume`; scoped ID normalization; upstream v3 events are a separate selection | Upstream v3 events blocked where `stream_events` is absent (separate selection, nonzero when requested); hosted HTTP v3 unsupported; v2 rejected on minimum; returned thread metadata/replay not verified; local-host evidence remains candidate-only; Azure not run |
+| `functional-task` | [Functional API task](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-functional-api-overview-task-py.mdx) (`e54c90a`) | None / `InMemorySaver` | local-host verified | Published `0.17.0`: installed handlers on minimum/current (2026-12-07). Historical candidate `0.16.0` from runtime `c84fd9c`: installed-handler/Core Tools invoke and scalar/null streams on minimum `1.0.0` (v1) and current `1.2.25` (output versions 1 and 2), 2026-12-04 UTC; [artifact record](testing-functional-task.md#stream-artifact-follow-up) | Entrypoint registered directly with opt-in `native_json=True`; scalar JSON payload; full type-sensitive stream comparison | Opt-in required; minimum v2 rejected; completed same-thread continuation only, no hosted historical replay/task-write inspection; local-host evidence remains candidate-only; Azure not run |
+| `streaming-updates` | [Streaming graph](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L185-L213) and [updates loop](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langgraph/streaming.mdx#L252-L272) (`e54c90a`) | None (deterministic string nodes) / stateless | local-host verified | Published `0.17.0`: installed handlers on minimum/current (2026-12-07). [Historical candidate 0.16.0 installed handlers and both Core Tools transports](testing.md#streaming-and-send-candidate-evidence-2026-12-05) (2026-12-05): current 1.2.25 v2 passes; minimum 1.0.0 v2 blocked with separate v1 delivery. Published 0.14.2 handlers and both hosts passed the distinct v1 contract | Upstream loop moved to probe; registered under `LangGraphApp` and `StreamingLangGraphApp`; supplemental nested messages/tool-call chunks use a fake model | Local only; no Azure evidence. Published v1 never substitutes for candidate v2; no original-provider tokens or HTTP v3 support |
+| `parallel-send` | [Send fan-out/fan-in](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/snippets/code-samples/langgraph-graph-api-send-command-send-py.mdx) (`e54c90a`) | None (deterministic `joke_map`) / stateless | local-host verified | Published `0.17.0`: installed handlers on minimum/current (2026-12-07). Historical candidate 0.16.0 and published 0.14.2 installed handlers and buffered Core Tools on LangGraph 1.0.0 and 1.2.25; both CI rosters include Send | Unchanged pinned graph registered under `LangGraphApp` and invoked with JSON input | Causal phases and reducer membership, not sibling completion order; no nested Send graph or Azure evidence |
 
 ## Adoption Scenario Matrix
 
 | Scenario / API | Pinned upstream source | Original model / backend | Original scenario status | Execution evidence | Hosted differences / substitutions | Blocker / limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `langchain-create-agent` | [Basic weather quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx) (`e54c90a`) | OpenAI `gpt-6.1-sol` / stateless | substituted-partial | Installed-wheel handler and local Core Tools on both recorded optional dependency lanes | Deterministic state-aware fake model; original construction/tool/prompt retained | No original-provider, context, multi-mode or resume claim; separate from aggregate roster |
+| `langchain-create-agent` | [Basic weather quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/langchain/quickstart.mdx) (`e54c90a`) | OpenAI `gpt-6.1-sol` / stateless | substituted-partial | Installed-wheel handler and local Core Tools for the basic probe; separate [context/middleware/structured-output evidence](#langchain-adoption-langchain-create-agent) on LangChain `1.5.2` / LangGraph `1.2.24` | Deterministic state-aware fake model; original construction/tool/prompt retained | Basic probe has no context; supplemental context evidence is not minimum-lane, provider, incremental-delivery or Azure certification. No multi-mode or resume claim; separate from aggregate roster |
 | `deep-agents-quickstart` | [Research quickstart](https://github.com/langchain-ai/docs/blob/e54c90a1e8f39064161d9ccffe17eda0e5585d40/src/oss/deepagents/quickstart.mdx) (`e54c90a`) | OpenAI `gpt-6.1-sol`, Tavily / default state backend | substituted-partial | Current optional lane installed-wheel handlers and Core Tools; minimum blocked before execution | Fake model/search client, explicit StateBackend; original factory/search signature/prompt retained | No original-provider execution, runtime context, multi stream modes, stream resume or subagents claimed |
 
 ## Detailed Scenario Records
@@ -431,8 +447,8 @@ make certify-examples-candidate WHEEL="$WHEEL" \
 
 - **Recorded evidence**: Registered-handler scalar invoke and continuation tests in `tests/test_parity_functional_task.py` and `scripts/parity_cases/functional_task.py`; documented in [`docs/testing-functional-task.md`](testing-functional-task.md) with environment Python `3.11.15`, LangGraph `1.2.25`, and checkpoint `4.3.2`. Testing validates scalar integer input `3` returning `6`, scalar state preservation `values=6`, and explicit null on the same thread returning `6`.
 - **Candidate local-host evidence**: Candidate `0.16.0` built from main `ec1f614` passed native/installed-handler/Core Tools scalar invoke, state, completed continuation and invalid-envelope comparisons on 2026-12-04 with minimum LangGraph `1.0.0` and current `1.2.25`. See [wheel identity, resolved environments and commands](testing-functional-task.md#candidate-local-host-evidence-2026-12-04). The combined minimum command still failed because interrupt/resume was blocked, not because Functional API failed. Neither case was added to the CI roster by this evidence-only change.
-- **Stream artifact follow-up**: Candidate `0.16.0` from runtime `c84fd9c` passed installed-handler and buffered Core Tools invoke plus type-sensitive scalar/null stream comparison on current `1.2.25` (output versions 1 and 2) and minimum `1.0.0` (legacy v1; v2 rejection only). [Exact wheel and dependencies](testing-functional-task.md#stream-artifact-follow-up). Candidate roster addition under #1111 is justified for this case alone; published promotion needs published evidence. No new workflow or policy exception.
-- **Limitations**: Default registrations require dictionary input; Functional API scalar input requires registering with opt-in `native_json=True`. No newly tested published wheel or Azure deployment is claimed. Hosted comparisons cover scalar invoke output, saved state values, completed same-thread null continuation and invalid-envelope rejection. Task writes and historical replay via `checkpoint_id` are inspected only by the native baseline, not through the host. The selected workflow has no interrupt; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure deployment is not covered.
+- **Stream artifact follow-up**: Candidate `0.16.0` from runtime `c84fd9c` passed installed-handler and buffered Core Tools invoke plus type-sensitive scalar/null stream comparison on current `1.2.25` (output versions 1 and 2) and minimum `1.0.0` (legacy v1; v2 rejection only). [Exact wheel and dependencies](testing-functional-task.md#stream-artifact-follow-up). This justified the initial candidate roster addition under #1111; the later [published 0.17.0 handler verification](#current-published-wheel-status) promoted the case to the published roster.
+- **Limitations**: Default registrations require dictionary input; Functional API scalar input requires registering with opt-in `native_json=True`. Local-host evidence applies to the candidate wheel only; published `0.17.0` was verified at installed-handler level. No Azure deployment is claimed. Hosted comparisons cover scalar invoke output, saved state values, completed same-thread null continuation and invalid-envelope rejection. Task writes and historical replay via `checkpoint_id` are inspected only by the native baseline, not through the host. The selected workflow has no interrupt; interrupt/resume is not applicable. In-memory state does not establish restart recovery. Azure deployment is not covered.
 
 ---
 

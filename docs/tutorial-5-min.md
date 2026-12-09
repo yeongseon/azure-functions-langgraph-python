@@ -5,7 +5,7 @@ endpoints — first **locally**, then **on Azure**. Every command below is
 copy-pasteable and the request/response contracts are smoke-tested in CI (see
 [How this tutorial stays honest](#how-this-tutorial-stays-honest)).
 
-It uses the shipped [`examples/simple_agent`](../examples/simple_agent/) app — a
+It uses the shipped [`examples/simple_agent`](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/simple_agent) app — a
 minimal two-node graph (`greet` → `farewell`) — so there is nothing to hand-copy.
 
 > **This is the default path.** It is the one recommended way to take a compiled
@@ -183,7 +183,7 @@ data: {}
 > log, so keep secrets out of exception messages. Host-level key denials have their own
 > response and are not adapter errors.
 
-> The [`simple_agent` README](../examples/simple_agent/#against-a-deployed-function-app)
+> The [`simple_agent` README](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/simple_agent/README.md#against-a-deployed-function-app)
 > shows these same calls against a deployed app via `BASE=` and `FUNCTION_KEY=`.
 
 That's the local loop — **compile a graph → expose as HTTP → run → call** — in
