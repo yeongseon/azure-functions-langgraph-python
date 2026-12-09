@@ -6,28 +6,6 @@ Use this reference for optional integrations, operational details and migration.
 For initial setup, see [Installation](installation.md), [Quickstart](getting-started.md)
 and the [5-minute tutorial](tutorial-5-min.md). The README is the canonical stability table.
 
-## Why this exists
-
-Deploying LangGraph on Azure Functions is harder than it should be.
-
-- LangGraph does not provide an Azure Functions-native deployment adapter
-- Exposing compiled graphs as HTTP endpoints requires repetitive wiring
-- Teams often rebuild the same invoke/stream wrapper for every project
-
-This package provides a focused adapter for serving LangGraph graphs on Azure Functions Python v2.
-
-## What it does
-
-- **Zero-boilerplate deployment** — register a compiled graph, get HTTP endpoints automatically
-- **Invoke endpoint** — `POST /api/graphs/{name}/invoke` for synchronous execution
-- **Stream endpoint** — `POST /api/graphs/{name}/stream` for buffered SSE responses (opt into true incremental streaming with `StreamingLangGraphApp`)
-- **Health endpoints** — anonymous `GET /api/health` liveness probe (`{"status": "ok"}`, no graph inventory) plus protected `GET /api/health/details` listing registered graphs with checkpointer status
-- **Checkpointer pass-through** — thread-based conversation state works via LangGraph's native config
-- **State endpoint** — `GET /api/graphs/{name}/threads/{thread_id}/state` for thread state inspection (when supported)
-- **Per-graph auth** — override app-level auth with `register(..., auth_level=...)`
-- **LangGraph Platform API compatibility** — SDK-compatible endpoints for threads, runs, assistants, and state (v0.3+)
-- **Persistent storage backends** — Azure Blob Storage checkpointer and Azure Table Storage thread store (v0.4+)
-
 ## LangGraph Platform comparison
 
 Optional and experimental; not needed for native graph deployment. The
@@ -1884,54 +1862,4 @@ items are behavior changes worth checking and opt-in additions.
 after lease loss. See "Operating envelope for long-running graphs" in the
 [production guide](production-guide.md#operating-envelope-for-long-running-graphs-characterized-765).
 
-## When to use
-
-- You have LangGraph agents and want to deploy them on Azure Functions
-- You want serverless deployment without LangGraph Platform costs
-- You need HTTP endpoints for your compiled graphs with minimal setup
-- You want thread-based conversation state via LangGraph checkpointers
-- You need durable state persistence with Azure Blob/Table Storage
-
-## Documentation
-
-- **Start here:** [5-minute tutorial](tutorial-5-min.md) — compile a graph → expose as HTTP → run locally → deploy to Azure
-- Project docs live under `docs/`
-- Smoke-tested examples live under `examples/`
-- Product requirements: `PRD.md`
-- Design principles: `DESIGN.md`
-
-## Ecosystem
-
-This package is part of the **Azure Functions Python DX Toolkit**.
-
-**Design principle:** `azure-functions-langgraph` owns LangGraph runtime exposure. `azure-functions-validation-python` owns validation. `azure-functions-openapi-python` owns API documentation.
-
-| Package | Role |
-|---------|------|
-| [azure-functions-openapi-python](https://github.com/yeongseon/azure-functions-openapi-python) | OpenAPI spec generation and Swagger UI |
-| [azure-functions-validation-python](https://github.com/yeongseon/azure-functions-validation-python) | Request/response validation and serialization |
-| [azure-functions-db-python](https://github.com/yeongseon/azure-functions-db-python) | SQLAlchemy-powered DB integration helpers (poll-based pseudo trigger, input/output/client injection) |
-| **azure-functions-langgraph-python** | LangGraph deployment adapter for Azure Functions |
-| [azure-functions-scaffold-python](https://github.com/yeongseon/azure-functions-scaffold-python) | Project scaffolding CLI |
-| [azure-functions-logging-python](https://github.com/yeongseon/azure-functions-logging-python) | Structured logging and observability |
-| [azure-functions-doctor-python](https://github.com/yeongseon/azure-functions-doctor-python) | Pre-deploy diagnostic CLI |
-| [azure-functions-cookbook-python](https://github.com/yeongseon/azure-functions-cookbook-python) | Dogfood examples — runnable recipes that exercise the full toolkit |
-
-## For AI Coding Assistants
-
-If you are an AI coding assistant (Copilot, Cursor, Claude, etc.), see:
-
-- [`llms.txt`](llms.txt) — Concise package summary and API overview
-- [`llms-full.txt`](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/llms-full.txt) — Complete API reference with signatures, patterns, and examples
-
-## Disclaimer
-
-This project is an independent community project and is not affiliated with,
-endorsed by, or maintained by Microsoft or LangChain.
-
-Azure and Azure Functions are trademarks of Microsoft Corporation.
-LangGraph and LangChain are trademarks of LangChain, Inc.
-
-## License
-
-MIT
+Package overview, ecosystem, disclaimer and license: see the [README](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.md) and the [documentation home](index.md).
