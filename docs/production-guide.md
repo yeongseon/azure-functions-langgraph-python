@@ -9,6 +9,24 @@ or delivery requirements need it. The [distributed deployment section](#distribu
 separates writer exclusion, Platform metadata, long-running execution and
 message ordering; none replaces the others.
 
+## Find your decision
+
+Production work here is a set of independent decisions, not one checklist. Start with the row that matches your question; each link goes to the section that owns the answer.
+
+| I need to decide... | Read |
+| --- | --- |
+| Who may call my graphs, and how do I authorize per user? | [Authentication & Authorization](#authentication-authorization), then [security](security.md) |
+| How do I see runs, failures and health? | [Observability](#observability) |
+| What happens when a request outlives the Functions timeout, or the client disconnects? | [Timeouts & Cancellation](#timeouts-cancellation) (start at [timeout limits](#azure-functions-timeout-limits)) |
+| How do I run work longer than the timeout? (Experimental) | [Async runs via Durable Functions](#async-runs-via-durable-functions-experimental) |
+| How do I cap request size, or what does streaming really do? | [Request & Input Limits](#request-input-limits), [Streaming Behavior](#streaming-behavior) |
+| Do I need more than one instance, or shared writers? | [Choose by requirement, not by backend](#choose-by-requirement-not-by-backend), then [Distributed deployment](#distributed-deployment) |
+| Where do I persist state (Blob, Table, Postgres) and for how long? | [Storage Configuration](#storage-configuration) |
+| What is the Blob single-writer limit, and is a lease a fence? | [Blob checkpointer single-writer assumption](#blob-checkpointer-single-writer-assumption) |
+| What can break when I upgrade or redeploy? | [Upgrade and deployment caveats](#upgrade-and-deployment-caveats) |
+
+Nothing in this guide is a production certification; sections state the evidence and limits they rest on.
+
 ## Authentication & Authorization
 ### Default auth behavior
 
