@@ -9,6 +9,10 @@ or delivery requirements need it. The [distributed deployment section](#distribu
 separates writer exclusion, Platform metadata, long-running execution and
 message ordering; none replaces the others.
 
+## Deploying first? Start elsewhere
+
+This guide covers production decisions, not first deployment. To get a graph running on Azure, use [Choose a Plan](choose-a-plan.md) and [Deploy to Azure](deployment.md); the [Flex Blob reference](production-reference.md) is the verified storage-backed layout. Return here when you need a decision below. The process-local and non-fencing limits are stated once, in [Blob checkpointer single-writer assumption](#blob-checkpointer-single-writer-assumption); other sections link to it.
+
 ## Find your decision
 
 Production work here is a set of independent decisions, not one checklist. Start with the row that matches your question; each link goes to the section that owns the answer.
