@@ -1,6 +1,7 @@
 # Usage Guide
 
 This guide covers all endpoints, request/response formats, and error handling.
+Runtime context and existing-app composition detail follows the endpoint sections, under [Server-owned runtime context](#server-owned-runtime-context) and [Existing-app composition](#existing-app-composition-experimental).
 
 ## Endpoints overview
 
@@ -13,252 +14,6 @@ When you register a graph named `my_agent`, the following endpoints are created:
 | `GET` | `/api/graphs/my_agent/threads/{thread_id}/state` | Thread state inspection |
 | `GET` | `/api/health` | Anonymous liveness probe (`{"status": "ok"}`) |
 | `GET` | `/api/health/details` | Registered-graph inventory (protected by default) |
-
-## Server-owned runtime context
-
-Register an existing graph compiled with `context_schema` without changing its
-nodes or tools. For example, if your graph expects `AgentContext` containing a
-database dependency and tenant identity:
-
-```python
-from azure_functions_langgraph import LangGraphApp
-from azure_functions_langgraph.authorization import AuthorizationContext
-from my_graph import graph, AgentContext
-from my_security import authorize_thread, verified_principal
-from my_dependencies import database
-
-
-def context_factory(request: AuthorizationContext) -> AgentContext:
-    principal = verified_principal(request.request)
-    return AgentContext(tenant_id=principal.tenant_id, database=database)
-
-
-app = LangGraphApp(authorize=authorize_thread)
-app.register(graph, "agent", context_factory=context_factory)
-func_app = app.function_app
-```
-
-`my_security` represents your application's credential verification and ownership
-policy, not a built-in authenticator. A Function key is not a user identity;
-never trust an unsigned identity header. The factory receives the same RUN
-authorization context (graph, validated thread ID or `None`, original request)
-after authorization succeeds. It does not authorize the request itself.
-Both `/invoke` and `/stream` forward the returned object as `context=...`, without
-JSON conversion or exposing it in HTTP metadata. The adapter guarantees that factory
-output is not written by the adapter into HTTP bodies, adapter logs, observer
-events, or adapter-owned telemetry, and is not persisted into checkpoints by the
-adapter. Upstream hands it to checkpointer config at runtime
-(`config["configurable"]["__pregel_runtime"].context`). This is upstream execution
-behavior, not a persisted checkpoint field added by the adapter. The adapter does
-not strip or wrap the upstream runtime.
-
-Three cases fall outside what the adapter can control:
-1. Client-selected `tasks` and `debug` stream modes forward upstream task and debug
-   payloads, which include exception text raised by graph nodes. A node that puts a
-   context value in its own exception message exposes it in those SSE data frames
-   before the sanitized terminal error frame.
-2. A failed node's exception text is serialized by checkpointers (for example,
-   `InMemorySaver` serializing a pending `__error__` channel write).
-3. Observers or application code that read the context from shared state (such as
-   a `ContextVar`) and raise or log it are application responsibility. Start
-   observers execute application code directly.
-
-Guidance: do not put secrets in the factory result or in exception messages of
-nodes. Put only non-secret typed dependencies in context. Keep credentials in
-clients the context refers to. Application code that copies context into state,
-metadata, outputs or logs can disclose or persist it.
-See [persistence boundary](configuration.md#runtime-context-and-checkpoints).
-
-Classic sync routes require a synchronous factory. Classic async routes and all
-`StreamingLangGraphApp` routes accept a value or awaitable; the latter receive
-`StreamingAuthorizationContext`, containing the original ASGI request. ASGI can
-await a factory even when executing a synchronous graph in a worker thread.
-See [factory lifecycle and errors](configuration.md#context_factory-per-registration).
-
-### Runtime context migration
-
-An explicit **top-level** HTTP `context` key, including `null`, now receives a
-sanitized **422** on otherwise admissible native invoke and stream requests,
-even without a factory. Its validation detail identifies `loc: ["context"]` and
-`type: "extra_forbidden"`, without echoing the value. Existing safety checks
-retain precedence: body-byte limits return 413; invalid JSON returns 400; invoke
-resume depth/node limits return 400 before model validation (including the
-context-key check). Input/config structure and policy checks follow model validation.
-Previously it was ignored, never forwarded. Remove that key from existing
-clients and configure server-side dependencies with `context_factory` instead.
-Other unknown envelope fields retain their existing ignore behavior; a nested
-`input.context` remains ordinary graph input, not runtime context. Generated
-request schemas describe this targeted exclusion, not a blanket extra-field ban.
-The opt-in `native_json=True` envelope follows the same rule. Platform, Durable,
-Service Bus, state and health contracts do not use this factory.
-
-Observers handling `RunRejectedReason` exhaustively must also handle
-`runtime_context_failed` for unsupported context, factory errors, and sync/async
-factory misuse. Only the static reason and ordinary run metadata are supplied,
-never the callback result or exception.
-Once graph execution starts, upstream errors on context-enabled registrations
-(including Pydantic `context_schema` errors before the first node) are reported
-to adapter logs and `on_run_failed` as a new static `RuntimeError`, without the
-original message, values, traceback or exception chain. HTTP/SSE failure shapes
-are unchanged. Cancellation preserves its control-flow meaning; factory and
-ASGI graph cancellation suppress the original message and rendered chain.
-This protects adapter-emitted logs, observer events and failure bodies. It does
-not control third-party exception text, client-selected `tasks` or `debug` stream
-data frames containing node exception text, checkpointer error serialization, or
-independently emitted application/upstream/host logs. Suppressed exception context
-is still inspectable by in-process instrumentation. Successful graph outputs are
-not redacted. Runtime context is not persisted by the adapter, but upstream
-passes it to checkpointers in runtime config, and a node error message can be
-serialized into pending writes by checkpointers.
-See the [diagnostic boundary and limits](configuration.md#runtime-context-diagnostic-boundary).
-
-## Existing-app composition (Experimental)
-
-Keep your existing `azure.functions.FunctionApp` and attach a native HTTP
-Blueprint. Do not pass `langgraph_app.function_app` to `register_functions`:
-Azure's SDK rejects a FunctionApp as a child. Do not export both FunctionApps;
-the Python worker requires exactly one top-level application instance.
-
-```python
-import azure.functions as func
-from azure_functions_langgraph import LangGraphApp
-from my_graph import graph  # your existing compiled graph
-
-app = func.FunctionApp()
-
-
-@app.route(route="existing", methods=["GET"])
-def existing_http(req: func.HttpRequest) -> func.HttpResponse:
-    return func.HttpResponse("existing")
-
-
-langgraph_app = LangGraphApp()
-langgraph_app.register(graph, "agent")
-app.register_functions(langgraph_app.to_blueprint())
-```
-
-The [runnable example](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/existing_function_app)
-adds the unchanged official basic LangGraph graph next to an existing HTTP and
-timer trigger. The timer is ordinary application code, not a new adapter trigger.
-
-### Registration timing and ownership
-
-1. Configure the adapter and register **all** graphs before calling
-   `to_blueprint()`. It runs the same topology checks as `.function_app` before
-   creating any routes and returns a fresh Blueprint on each call.
-2. Call `app.register_functions(blueprint)` **once**, during module import and
-   before host indexing. Existing app decorators can run before or after that
-   call, provided they also finish before indexing and do not conflict.
-3. Late graph registrations, whether before or after `register_functions`, do
-   **not** add routes to a previously exported Blueprint or parent app. Azure
-   registration copies the current set of builders; it is not a live mount.
-   Rebuild the application from scratch after changing graph registrations;
-   do not register another full export onto the same app.
-4. Handlers retain the adapter and its runtime dependencies. The route set is
-   captured, but the adapter is not deep-copied: for example, health details
-   reads its live registry. Do not mutate configuration after export. The
-   standalone `.function_app` cache and its invalidation behavior are unchanged.
-
-This initial Blueprint API supports **native classic HTTP only**, including
-sync/async invocation, buffered SSE, state and health/readiness. Configured
-`platform_compat`, `async_runs="durable"` or Service Bus registrations raise
-`ValueError` rather than being dropped. This does not expand Platform, Durable,
-Service Bus or true-streaming hosting support.
-
-### Non-native composition decision table
-
-The restriction applies to the **adapter being exported**, not to unrelated
-triggers already owned by the receiving app. A native-only adapter can be
-attached to an existing `FunctionApp` or `azure.durable_functions.DFApp` with
-HTTP, timer or Service Bus triggers. A DFApp receiver does **not** enable
-Durable export from the adapter.
-
-| Adapter configuration | Standalone `.function_app` | Existing `FunctionApp` | Existing `Blueprint` | Existing `DFApp` |
-| --- | --- | --- | --- | --- |
-| Native classic HTTP only | FunctionApp | Attach `to_blueprint()` | No direct child registration; see staging below | Attach native `to_blueprint()` |
-| `platform_compat=True` | FunctionApp with native + Platform routes | Export rejected | Export rejected | Export rejected |
-| `async_runs="durable"` | DFApp with native + lifecycle HTTP routes, orchestrator and activity; requires `durable` extra | Export rejected | Export rejected | Export rejected |
-| Any `register_service_bus(...)` | FunctionApp with queue/subscription trigger and native health routes | Export rejected | Export rejected | Export rejected |
-| Any combination of the three non-native modes | Standalone construction subject to existing topology/configuration checks | Export rejected | Export rejected | Export rejected |
-
-Service Bus rejection includes queue and topic/subscription bindings, sessions,
-session-exclusive registrations and adapters with no HTTP graph registrations.
-Native `async_mode=True` invocation is **not** Durable lifecycle mode and remains
-within native export support. The standalone column describes the existing app
-factory, not certification of every combined topology or deployed lifecycle.
-
-An `azure.functions.Blueprint` is a decorator container, not an application
-with `register_functions`. Stage your own triggers on it and register that
-Blueprint and the adapter's native Blueprint separately on the one top-level
-FunctionApp/DFApp. Do not copy private builders to nest Blueprints. Passing
-the adapter's standalone FunctionApp or DFApp as a child is also rejected by
-the SDK; it is not a workaround for non-native export restrictions.
-
-**Failure and partial-registration boundary:**
-
-- `parent.register_functions(adapter.to_blueprint())` evaluates the export
-  first. A configured non-native surface raises `ValueError` before any child
-  reaches the parent. No native subset is exported, and existing parent
-  functions/bindings remain unchanged. This rejection does not require a
-  Service Bus connection, Durable backend or the Durable SDK extra.
-- Successful export is not a transactional mount. Azure SDK registration
-  appends builders without checking collisions. Duplicate function names
-  fail later at `get_functions()`/worker indexing, and that failure does not
-  roll back the appended builders. Rebuild the parent rather than retrying
-  registration on the mutated instance.
-- Duplicate HTTP method/path bindings with different function names pass SDK
-  name validation. Avoid them before registration; host routing is not
-  certified by a successful Blueprint export or SDK indexing call.
-
-These boundaries are exercised with real SDK builders in
-`tests/test_blueprint_boundaries.py`; native route/auth parity remains covered
-by `tests/test_blueprint.py`. They do not claim real-Azure trigger execution,
-broker settlement or Durable recovery. The SDK behavior follows its
-[registration and name-validation implementation](https://github.com/Azure/azure-functions-python-library/blob/dev/azure/functions/decorators/function_app.py)
-and [DFApp inheritance](https://github.com/Azure/azure-functions-durable-python/blob/dev/azure/durable_functions/decorators/durable_app.py).
-
-### Generated names and conflicts
-
-These are the same names and paths as the standalone app. Paths are relative to
-the existing host's `extensions.http.routePrefix` (`api` by default).
-
-| Function name | Method | Relative route | Included when |
-| --- | --- | --- | --- |
-| `aflg_health` | GET | `health` | Always |
-| `aflg_health_details` | GET | `health/details` | Always |
-| `aflg_health_ready` | GET | `health/ready` | Readiness checks configured |
-| `aflg_<name>_invoke` | POST | `graphs/<name>/invoke` | Each graph |
-| `aflg_<name>_stream` | POST | `graphs/<name>/stream` | `stream=True` (default) |
-| `aflg_<name>_state` | GET | `graphs/<name>/threads/{thread_id}/state` | Graph has supported state capability |
-
-Reserve both function names and overlapping method/path combinations, including
-parameterized and catch-all routes. Azure's SDK rejects duplicate function
-names at indexing; a Blueprint cannot inspect the receiving app, and this API
-does **not** detect or resolve HTTP route collisions. Do not rely on route
-registration order. Rename or remove an existing conflicting route before
-composition, or use a separate app if its public path cannot change. Health
-routes cannot currently be disabled or renamed. Multiple complete adapter
-Blueprints in one app collide on health function names even with different
-graph names; use one adapter with multiple registered graphs instead.
-
-`LangGraphApp(route_prefix=...)` changes **metadata only**: it must match
-`host.json`; it does not add a Blueprint mount prefix or avoid collisions.
-
-### Authorization and topology
-
-Adapter auth is explicit on every generated route, so the existing app's
-`http_auth_level` does not override it. Graph invoke/stream/state use a
-registration-level override when supplied, otherwise `LangGraphApp.auth_level`
-(default `FUNCTION`). Liveness uses `health_auth_level` (default `ANONYMOUS`);
-health details and readiness default to the adapter's auth level unless their
-respective overrides are set. Existing triggers keep their own auth levels.
-
-Function keys do not identify users or authorize thread ownership; the existing
-`authorize` callback still applies. Core Tools does not enforce keys by default,
-so local successful HTTP requests are not deployed-auth proof. Lock/checkpointer
-topology validation is unchanged and re-evaluated at export; it cannot validate
-unrelated application triggers that independently write the same checkpoint
-storage. Operators remain responsible for coordinating those writers.
 
 ## Invoke endpoint
 
@@ -841,3 +596,249 @@ responses remain buffered; parsing cannot make them incremental. For incremental
 delivery, use the separate experimental `StreamingLangGraphApp` ASGI app with
 its documented runtime, dependency and indexing prerequisites. Client disconnect
 does not certify server cancellation or rollback.
+
+## Server-owned runtime context
+
+Register an existing graph compiled with `context_schema` without changing its
+nodes or tools. For example, if your graph expects `AgentContext` containing a
+database dependency and tenant identity:
+
+```python
+from azure_functions_langgraph import LangGraphApp
+from azure_functions_langgraph.authorization import AuthorizationContext
+from my_graph import graph, AgentContext
+from my_security import authorize_thread, verified_principal
+from my_dependencies import database
+
+
+def context_factory(request: AuthorizationContext) -> AgentContext:
+    principal = verified_principal(request.request)
+    return AgentContext(tenant_id=principal.tenant_id, database=database)
+
+
+app = LangGraphApp(authorize=authorize_thread)
+app.register(graph, "agent", context_factory=context_factory)
+func_app = app.function_app
+```
+
+`my_security` represents your application's credential verification and ownership
+policy, not a built-in authenticator. A Function key is not a user identity;
+never trust an unsigned identity header. The factory receives the same RUN
+authorization context (graph, validated thread ID or `None`, original request)
+after authorization succeeds. It does not authorize the request itself.
+Both `/invoke` and `/stream` forward the returned object as `context=...`, without
+JSON conversion or exposing it in HTTP metadata. The adapter guarantees that factory
+output is not written by the adapter into HTTP bodies, adapter logs, observer
+events, or adapter-owned telemetry, and is not persisted into checkpoints by the
+adapter. Upstream hands it to checkpointer config at runtime
+(`config["configurable"]["__pregel_runtime"].context`). This is upstream execution
+behavior, not a persisted checkpoint field added by the adapter. The adapter does
+not strip or wrap the upstream runtime.
+
+Three cases fall outside what the adapter can control:
+1. Client-selected `tasks` and `debug` stream modes forward upstream task and debug
+   payloads, which include exception text raised by graph nodes. A node that puts a
+   context value in its own exception message exposes it in those SSE data frames
+   before the sanitized terminal error frame.
+2. A failed node's exception text is serialized by checkpointers (for example,
+   `InMemorySaver` serializing a pending `__error__` channel write).
+3. Observers or application code that read the context from shared state (such as
+   a `ContextVar`) and raise or log it are application responsibility. Start
+   observers execute application code directly.
+
+Guidance: do not put secrets in the factory result or in exception messages of
+nodes. Put only non-secret typed dependencies in context. Keep credentials in
+clients the context refers to. Application code that copies context into state,
+metadata, outputs or logs can disclose or persist it.
+See [persistence boundary](configuration.md#runtime-context-and-checkpoints).
+
+Classic sync routes require a synchronous factory. Classic async routes and all
+`StreamingLangGraphApp` routes accept a value or awaitable; the latter receive
+`StreamingAuthorizationContext`, containing the original ASGI request. ASGI can
+await a factory even when executing a synchronous graph in a worker thread.
+See [factory lifecycle and errors](configuration.md#context_factory-per-registration).
+
+### Runtime context migration
+
+An explicit **top-level** HTTP `context` key, including `null`, now receives a
+sanitized **422** on otherwise admissible native invoke and stream requests,
+even without a factory. Its validation detail identifies `loc: ["context"]` and
+`type: "extra_forbidden"`, without echoing the value. Existing safety checks
+retain precedence: body-byte limits return 413; invalid JSON returns 400; invoke
+resume depth/node limits return 400 before model validation (including the
+context-key check). Input/config structure and policy checks follow model validation.
+Previously it was ignored, never forwarded. Remove that key from existing
+clients and configure server-side dependencies with `context_factory` instead.
+Other unknown envelope fields retain their existing ignore behavior; a nested
+`input.context` remains ordinary graph input, not runtime context. Generated
+request schemas describe this targeted exclusion, not a blanket extra-field ban.
+The opt-in `native_json=True` envelope follows the same rule. Platform, Durable,
+Service Bus, state and health contracts do not use this factory.
+
+Observers handling `RunRejectedReason` exhaustively must also handle
+`runtime_context_failed` for unsupported context, factory errors, and sync/async
+factory misuse. Only the static reason and ordinary run metadata are supplied,
+never the callback result or exception.
+Once graph execution starts, upstream errors on context-enabled registrations
+(including Pydantic `context_schema` errors before the first node) are reported
+to adapter logs and `on_run_failed` as a new static `RuntimeError`, without the
+original message, values, traceback or exception chain. HTTP/SSE failure shapes
+are unchanged. Cancellation preserves its control-flow meaning; factory and
+ASGI graph cancellation suppress the original message and rendered chain.
+This protects adapter-emitted logs, observer events and failure bodies. It does
+not control third-party exception text, client-selected `tasks` or `debug` stream
+data frames containing node exception text, checkpointer error serialization, or
+independently emitted application/upstream/host logs. Suppressed exception context
+is still inspectable by in-process instrumentation. Successful graph outputs are
+not redacted. Runtime context is not persisted by the adapter, but upstream
+passes it to checkpointers in runtime config, and a node error message can be
+serialized into pending writes by checkpointers.
+See the [diagnostic boundary and limits](configuration.md#runtime-context-diagnostic-boundary).
+
+## Existing-app composition (Experimental)
+
+Keep your existing `azure.functions.FunctionApp` and attach a native HTTP
+Blueprint. Do not pass `langgraph_app.function_app` to `register_functions`:
+Azure's SDK rejects a FunctionApp as a child. Do not export both FunctionApps;
+the Python worker requires exactly one top-level application instance.
+
+```python
+import azure.functions as func
+from azure_functions_langgraph import LangGraphApp
+from my_graph import graph  # your existing compiled graph
+
+app = func.FunctionApp()
+
+
+@app.route(route="existing", methods=["GET"])
+def existing_http(req: func.HttpRequest) -> func.HttpResponse:
+    return func.HttpResponse("existing")
+
+
+langgraph_app = LangGraphApp()
+langgraph_app.register(graph, "agent")
+app.register_functions(langgraph_app.to_blueprint())
+```
+
+The [runnable example](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/existing_function_app)
+adds the unchanged official basic LangGraph graph next to an existing HTTP and
+timer trigger. The timer is ordinary application code, not a new adapter trigger.
+
+### Registration timing and ownership
+
+1. Configure the adapter and register **all** graphs before calling
+   `to_blueprint()`. It runs the same topology checks as `.function_app` before
+   creating any routes and returns a fresh Blueprint on each call.
+2. Call `app.register_functions(blueprint)` **once**, during module import and
+   before host indexing. Existing app decorators can run before or after that
+   call, provided they also finish before indexing and do not conflict.
+3. Late graph registrations, whether before or after `register_functions`, do
+   **not** add routes to a previously exported Blueprint or parent app. Azure
+   registration copies the current set of builders; it is not a live mount.
+   Rebuild the application from scratch after changing graph registrations;
+   do not register another full export onto the same app.
+4. Handlers retain the adapter and its runtime dependencies. The route set is
+   captured, but the adapter is not deep-copied: for example, health details
+   reads its live registry. Do not mutate configuration after export. The
+   standalone `.function_app` cache and its invalidation behavior are unchanged.
+
+This initial Blueprint API supports **native classic HTTP only**, including
+sync/async invocation, buffered SSE, state and health/readiness. Configured
+`platform_compat`, `async_runs="durable"` or Service Bus registrations raise
+`ValueError` rather than being dropped. This does not expand Platform, Durable,
+Service Bus or true-streaming hosting support.
+
+### Non-native composition decision table
+
+The restriction applies to the **adapter being exported**, not to unrelated
+triggers already owned by the receiving app. A native-only adapter can be
+attached to an existing `FunctionApp` or `azure.durable_functions.DFApp` with
+HTTP, timer or Service Bus triggers. A DFApp receiver does **not** enable
+Durable export from the adapter.
+
+| Adapter configuration | Standalone `.function_app` | Existing `FunctionApp` | Existing `Blueprint` | Existing `DFApp` |
+| --- | --- | --- | --- | --- |
+| Native classic HTTP only | FunctionApp | Attach `to_blueprint()` | No direct child registration; see staging below | Attach native `to_blueprint()` |
+| `platform_compat=True` | FunctionApp with native + Platform routes | Export rejected | Export rejected | Export rejected |
+| `async_runs="durable"` | DFApp with native + lifecycle HTTP routes, orchestrator and activity; requires `durable` extra | Export rejected | Export rejected | Export rejected |
+| Any `register_service_bus(...)` | FunctionApp with queue/subscription trigger and native health routes | Export rejected | Export rejected | Export rejected |
+| Any combination of the three non-native modes | Standalone construction subject to existing topology/configuration checks | Export rejected | Export rejected | Export rejected |
+
+Service Bus rejection includes queue and topic/subscription bindings, sessions,
+session-exclusive registrations and adapters with no HTTP graph registrations.
+Native `async_mode=True` invocation is **not** Durable lifecycle mode and remains
+within native export support. The standalone column describes the existing app
+factory, not certification of every combined topology or deployed lifecycle.
+
+An `azure.functions.Blueprint` is a decorator container, not an application
+with `register_functions`. Stage your own triggers on it and register that
+Blueprint and the adapter's native Blueprint separately on the one top-level
+FunctionApp/DFApp. Do not copy private builders to nest Blueprints. Passing
+the adapter's standalone FunctionApp or DFApp as a child is also rejected by
+the SDK; it is not a workaround for non-native export restrictions.
+
+**Failure and partial-registration boundary:**
+
+- `parent.register_functions(adapter.to_blueprint())` evaluates the export
+  first. A configured non-native surface raises `ValueError` before any child
+  reaches the parent. No native subset is exported, and existing parent
+  functions/bindings remain unchanged. This rejection does not require a
+  Service Bus connection, Durable backend or the Durable SDK extra.
+- Successful export is not a transactional mount. Azure SDK registration
+  appends builders without checking collisions. Duplicate function names
+  fail later at `get_functions()`/worker indexing, and that failure does not
+  roll back the appended builders. Rebuild the parent rather than retrying
+  registration on the mutated instance.
+- Duplicate HTTP method/path bindings with different function names pass SDK
+  name validation. Avoid them before registration; host routing is not
+  certified by a successful Blueprint export or SDK indexing call.
+
+These boundaries are exercised with real SDK builders in
+`tests/test_blueprint_boundaries.py`; native route/auth parity remains covered
+by `tests/test_blueprint.py`. They do not claim real-Azure trigger execution,
+broker settlement or Durable recovery. The SDK behavior follows its
+[registration and name-validation implementation](https://github.com/Azure/azure-functions-python-library/blob/dev/azure/functions/decorators/function_app.py)
+and [DFApp inheritance](https://github.com/Azure/azure-functions-durable-python/blob/dev/azure/durable_functions/decorators/durable_app.py).
+
+### Generated names and conflicts
+
+These are the same names and paths as the standalone app. Paths are relative to
+the existing host's `extensions.http.routePrefix` (`api` by default).
+
+| Function name | Method | Relative route | Included when |
+| --- | --- | --- | --- |
+| `aflg_health` | GET | `health` | Always |
+| `aflg_health_details` | GET | `health/details` | Always |
+| `aflg_health_ready` | GET | `health/ready` | Readiness checks configured |
+| `aflg_<name>_invoke` | POST | `graphs/<name>/invoke` | Each graph |
+| `aflg_<name>_stream` | POST | `graphs/<name>/stream` | `stream=True` (default) |
+| `aflg_<name>_state` | GET | `graphs/<name>/threads/{thread_id}/state` | Graph has supported state capability |
+
+Reserve both function names and overlapping method/path combinations, including
+parameterized and catch-all routes. Azure's SDK rejects duplicate function
+names at indexing; a Blueprint cannot inspect the receiving app, and this API
+does **not** detect or resolve HTTP route collisions. Do not rely on route
+registration order. Rename or remove an existing conflicting route before
+composition, or use a separate app if its public path cannot change. Health
+routes cannot currently be disabled or renamed. Multiple complete adapter
+Blueprints in one app collide on health function names even with different
+graph names; use one adapter with multiple registered graphs instead.
+
+`LangGraphApp(route_prefix=...)` changes **metadata only**: it must match
+`host.json`; it does not add a Blueprint mount prefix or avoid collisions.
+
+### Authorization and topology
+
+Adapter auth is explicit on every generated route, so the existing app's
+`http_auth_level` does not override it. Graph invoke/stream/state use a
+registration-level override when supplied, otherwise `LangGraphApp.auth_level`
+(default `FUNCTION`). Liveness uses `health_auth_level` (default `ANONYMOUS`);
+health details and readiness default to the adapter's auth level unless their
+respective overrides are set. Existing triggers keep their own auth levels.
+
+Function keys do not identify users or authorize thread ownership; the existing
+`authorize` callback still applies. Core Tools does not enforce keys by default,
+so local successful HTTP requests are not deployed-auth proof. Lock/checkpointer
+topology validation is unchanged and re-evaluated at export; it cannot validate
+unrelated application triggers that independently write the same checkpoint
+storage. Operators remain responsible for coordinating those writers.
