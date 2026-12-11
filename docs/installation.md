@@ -1,3 +1,7 @@
+---
+description: Install azure-functions-langgraph, check Python and Azure Functions prerequisites, and choose optional dependency extras for your existing graph.
+---
+
 # Installation
 
 ## Requirements

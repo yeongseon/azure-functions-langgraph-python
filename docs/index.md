@@ -1,3 +1,7 @@
+---
+description: Host existing LangGraph graphs on Azure Functions. Start with installation, a local invoke and deployment, then choose optional production features.
+---
+
 # Azure Functions LangGraph
 
 [![PyPI](https://img.shields.io/pypi/v/azure-functions-langgraph.svg)](https://pypi.org/project/azure-functions-langgraph/)
