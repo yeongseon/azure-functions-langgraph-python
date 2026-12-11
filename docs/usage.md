@@ -1,3 +1,7 @@
+---
+description: Use native LangGraph HTTP invoke, buffered stream and state endpoints, including request formats, interrupt resume, runtime context and errors.
+---
+
 # Usage Guide
 
 This guide covers all endpoints, request/response formats, and error handling.

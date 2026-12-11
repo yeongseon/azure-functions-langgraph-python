@@ -11,7 +11,7 @@ message ordering; none replaces the others.
 
 ## Deploying first? Start elsewhere
 
-This guide covers production decisions, not first deployment. To get a graph running on Azure, use [Choose a Plan](choose-a-plan.md) and [Deploy to Azure](deployment.md); the [Flex Blob reference](production-reference.md) is the verified storage-backed layout. Return here when you need a decision below. The process-local and non-fencing limits are stated once, in [Blob checkpointer single-writer assumption](#blob-checkpointer-single-writer-assumption); other sections link to it.
+This guide covers production decisions, not first deployment. To get a graph running on Azure, use [Choose a Plan](choose-a-plan.md) and [Deploy to Azure](deployment.md); the [Flex Blob reference](production-reference.md) is the verified storage-backed layout. Return here when you need a decision below. Start with the [process-local and non-fencing limits](#blob-checkpointer-single-writer-assumption); the linked backend sections cover lifecycle, recovery and guard-specific details.
 
 ## Find your decision
 
@@ -921,6 +921,19 @@ coordinate native or trigger writers, which do not use the Platform store.
 
 ### Blob checkpointer single-writer assumption
 
+**Process-local and non-fencing limits.** The default `InProcessThreadLock`,
+in-memory checkpointer and Platform `InMemoryThreadStore` keep independent state
+in each Python process, even on one Azure instance. Shared writers need shared
+checkpoint storage and a distributed lock; Platform routes also need a shared
+thread store. A distributed lock does not share thread records.
+
+A Blob marker lease and Table owner-token CAS do not atomically fence checkpoint
+writes after ownership is lost. The opt-in ownership guard reduces writes after
+*detected* loss, not the check-to-write race, and does not stop graph side effects.
+Neither locking nor recovery provides exactly-once execution. For lifecycle and
+operator recovery, see [Blob lease safety and recovery](#blob-lease-safety-and-recovery);
+for the guard's precise contract, see [Opt-in guard for Blob checkpoint writes](#opt-in-guard-for-blob-checkpoint-writes-790).
+
 Pending writes are replayed in `(task_path, task_id, write_index)` order on
 both synchronous and native async Blob reads. Legacy write blobs without
 `task_path` metadata use the empty path, preserving their task-ID/index order;
@@ -1154,7 +1167,7 @@ Two graphs that write the same checkpoint storage collide on a `thread_id` (and 
 - The lock is per thread, so it also covers every checkpoint namespace of that thread (a superset of the physical collision scope).
 - Owner-token release and `OwnershipGuardProvider` behave as before; only the `graph_name` argument handed to the backend is the scope. `AzureBlobLeaseThreadLock` therefore sees the scope in its key (marker blob `thread-locks/<scope>/<thread_id>`).
 
-Limits: this adds no storage-side fencing. The lease-loss limits described below still apply and nothing here provides exactly-once checkpoint writes. A checkpointer that does not report an identity, or two storages that alias the same data under different account/container names, are not detected.
+For storage-side exclusion limits, see [process-local and non-fencing limits](#blob-checkpointer-single-writer-assumption). A checkpointer that does not report an identity, or two storages that alias the same data under different account/container names, are not detected.
 
 > ⚠️ **Rolling deployments and mixed fleets.** The lock key changes for **every graph whose checkpointer reports an identity** (today: every graph using `AzureBlobCheckpointSaver`), even a graph that shared nothing: before, writers locked `<graph>`; now they lock `storage-<hash>`. Graphs without an identity keep their key. During a rollout, an old instance locks `<graph>` while a new instance locks `storage-<hash>`, so **previously serialized writes to the same thread can overlap** between old and new instances, including for a single graph, and old instances still do not exclude each other across graphs. For the Blob backend the marker blob also differs. Mixed old/new fleets (or a rollback) have the same exposure in reverse. Drain or pause writes for the affected threads while rolling out, or stop all old instances before starting new ones. After the rollout every instance agrees. Changing which checkpointer a graph uses later changes its scope the same way.
 
@@ -1286,29 +1299,15 @@ production incidence rate, and not Azurite evidence. See
 
 What this means for operators:
 
-- The Blob lease gives mutual exclusion for **lock acquisition** only. It is
-  not checkpoint-level fencing: there is no enforceable write exclusion for a
-  graph that outlives its lease.
-- By default the renewal-loss `WARNING` log and the local lost flag are
-  **telemetry**: they neither cancel the graph nor block its checkpoint writes.
-  Alert on them, and treat the affected thread's checkpoints as possibly forked.
-  The [opt-in guard](#opt-in-guard-for-blob-checkpoint-writes-790) turns the lost
-  flag into a rejection of later checkpoint writes, which narrows that exposure
-  but does not close it.
-- Drain graph execution and checkpoint writes before calling `close()`;
-  closing the lock does not cancel them (see above).
-- Do not describe the Blob-lease and Blob-checkpointer combination as a
-  universal single-writer guarantee.
+- Apply the [process-local and non-fencing limits](#blob-checkpointer-single-writer-assumption)
+  and the [drain/recovery procedure](#blob-lease-safety-and-recovery) above.
 - **Decision
   ([DESIGN.md, section 15](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/DESIGN.md#15-blob-stale-writer-decision-record-765),
   #791).** Lease renewal stays. A storage-level fence is deferred, not rejected:
   no design reviewed so far enforces it at bounded cost without a new storage
   protocol. The mitigation (#790) is the opt-in guard described in
   [Opt-in guard for Blob checkpoint writes](#opt-in-guard-for-blob-checkpoint-writes-790):
-  it rejects Blob checkpoint writes after the lock has *detected* loss. It is
-  off by default and it is not fencing: detection lags, a check can pass just
-  before an upload, and nothing stops the stale graph or its side effects
-  outside the checkpoint store.
+  see that section for its default-off behavior and detection/write-race limits.
 - **Alerting.** The lock logs lease-state changes at `WARNING` on the logger
   `azure_functions_langgraph.locks.azure_blob`. "Transient failure renewing
   Azure Blob lease ..." is an early sign: the lease is not yet considered lost.
@@ -1373,7 +1372,7 @@ with the lock; drain graph work before closing the lock and then its clients.
 
 **Safety guard — `AZFUNC_LANGGRAPH_LOCK_BACKEND`.** In multi-instance environments, set this environment variable to `distributed` (or any non-empty value other than `inprocess`). When the value indicates a distributed backend is required and `thread_lock` resolves to the default `InProcessThreadLock`, `LangGraphApp.__post_init__` raises `RuntimeError` at construction — turning a silent-race deployment mistake into a fail-fast startup error. Set the value to `inprocess` (or leave it unset) in single-instance environments; the guard passes for any wired custom backend regardless of the environment value. The same rule is re-evaluated when `app.function_app` is built, so a lock or variable changed after construction is still caught; see [Topology validation](#topology-validation-880).
 
-**Safety guard — `AZFUNC_LANGGRAPH_THREAD_STORE` (platform-compat).** The thread *store* has the same scale-out footgun as the lock: when `platform_compat=True` and no store is supplied, `LangGraphApp` defaults to the per-instance `InMemoryThreadStore`, so on Azure scale-out (Consumption / Elastic Premium) each worker keeps its own threads and state diverges across instances. Two layered guards mirror the lock-backend precedent:
+**Safety guard — `AZFUNC_LANGGRAPH_THREAD_STORE` (platform-compat).** With `platform_compat=True`, apply the [process-local storage limits](#blob-checkpointer-single-writer-assumption). Two layered guards mirror the lock-backend precedent:
 
 - **Warn by default on Azure.** When the process looks Azure-hosted (the host sets `WEBSITE_INSTANCE_ID` / `WEBSITE_SITE_NAME`) and the final configured store is still the in-memory default, building `app.function_app` emits a `RuntimeWarning` pointing at `AzureTableThreadStore`. Local development (`func start`, where those markers are absent) stays warning-free.
 - **Fail-fast when declared.** Set `AZFUNC_LANGGRAPH_THREAD_STORE=distributed` (or any non-empty value other than `inmemory`) in Function App settings. Validation runs when `app.function_app` is built, after the public `app.thread_store` setter can supply the production store, and raises before routes can be served if the final configured store is still `InMemoryThreadStore`. Since 0.13.0 (#742) the check is also triggered by `AZFUNC_LANGGRAPH_LOCK_BACKEND` set to any non-empty value other than `inprocess` (for example `distributed`), even when a distributed `thread_lock` is already wired, because a distributed lock does not share Platform thread records; before 0.13.0 only `AZFUNC_LANGGRAPH_THREAD_STORE` triggered it. It applies only with `platform_compat=True`.
@@ -1651,9 +1650,9 @@ thread. A thread that reads `busy` on either read is refused with `409`.
   sharing one checkpoint namespace do not automatically share a lock key.
 
 Direct checkpointer writes, maintenance jobs and external graph callers must
-join the same exclusion scheme or run only while writers are quiesced. Neither
-store-owner tokens nor Blob marker leases atomically fence checkpoint writes
-after lease loss. Preserve the cancellation/drain warnings above.
+join the same exclusion scheme or run only while writers are quiesced. Apply the
+[non-fencing limits](#blob-checkpointer-single-writer-assumption) and
+[cancellation/drain procedure](#blob-lease-safety-and-recovery).
 
 ### Platform run-lock recovery
 

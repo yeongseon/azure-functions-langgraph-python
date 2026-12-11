@@ -1,3 +1,7 @@
+---
+description: Python API reference for LangGraphApp registration, streaming authorization, checkpoint backends, thread stores, locks and lifecycle observers.
+---
+
 # API Reference
 
 ## LangGraphApp

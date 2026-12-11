@@ -1,33 +1,35 @@
 # Troubleshooting
 
+Find the heading matching your symptom. For each issue, check the cause and
+verification before applying the resolution. The detailed native-invocation and
+storage walkthroughs below retain their recorded responses and evidence limits.
+
 ## Common issues
 
 ### ImportError: LangGraphApp requires 'azure-functions' and 'langgraph'
 
-This error occurs when `azure-functions` or `langgraph` is not installed in your environment.
+**Symptom:** Importing the adapter raises the error in this heading.
 
-**Fix:**
+**Cause:** `azure-functions` or `langgraph` is missing from the environment used by the host.
 
-```bash
-pip install azure-functions langgraph
-```
+**Verification:** Check the active environment against the [installation requirements](installation.md#requirements), then retry the import in that same environment.
 
-Or install everything at once:
+**Resolution:** Follow [Installation](installation.md) in the host's environment rather than installing into a different Python environment.
 
-```bash
-pip install azure-functions-langgraph
-```
+**References:** [Quickstart prerequisites](getting-started.md#prerequisites).
 
 ### TypeError: Graph must have an invoke() method
 
-This error occurs when the object passed to `register()` does not satisfy the `InvocableGraph` protocol. The object must have an `invoke(input, config)` method.
+**Symptom:** `register()` rejects the supplied graph object.
 
 **Common causes:**
 
 - Passing an uncompiled `StateGraph` instead of calling `.compile()` first
 - Passing a plain function instead of a compiled graph object
 
-**Fix:**
+**Verification:** Inspect the object passed to `register()`, not just the builder used to create it. It must expose `invoke(input, config)`.
+
+**Resolution:**
 
 ```python
 # Wrong — passing uncompiled graph
@@ -40,30 +42,54 @@ graph = builder.compile()
 app.register(graph=graph, name="agent")
 ```
 
+**References:** [Graph registration API](api.md#langgraphapp).
+
 ### ValueError: Graph 'name' is already registered
 
-Each graph name must be unique within a `LangGraphApp` instance.
+**Symptom:** A registration raises the duplicate-name error.
 
-**Fix:** Use distinct names for each graph:
+**Cause:** Each graph name must be unique within a `LangGraphApp` instance.
+
+**Verification:** Check earlier `register()` calls on the same app for the name in the error.
+
+**Resolution:** Use distinct names for each graph:
 
 ```python
 app.register(graph=graph_a, name="agent_a")
 app.register(graph=graph_b, name="agent_b")
 ```
 
+**References:** [Graph registration API](api.md#langgraphapp).
+
 ### 501: Graph does not support streaming
 
-The stream endpoint returns 501 when the registered graph does not have a `stream()` method. This happens with invoke-only graph implementations.
+**Symptom:** The stream endpoint returns HTTP 501.
 
-**Fix:** Ensure your graph has both `invoke()` and `stream()` methods. All standard LangGraph `CompiledStateGraph` objects support both.
+**Cause:** The registered graph does not have a `stream()` method, as with invoke-only graph implementations.
+
+**Verification:** Inspect the registered object's streaming methods and the selected transport.
+
+**Resolution:** Use the invoke endpoint for an invoke-only graph, or register a graph supporting the requested streaming method.
+
+**References:** [Native HTTP usage](usage.md#endpoints-overview).
 
 ### Streaming responses arrive all at once
 
-This is expected for `LangGraphApp`, whose classic routes buffer all chunks before returning one SSE-formatted response. For incremental arrival, install `azure-functions-langgraph[streaming]` and deploy a separate `StreamingLangGraphApp`; its FastAPI/ASGI transport cannot be mixed with classic routes in one function app.
+**Symptom:** SSE chunks arrive together instead of incrementally.
+
+**Cause:** `LangGraphApp` classic routes buffer all chunks before returning one SSE-formatted response.
+
+**Verification:** Check whether the app uses `LangGraphApp` or the separate experimental `StreamingLangGraphApp` transport.
+
+**Resolution:** Keep classic routes when buffering is acceptable. For incremental arrival, follow the separate transport's setup; do not mix it with classic routes in one function app.
+
+**References:** [Streaming behavior](production-guide.md#streaming-behavior).
 
 ### 422: Validation error
 
-Request body does not match the expected schema.
+**Symptom:** The endpoint returns HTTP 422 with validation details.
+
+**Cause:** The request body does not match the expected schema.
 
 **Common causes:**
 
@@ -79,7 +105,9 @@ Request body does not match the expected schema.
 For `interrupt()` answers, use the [explicit resume command](usage.md#resuming-interrupts),
 not an `input` dictionary containing a key named `resume`.
 
-**Fix:** Ensure your request matches the expected format:
+**Verification:** Read the response's validation details to identify the rejected field. Compare the selected endpoint and registration with [native JSON inputs and outputs](usage.md#native-json-inputs-and-outputs); non-dictionary input requires its explicit opt-in.
+
+**Resolution:** Ensure your request matches the expected format for that graph:
 
 ```json
 {
@@ -88,11 +116,19 @@ not an `input` dictionary containing a key named `resume`.
 }
 ```
 
+**References:** [Native invocation walkthrough](#no-credentials-native-invocation-troubleshooting).
+
 ### 400: Invalid JSON body
 
-The request body is not valid JSON.
+**Symptom:** HTTP 400 reports an invalid JSON body.
 
-**Fix:** Ensure your request includes `Content-Type: application/json` header and the body is valid JSON.
+**Cause:** The request body is not valid JSON.
+
+**Verification:** Check JSON syntax in the body actually sent, including shell quoting; distinguish this error from configuration admission below.
+
+**Resolution:** Send valid JSON with the `Content-Type: application/json` header.
+
+**References:** [Baseline valid invocation](#step-1-baseline-valid-invocation-200-ok).
 
 ### 400: Native client configuration is rejected
 

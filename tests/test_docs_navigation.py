@@ -135,6 +135,22 @@ def test_newcomer_progression_and_maintainer_separation() -> None:
             assert top == "Maintainers", target
     in_maint = {t for top, t in leaves if top == "Maintainers"}
     assert MAINTAINER_PAGES <= in_maint
+    reference = next(entry["Reference"] for entry in nav if "Reference" in entry)
+    platform = next(
+        entry["Platform compatibility (optional, experimental)"]
+        for entry in reference
+        if "Platform compatibility (optional, experimental)" in entry
+    )
+    assert platform == [
+        {"Adapter Reference & Migration": "adapter-reference.md"},
+        {
+            "Platform SDK Example": (
+                "https://github.com/yeongseon/azure-functions-langgraph-python"
+                "/tree/main/examples/platform_compat_sdk"
+            )
+        },
+    ]
+    assert {"Native HTTP Usage": "usage.md"} in reference
 
 
 def test_examples_nav_has_learning_tiers() -> None:
