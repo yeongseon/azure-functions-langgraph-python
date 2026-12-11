@@ -42,7 +42,6 @@ nav:
       - Configuration: configuration.md
       - Native HTTP Usage: usage.md
       - Upstream Compatibility: upstream-compatibility.md
-      - Adapter Reference & Migration: adapter-reference.md
       - Cosmos Credential Migration: cosmos-migration.md
       - API Boundary & Migration Policy: api-boundary.md
       - Public API Inventory: api-inventory.md
@@ -52,7 +51,9 @@ nav:
       - Release Status (PyPI): release-status.md
       - Changelog: changelog.md
       - Roadmap: roadmap.md
-      - Optional Platform SDK (experimental): https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
+      - Platform compatibility (optional, experimental):
+          - Adapter Reference & Migration: adapter-reference.md
+          - Platform SDK Example: https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/platform_compat_sdk
   - Troubleshooting:
       - Troubleshooting: troubleshooting.md
       - FAQ: faq.md
