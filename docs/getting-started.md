@@ -1,3 +1,7 @@
+---
+description: Register a LangGraph graph in an Azure Functions Python project, run it locally, and verify the native HTTP invoke response.
+---
+
 # Quickstart
 
 This guide walks you through deploying a LangGraph agent as Azure Functions HTTP endpoints in under 5 minutes.
