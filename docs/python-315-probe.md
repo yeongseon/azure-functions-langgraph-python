@@ -183,9 +183,15 @@ minimum/latest lanes and SDK legacy/maximum lanes preserve existing coverage.
 Configured CI axes are not evidence that this local run exercised those axes.
 
 The December 3 evidence still does not establish end-to-end 3.15 compatibility.
-No experimental 3.15 CI lane is added: the adapter and companion reject the
-interpreter, and a dependency-complete runtime probe is still blocked on this
-image. Existing informational 3.14 Azure SDK compatibility coverage is retained,
+The maintainer approved an experimental, free-runner-only diagnostic lane
+(`.github/workflows/python-315-probe.yml`). It runs weekly and on manual
+dispatch on a GitHub-hosted `ubuntu-24.04` runner (glibc 2.39, which accepts the
+`orjson` wheel that the December 3 image could not use), is not part of the
+required checks, and uses no secrets. It first confirms that a normal
+installation is still rejected by `Requires-Python`, then installs with
+`--ignore-requires-python` and runs the unit suite for diagnosis only. Its
+results are not support evidence and do not change the declared range.
+Existing informational 3.14 Azure SDK compatibility coverage is retained,
 not repurposed as 3.15 evidence. Before expanding support, obtain a
 dependency-complete candidate install on a named interpreter/image/toolchain;
 run source and installed-wheel native invoke/stream/state, real OpenAPI and SDK

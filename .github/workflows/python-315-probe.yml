@@ -1,0 +1,100 @@
+name: Python 3.15 Install Probe
+
+# Optional, advisory diagnostic lane (#1014). It is deliberately NOT part of
+# ci-required and is never triggered by pull requests. The declared support
+# range stays >=3.11,<3.15; nothing here is evidence of Python 3.15 support or
+# of Azure Functions host compatibility. It runs only on a free GitHub-hosted
+# runner and uses no secrets.
+#
+# Two questions, kept apart so a result cannot be misread:
+#   1. Does the published metadata still reject 3.15 (the retained boundary)?
+#   2. With Requires-Python ignored purely for diagnosis, does a complete
+#      dependency installation exist, and what does the unit suite do?
+# Revisit the support range only when the second question is answered by a
+# normal installation without ignoring metadata. See docs/python-315-probe.md.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-315-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe (CPython 3.15, ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Record the environment
+        run: |
+          {
+            echo "### Python 3.15 install probe"
+            echo
+            echo "Diagnostic only. The declared range is unchanged and this is not a support claim."
+            echo
+            echo '```'
+            python --version
+            python -m pip --version
+            ldd --version | head -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm the declared range still rejects 3.15
+        run: |
+          python -m pip install --upgrade pip
+          if python -m pip install . > install-normal.log 2>&1; then
+            echo "A normal installation on 3.15 now succeeds; review the declared range and this lane." >&2
+            echo "Normal installation on 3.15: SUCCEEDED (review the declared range)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          grep -F "requires a different Python" install-normal.log
+          echo "Normal installation on 3.15: rejected by Requires-Python, as declared." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnostic installation with Requires-Python ignored
+        run: |
+          set -o pipefail
+          python -m pip install --ignore-requires-python -e ".[dev]" 2>&1 | tee install-diagnostic.log
+
+      - name: Run the unit suite (diagnostic)
+        run: |
+          set +e
+          python -m pytest tests/ --no-cov -q -p no:cacheprovider > pytest-diagnostic.log 2>&1
+          status=$?
+          set -e
+          {
+            echo
+            echo "Unit suite on 3.15 (diagnostic, metadata ignored):"
+            echo '```'
+            tail -n 5 pytest-diagnostic.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-315-probe-logs
+          path: |
+            install-normal.log
+            install-diagnostic.log
+            pytest-diagnostic.log
+          if-no-files-found: ignore
+          retention-days: 14
