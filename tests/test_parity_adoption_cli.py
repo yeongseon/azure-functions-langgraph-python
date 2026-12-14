@@ -61,7 +61,7 @@ def test_repeated_evidence_invalidates_only_selected_output(
     with pytest.raises(ModuleNotFoundError):
         runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
     # Then only the output of this invocation is invalidated.
-    assert overridden.read_text() == "unrelated report"
+    assert overridden.read_text(encoding="utf-8") == "unrelated report"
     assert not selected.exists()
 
 
@@ -80,7 +80,7 @@ def test_handler_missing_evidence_value_is_usage_error_without_deletion(
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_examples.py"), run_name="__main__")
     assert failure.value.code == 2
-    assert path.read_text() == "unrelated report"
+    assert path.read_text(encoding="utf-8") == "unrelated report"
 
 
 def test_invalid_port_with_repeated_evidence_preserves_every_report(
@@ -109,7 +109,10 @@ def test_invalid_port_with_repeated_evidence_preserves_every_report(
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
     assert failure.value.code == 2
-    assert [path.read_text() for path in paths] == ["previous report", "previous report"]
+    assert [path.read_text(encoding="utf-8") for path in paths] == [
+        "previous report",
+        "previous report",
+    ]
 
 
 @pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
@@ -130,7 +133,7 @@ def test_invalid_evidence_path_is_usage_error_without_deletion(
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
     assert failure.value.code == 2
-    assert path.read_text() == "previous report"
+    assert path.read_text(encoding="utf-8") == "previous report"
 
 
 def test_host_cleanup_failure_cannot_publish_passing_evidence(
@@ -207,7 +210,7 @@ def test_out_of_range_port_preserves_previous_evidence(
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
     assert failure.value.code == 2
-    assert path.read_text() == "previous report"
+    assert path.read_text(encoding="utf-8") == "previous report"
 
 
 @pytest.mark.parametrize(
@@ -230,4 +233,4 @@ def test_unsupported_handler_mode_is_usage_error(
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_examples.py"), run_name="__main__")
     assert failure.value.code == 2
-    assert path.read_text() == "previous report"
+    assert path.read_text(encoding="utf-8") == "previous report"

@@ -241,7 +241,7 @@ def test_missing_transport_evidence_is_blocked(
     assert report.manifest_report(tmp_path, (streaming.EXAMPLE,), True, dependencies=lane) is (
         filename is None
     )
-    result = json.loads((tmp_path / "parity-summary.json").read_text())
+    result = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     case = next(row for row in result["cases"] if row["id"] == "streaming-updates")
     assert case["status"] == (
         "local-host verified" if filename is None and lane == "current" else "blocked"

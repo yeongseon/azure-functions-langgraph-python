@@ -105,7 +105,7 @@ def validation_schema() -> JsonValue:
     resource = files("azure_functions_validation").joinpath("schemas")
     raw = resource.joinpath("endpoint.schema.json").read_bytes()
     assert sha256(raw).hexdigest() == _VALIDATION_SCHEMA_SHA256
-    assert resource.joinpath("endpoint.schema.sha256").read_text().split() == [
+    assert resource.joinpath("endpoint.schema.sha256").read_text(encoding="utf-8").split() == [
         _VALIDATION_SCHEMA_SHA256,
         "endpoint.schema.json",
     ]

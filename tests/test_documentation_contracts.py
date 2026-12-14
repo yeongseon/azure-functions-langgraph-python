@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_configuration_lists_every_public_runtime_limit() -> None:
     # Given: the canonical constructor documentation
-    configuration = (ROOT / "docs" / "configuration.md").read_text()
+    configuration = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
 
     # When: the documented options are inspected
     documented_limits = {
@@ -30,7 +30,7 @@ def test_configuration_lists_every_public_runtime_limit() -> None:
 
 def test_getting_started_uses_minimal_health_response() -> None:
     # Given: the health example from the getting-started guide
-    guide = (ROOT / "docs" / "getting-started.md").read_text()
+    guide = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
     health_example = guide.split("**Check health:**", 1)[1].split("## Next steps", 1)[0]
 
     # When: the example response is inspected
@@ -52,14 +52,14 @@ def test_streaming_guides_name_the_current_transports() -> None:
     ]
 
     for guide in guides:
-        text = guide.read_text()
+        text = guide.read_text(encoding="utf-8")
         assert "StreamingLangGraphApp" in text
         assert "tracked separately under umbrella issue #339" not in text
 
 
 def test_roadmap_records_the_flex_lane_scope_without_overclaiming() -> None:
-    roadmap = (ROOT / "docs" / "roadmap.md").read_text()
-    compatibility = (ROOT / "COMPATIBILITY.md").read_text()
+    roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
+    compatibility = (ROOT / "COMPATIBILITY.md").read_text(encoding="utf-8")
 
     assert "[#350]" in roadmap
     assert "is closed" in roadmap

@@ -4,10 +4,12 @@ import re
 
 def test_reference_command_contracts() -> None:
     root = Path(__file__).resolve().parents[1]
-    page = (root / "docs/production-reference.md").read_text()
-    template = (root / "infra/flex.bicep").read_text()
-    harness = (root / "tests/e2e_reference/test_reference.py").read_text()
-    example = (root / "examples/production_persistent_agent/function_app.py").read_text()
+    page = (root / "docs/production-reference.md").read_text(encoding="utf-8")
+    template = (root / "infra/flex.bicep").read_text(encoding="utf-8")
+    harness = (root / "tests/e2e_reference/test_reference.py").read_text(encoding="utf-8")
+    example = (root / "examples/production_persistent_agent/function_app.py").read_text(
+        encoding="utf-8"
+    )
     for parameter in (
         "functionAppName",
         "storageName",

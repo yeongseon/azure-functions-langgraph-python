@@ -155,7 +155,7 @@ def test_manifest_does_not_promote_history_or_missing_host_evidence(
     directory.mkdir()
     (directory / "parity.json").write_text(parity.run(directory.name).model_dump_json())
     complete = manifest_report(tmp_path, (directory.name,), True)
-    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    report = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     assert complete is False
     assert len(report["cases"]) == 7
     assert all(
@@ -177,7 +177,7 @@ def test_summary_labels_fake_lane_and_leaves_other_cases_unverified(
     (directory / "parity.json").write_text(evidence.model_dump_json())
     lane = "minimum" if evidence.environment["langgraph"] == "1.0.0" else "current"
     assert manifest_report(tmp_path, (directory.name,), False, dependencies=lane)
-    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    report = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     statuses = {row["id"]: row["status"] for row in report["cases"]}
     assert statuses["calculator-tools"] == "substituted-partial"
     assert statuses["basic-stategraph"] == "unverified"
@@ -234,7 +234,7 @@ def test_certification_distinguishes_changed_state_through_registered_handlers(
             runner.certify(config)
     else:
         runner.certify(config)
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     assert summary["selected_evidence_complete"] is (not corrupted)
     assert summary["cases"][0]["status"] == ("blocked" if corrupted else "baseline-only")
     assert (tmp_path / "official_langgraph_basic/installed-versions.txt").exists()
@@ -261,7 +261,9 @@ def test_graph_logic_change_is_rejected_before_execution(
 ) -> None:
     directory = tmp_path / "examples/official_langgraph_basic"
     directory.mkdir(parents=True)
-    original = (ROOT / "examples/official_langgraph_basic/upstream_graph.py").read_text()
+    original = (ROOT / "examples/official_langgraph_basic/upstream_graph.py").read_text(
+        encoding="utf-8"
+    )
     (directory / "upstream_graph.py").write_text(
         original.replace('"extra_field": 10', '"extra_field": 11')
     )
@@ -294,7 +296,7 @@ def test_failed_rerun_cannot_reuse_previous_evidence(
     )
     with pytest.raises(RuntimeError, match="installation unavailable"):
         runner.certify(config)
-    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    report = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     assert report["selected_evidence_complete"] is False
     assert report["cases"][0]["status"] == "blocked"
 
@@ -321,7 +323,7 @@ def test_incompatible_calculator_import_is_blocked_not_verified(
     (directory / "parity.json").write_text(evidence.model_dump_json())
     lane = "minimum" if evidence.environment["langgraph"] == "1.0.0" else "current"
     complete = manifest_report(tmp_path, (directory.name,), False, dependencies=lane)
-    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    report = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     # Then blocked evidence retains its reason and cannot count as a pass.
     assert evidence.outcome == "blocked"
     assert evidence.comparisons == {"complete": False}
@@ -395,7 +397,7 @@ def test_selected_roster_rejects_incomplete_or_drifted_evidence(
         (directory / "parity.json").write_text(json.dumps(data))
 
     assert manifest_report(tmp_path, examples, False) is False
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     assert summary["selected_evidence_complete"] is False
 
 
@@ -455,7 +457,7 @@ def test_only_exact_minimum_streaming_probe_can_be_a_non_gating_blocker(
     )
 
     assert complete is (mutation is None)
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     row = next(case for case in summary["cases"] if case["id"] == "streaming-updates")
     assert row["status"] == "blocked"
     assert bool(row["evidence"]) is (mutation is None)
@@ -484,7 +486,7 @@ def test_selected_case_removed_from_manifest_and_evidence_fails(
 def test_unselected_resume_is_unverified(tmp_path: Path) -> None:
     manifest_report(tmp_path, ("official_langgraph_basic",), False)
 
-    report = json.loads((tmp_path / "parity-summary.json").read_text())
+    report = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     row = next(case for case in report["cases"] if case["id"] == "interrupt-resume")
     assert row["status"] == "unverified"
     assert row["evidence"] == []

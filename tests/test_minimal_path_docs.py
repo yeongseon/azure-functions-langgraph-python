@@ -10,10 +10,10 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-README = (ROOT / "README.md").read_text()
-TUTORIAL = (ROOT / "docs" / "tutorial-5-min.md").read_text()
-DEPLOYMENT = (ROOT / "docs" / "deployment.md").read_text()
-CHOOSE = (ROOT / "docs" / "choose-a-plan.md").read_text()
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+TUTORIAL = (ROOT / "docs" / "tutorial-5-min.md").read_text(encoding="utf-8")
+DEPLOYMENT = (ROOT / "docs" / "deployment.md").read_text(encoding="utf-8")
+CHOOSE = (ROOT / "docs" / "choose-a-plan.md").read_text(encoding="utf-8")
 FENCE = re.compile(r"```bash\n(.*?)```", re.S)
 
 
@@ -115,7 +115,7 @@ def test_added_cross_doc_links_and_anchors_resolve() -> None:
         for target, anchor in re.findall(r"\]\(([a-z0-9_-]+\.md)#([^)]+)\)", text):
             page = docs / target
             assert page.is_file(), (source, target)
-            assert anchor in _anchors(page.read_text()), (source, target, anchor)
+            assert anchor in _anchors(page.read_text(encoding="utf-8")), (source, target, anchor)
         for anchor in re.findall(r"\]\(#([^)]+)\)", text):
             assert anchor in _anchors(text), (source, anchor)
     for target in re.findall(r"\]\((docs/[a-z0-9_-]+\.md)\)", README):
@@ -124,7 +124,7 @@ def test_added_cross_doc_links_and_anchors_resolve() -> None:
 
 def test_publish_excludes_the_local_virtual_environment() -> None:
     # Given: the tutorial app's publish metadata
-    funcignore = (ROOT / "examples" / "simple_agent" / ".funcignore").read_text()
+    funcignore = (ROOT / "examples" / "simple_agent" / ".funcignore").read_text(encoding="utf-8")
 
     # Then: a virtual environment created inside the example is not uploaded
     assert [line.strip() for line in funcignore.splitlines() if line.strip()] == [".venv/"]

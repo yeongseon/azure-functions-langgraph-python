@@ -130,7 +130,7 @@ def test_readme_see_it_working_matches_registered_simple_agent() -> None:
             name=GRAPH_NAME,
         )
     )
-    readme = ROOT_README.read_text()
+    readme = ROOT_README.read_text(encoding="utf-8")
     transcript = readme.split("### See it working", 1)[1].split("### Recommended learning path", 1)[
         0
     ]

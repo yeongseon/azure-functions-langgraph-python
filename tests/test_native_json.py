@@ -249,7 +249,9 @@ async def test_native_json_floor_rejects_explicit_unsupported_version(
 
 def test_native_openapi_key_exclusivity_matches_fixture() -> None:
     schema = NativeJsonInvokeRequest.model_json_schema()
-    fixture = json.loads((Path(__file__).parent / "fixtures/native_json_invoke.json").read_text())
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures/native_json_invoke.json").read_text(encoding="utf-8")
+    )
     assert [
         {"required": branch["required"], "not": branch["not"]} for branch in schema["oneOf"]
     ] == fixture

@@ -58,7 +58,7 @@ LINKERS = (
 
 
 def _section() -> str:
-    text = TROUBLESHOOTING.read_text()
+    text = TROUBLESHOOTING.read_text(encoding="utf-8")
     start = text.index(HEADING)
     nxt = re.search(r"^## ", text[start + len(HEADING) :], re.MULTILINE)
     end = start + len(HEADING) + nxt.start() if nxt else len(text)
@@ -66,7 +66,7 @@ def _section() -> str:
 
 
 def test_section_exists_with_exact_heading_and_anchor() -> None:
-    assert HEADING + "\n" in TROUBLESHOOTING.read_text()
+    assert HEADING + "\n" in TROUBLESHOOTING.read_text(encoding="utf-8")
     assert ANCHOR in _anchors(TROUBLESHOOTING)
 
 
@@ -86,7 +86,7 @@ def test_section_documents_scope_limits_and_validation() -> None:
 
 @pytest.mark.parametrize(("page", "link"), LINKERS)
 def test_pages_link_to_the_section(page: Path, link: str) -> None:
-    assert link in page.read_text()
+    assert link in page.read_text(encoding="utf-8")
 
 
 class _DummyLock:

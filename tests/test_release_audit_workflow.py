@@ -15,7 +15,7 @@ PUBLISH = ROOT / ".github" / "workflows" / "publish.yml"
 
 
 def load() -> dict[str, Any]:
-    return cast("dict[str, Any]", yaml.safe_load(WORKFLOW.read_text()))
+    return cast("dict[str, Any]", yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
 
 
 def triggers(doc: dict[str, Any]) -> dict[str, Any]:
@@ -25,7 +25,7 @@ def triggers(doc: dict[str, Any]) -> dict[str, Any]:
 
 def test_permissions_are_read_only_and_no_secrets() -> None:
     # Given: the workflow text and document.
-    text = WORKFLOW.read_text()
+    text = WORKFLOW.read_text(encoding="utf-8")
     doc = load()
     # Then: only read scopes exist at every level, and no secret is referenced.
     assert doc["permissions"] == {"contents": "read", "actions": "read"}
@@ -47,12 +47,12 @@ def test_runs_on_pull_request_after_publish_and_on_a_schedule() -> None:
     assert on["workflow_run"] == {"workflows": ["Publish to PyPI"], "types": ["completed"]}
     assert "schedule" in on and "workflow_dispatch" in on
     # And: the publish workflow really carries that name.
-    assert yaml.safe_load(PUBLISH.read_text())["name"] == "Publish to PyPI"
+    assert yaml.safe_load(PUBLISH.read_text(encoding="utf-8"))["name"] == "Publish to PyPI"
 
 
 def test_workflow_cannot_publish_tag_or_edit_releases() -> None:
     # Given: every command in the workflow.
-    text = WORKFLOW.read_text()
+    text = WORKFLOW.read_text(encoding="utf-8")
     # Then: nothing publishes, tags, pushes or calls a mutating API.
     forbidden = (
         r"gh release (create|edit|delete|upload)",
@@ -72,7 +72,7 @@ def test_workflow_cannot_publish_tag_or_edit_releases() -> None:
 
 def test_actions_are_pinned_to_full_commit_shas() -> None:
     # Given: every external action reference.
-    refs = re.findall(r"uses:\s*(\S+)(?:\s+#\s*(\S+))?", WORKFLOW.read_text())
+    refs = re.findall(r"uses:\s*(\S+)(?:\s+#\s*(\S+))?", WORKFLOW.read_text(encoding="utf-8"))
     # Then: each is a 40-hex SHA with a version comment.
     assert refs
     for ref, comment in refs:

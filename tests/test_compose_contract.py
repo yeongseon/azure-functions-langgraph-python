@@ -22,7 +22,9 @@ COMPOSE_FILES = ["docker-compose.azurite.yml", "docker-compose.cosmos.yml"]
 
 @pytest.mark.parametrize("compose_file", COMPOSE_FILES)
 def test_emulator_ports_are_published_on_loopback_only(compose_file: str) -> None:
-    compose = cast(dict[str, Any], yaml.safe_load((ROOT / compose_file).read_text()))
+    compose = cast(
+        dict[str, Any], yaml.safe_load((ROOT / compose_file).read_text(encoding="utf-8"))
+    )
     ports = [port for service in compose["services"].values() for port in service.get("ports", [])]
 
     assert ports, f"{compose_file} publishes no ports"
@@ -30,7 +32,7 @@ def test_emulator_ports_are_published_on_loopback_only(compose_file: str) -> Non
 
 
 def test_makefile_only_touches_the_compose_project_the_run_started() -> None:
-    makefile = (ROOT / "Makefile").read_text().replace("\\\n", " ")
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
     calls = [shlex.split(call) for call in re.findall(r"docker compose ([^;'\n]+)", makefile)]
     names = re.findall(r'\bp="([^"]*)"', makefile)
 

@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-BOUNDARY = (ROOT / "docs" / "api-boundary.md").read_text()
-BASELINE = (ROOT / "docs" / "onboarding-baseline.md").read_text()
+BOUNDARY = (ROOT / "docs" / "api-boundary.md").read_text(encoding="utf-8")
+BASELINE = (ROOT / "docs" / "onboarding-baseline.md").read_text(encoding="utf-8")
 HEADING = "## 8. A thin entrypoint facade (decision, #930)"
 VERIFIED_HOST_TEXTS = (
     "Worker failed to index functions",

@@ -154,7 +154,7 @@ def test_collection_and_offline_replay_output_match(
     # Then: snapshot evidence is sufficient for byte-identical results.
     assert first_code == replay_code == 0
     assert first == replay
-    assert "Authorization" not in output.read_text()
+    assert "Authorization" not in output.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("status", [301, 403, 429, 404])

@@ -99,7 +99,9 @@ def report_path(command: list[str]) -> Path:
 
 
 def settings_of(app: Path) -> dict[str, str]:
-    values: dict[str, str] = json.loads((app / "local.settings.json").read_text())["Values"]
+    values: dict[str, str] = json.loads((app / "local.settings.json").read_text(encoding="utf-8"))[
+        "Values"
+    ]
     return values
 
 
@@ -725,7 +727,7 @@ def test_the_declaration_is_made_with_the_variables_the_package_reads() -> None:
 
 
 def test_every_rejection_setting_is_read_by_the_lane_app() -> None:
-    source = (runner.PLATFORM_APP / "function_app.py").read_text()
+    source = (runner.PLATFORM_APP / "function_app.py").read_text(encoding="utf-8")
 
     for rejection in runner.REJECTIONS:
         for name in rejection.settings:
@@ -739,7 +741,7 @@ def test_the_lock_is_held_long_enough_for_a_loaded_machine() -> None:
 def test_the_runner_starts_processes_only_through_the_pinned_child_helper() -> None:
     # security/bandit-policy.json pins subprocess findings by file and line, so a new import or
     # call here would be an unreviewed finding; run_host_smoke.child is the reviewed one.
-    tree = ast.parse((ROOT / "tools" / "run_host_lanes.py").read_text())
+    tree = ast.parse((ROOT / "tools" / "run_host_lanes.py").read_text(encoding="utf-8"))
     imported = {
         alias.name
         for node in ast.walk(tree)

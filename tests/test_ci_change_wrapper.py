@@ -21,7 +21,7 @@ class ClassificationResult:
 
 
 def _classification_program() -> str:
-    workflow = CI_WORKFLOW.read_text()
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     match = re.search(
         r"- name: Classify changed files.*?\n\s+run: \|\n(?P<body>.*?)(?=\n  [a-z][a-z0-9-]+:)",
         workflow,
@@ -41,7 +41,7 @@ def _git(repo: Path, *args: str) -> str:
 def _repo(tmp_path: Path) -> tuple[Path, str, str]:
     repo = tmp_path / "repo"
     (repo / "tools").mkdir(parents=True)
-    (repo / "tools" / CLASSIFIER.name).write_text(CLASSIFIER.read_text())
+    (repo / "tools" / CLASSIFIER.name).write_text(CLASSIFIER.read_text(encoding="utf-8"))
     (repo / "README.md").write_text("base\n")
     _git(repo, "init")
     _git(repo, "config", "user.name", "CI Test")
@@ -99,7 +99,7 @@ def _run_classification(
         text=True,
         check=False,
     )
-    return ClassificationResult(process=result, output=output.read_text())
+    return ClassificationResult(process=result, output=output.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("event_name", ["pull_request", "push"])

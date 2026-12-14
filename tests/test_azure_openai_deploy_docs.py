@@ -12,8 +12,8 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "azure_openai_agent"
 README_PATH = EXAMPLE / "README.md"
-README = README_PATH.read_text()
-CONFIG = (EXAMPLE / "model_config.py").read_text()
+README = README_PATH.read_text(encoding="utf-8")
+CONFIG = (EXAMPLE / "model_config.py").read_text(encoding="utf-8")
 FENCE = re.compile(r"```(\w+)\n(.*?)```", re.S)
 DEPLOY = README.split("## Deploy to Azure", 1)[1].split("\n## ", 1)[0]
 
@@ -39,7 +39,7 @@ def test_readme_names_every_setting_the_code_reads() -> None:
     assert {"AGENT_MODEL_MODE", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_USE_ENTRA_ID"} <= read
     for name in read:
         assert f"`{name}`" in README, name
-    template = (EXAMPLE / "local.settings.json.example").read_text()
+    template = (EXAMPLE / "local.settings.json.example").read_text(encoding="utf-8")
     for name in read:
         assert name in template, name
 
@@ -111,7 +111,7 @@ def test_relative_links_and_anchors_resolve() -> None:
         page = (EXAMPLE / target).resolve()
         assert page.is_file(), target
         if anchor:
-            headings = re.findall(r"^#{1,6} (.+)$", page.read_text(), re.M)
+            headings = re.findall(r"^#{1,6} (.+)$", page.read_text(encoding="utf-8"), re.M)
             assert anchor in {_slug(h) for h in headings}, (target, anchor)
     for anchor in re.findall(r"\]\(#([^)]+)\)", README):
         assert anchor in {_slug(h) for h in re.findall(r"^#{1,6} (.+)$", README, re.M)}

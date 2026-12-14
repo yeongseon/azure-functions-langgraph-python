@@ -194,7 +194,7 @@ def test_backup_keeps_release_metadata_and_preview_date(tmp_path: Path) -> None:
     args = argparse.Namespace(tag="v1.0.1", dry_run=False, force=True, backup=str(tmp_path))
     # When: back up and preview that snapshot
     rn.cmd_apply(args, CFG, gh)
-    data = json.loads((tmp_path / "v1.0.1.json").read_text())
+    data = json.loads((tmp_path / "v1.0.1.json").read_text(encoding="utf-8"))
     out = tmp_path / "preview"
     rn.cmd_preview(argparse.Namespace(backup=str(tmp_path), out=str(out)), CFG, gh)
     # Then: rollback identity and publication date survive the offline snapshot
@@ -204,7 +204,7 @@ def test_backup_keeps_release_metadata_and_preview_date(tmp_path: Path) -> None:
         "publishedAt": "2026-02-02T00:00:00Z",
         "id": 101,
     }
-    assert (out / "v1.0.1.md").read_text().startswith("## v1.0.1 (2026-02-02)")
+    assert (out / "v1.0.1.md").read_text(encoding="utf-8").startswith("## v1.0.1 (2026-02-02)")
 
 
 def test_existing_backup_refuses_overwrite_before_release_edit(tmp_path: Path) -> None:
@@ -216,7 +216,7 @@ def test_existing_backup_refuses_overwrite_before_release_edit(tmp_path: Path) -
     # When / Then: exclusive creation aborts without replacing either body
     with pytest.raises((ValueError, FileExistsError), match="exist|backup"):
         rn.cmd_apply(args, CFG, gh)
-    assert backup.read_text() == "original rollback snapshot"
+    assert backup.read_text(encoding="utf-8") == "original rollback snapshot"
     assert gh.bodies["v1.0.1"] == RP_BODY
 
 

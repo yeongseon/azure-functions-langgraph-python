@@ -56,7 +56,9 @@ _Loader.add_multi_constructor("", lambda loader, suffix, node: None)
 
 
 def _load_config() -> dict[str, Any]:
-    config: dict[str, Any] = yaml.load((ROOT / "mkdocs.yml").read_text(), Loader=_Loader)
+    config: dict[str, Any] = yaml.load(
+        (ROOT / "mkdocs.yml").read_text(encoding="utf-8"), Loader=_Loader
+    )
     return config
 
 
@@ -94,7 +96,7 @@ def _anchors(path: Path) -> set[str]:
     anchors: set[str] = set()
     counts: dict[str, int] = {}
     in_fence = False
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             in_fence = not in_fence
             continue
@@ -104,7 +106,7 @@ def _anchors(path: Path) -> set[str]:
             n = counts.get(slug, 0)
             counts[slug] = n + 1
             anchors.add(slug if n == 0 else f"{slug}_{n}")
-    anchors.update(re.findall(r'id="([^"]+)"', path.read_text()))
+    anchors.update(re.findall(r'id="([^"]+)"', path.read_text(encoding="utf-8")))
     return anchors
 
 
@@ -164,7 +166,7 @@ def test_examples_nav_has_learning_tiers() -> None:
 
 
 def test_home_page_links_every_newcomer_stage() -> None:
-    index = (DOCS / "index.md").read_text()
+    index = (DOCS / "index.md").read_text(encoding="utf-8")
     for page in (
         "installation.md",
         "getting-started.md",
@@ -184,7 +186,7 @@ def _doc_links() -> list[tuple[Path, str]]:
     found: list[tuple[Path, str]] = []
     for page in sorted(DOCS.rglob("*.md")):
         in_fence = False
-        for line in page.read_text().splitlines():
+        for line in page.read_text(encoding="utf-8").splitlines():
             if line.lstrip().startswith(("```", "~~~")):
                 in_fence = not in_fence
             if in_fence:

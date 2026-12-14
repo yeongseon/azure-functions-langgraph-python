@@ -119,7 +119,9 @@ def test_candidate_install_preserves_extras_and_ignores_source_path(
     # When installing with subprocesses replaced at the command boundary.
     _CERTIFY._install(config, requirements, venv)
     # Then only the adapter changes and every installer is scoped to the throwaway venv.
-    assert (tmp_path / "requirements-without-adapter.txt").read_text() == "langgraph>=1,<2\n"
+    assert (tmp_path / "requirements-without-adapter.txt").read_text(
+        encoding="utf-8"
+    ) == "langgraph>=1,<2\n"
     assert commands[1][0][-1] == f"azure-functions-langgraph[azure-blob] @ {wheel.as_uri()}"
     assert all(
         env is not None and env["VIRTUAL_ENV"] == str(venv) and "PYTHONPATH" not in env
@@ -187,7 +189,9 @@ def test_published_wheel_install_applies_constraints_in_the_isolated_environment
 
     install = commands[1]
     assert install[install.index("--only-binary") + 1] == "azure-functions-langgraph"
-    constraints = Path(install[install.index("--constraint") + 1]).read_text().splitlines()
+    constraints = (
+        Path(install[install.index("--constraint") + 1]).read_text(encoding="utf-8").splitlines()
+    )
     assert constraints == (
         ["langgraph==1.0.0", "langgraph-prebuilt<1.0.9"]
         if dependencies == "minimum"
@@ -226,7 +230,7 @@ def test_published_evidence_hashes_the_archive_reinstalled_before_probes(
 
     _CERTIFY.certify(config)
 
-    identity = json.loads((tmp_path / example / "wheel-identity.json").read_text())
+    identity = json.loads((tmp_path / example / "wheel-identity.json").read_text(encoding="utf-8"))
     assert identity["filename"] == "azure_functions_langgraph-0.14.2-py3-none-any.whl"
     assert identity["sha256"] == hashlib.sha256(archive).hexdigest()
     download = next(command for command in commands if "download" in command)
@@ -304,6 +308,6 @@ def test_parity_summary_preserves_model_provenance(
     )
     _CERTIFY._certify_examples(config)
     # Then the artifact retains report provenance rather than inventing a provider blocker.
-    assert (
-        config.output_dir / example / "real-model-construction.txt"
-    ).read_text().strip() == model
+    assert (config.output_dir / example / "real-model-construction.txt").read_text(
+        encoding="utf-8"
+    ).strip() == model

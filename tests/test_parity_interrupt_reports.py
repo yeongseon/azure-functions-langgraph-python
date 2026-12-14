@@ -92,7 +92,7 @@ def test_requested_v3_blocker_fails_aggregate_but_not_invoke_contract(
         for name in selected:
             shutil.copytree(tmp_path / "store" / name, output / name)
         assert report.manifest_report(output, selected, True, dependencies="minimum") is complete
-        summary = json.loads((output / "parity-summary.json").read_text())
+        summary = json.loads((output / "parity-summary.json").read_text(encoding="utf-8"))
         return next(case for case in summary["cases"] if case["id"] == "interrupt-resume")
 
     # When only the invoke contract is selected, then absent v3 does not fail it.
@@ -453,7 +453,7 @@ def test_v3_selection_requires_its_manifest_parent(
     _install_manifest_without_parent(monkeypatch, report)
     # When only v3 is selected, then the aggregate is not complete.
     assert report.manifest_report(tmp_path, ("official_langgraph_interrupt_v3",), False) is False
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     assert "selected case missing from manifest" in summary["errors"]
 
 
@@ -478,7 +478,7 @@ def test_v3_pass_is_revoked_when_requested_host_evidence_fails(
     # When the aggregate requests local-host, then v3 reports failure, not pass.
     selected = ("official_langgraph_interrupt", "official_langgraph_interrupt_v3")
     assert report.manifest_report(tmp_path, selected, True) is False
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     row = next(c for c in summary["cases"] if c["id"] == "interrupt-resume")
     assert row["contracts"]["v3_events"].startswith("not verified")
     assert row["status"] == "blocked"
