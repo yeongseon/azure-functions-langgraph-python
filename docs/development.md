@@ -59,13 +59,6 @@ hatch run test
   directly (for example `make test-cosmos`) need WSL 2. The native PowerShell
   sequence above was not run end to end on Windows for this page.
 
-**Test encoding.** Several documentation tests read the Markdown files without an
-explicit encoding. Under the default Windows code page (cp1252) they fail with
-`UnicodeDecodeError: 'charmap' codec can't decode byte`. Set UTF-8 mode for the
-session before running tests: `$env:PYTHONUTF8 = "1"`. With it set, the 601 documentation-related
-tests passed on Windows 11 ARM64; the tests that start a real Functions host need
-Core Tools and were not part of that run.
-
 **Windows on ARM64.** `pip install -e ".[dev]"` currently fails on Windows ARM64
 with CPython 3.14: `langgraph-checkpoint-sqlite` requires `sqlite-vec`, which has no
 Windows ARM64 distribution, so pip reports `ResolutionImpossible`. Use WSL 2, or an
