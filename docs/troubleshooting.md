@@ -6,6 +6,42 @@ storage walkthroughs below retain their recorded responses and evidence limits.
 
 ## Common issues
 
+### Windows PowerShell: `Activate.ps1` cannot be loaded because running scripts is disabled
+
+**Symptom:** `.venv\Scripts\Activate.ps1` fails with `running scripts is disabled on this system`.
+
+**Cause:** The default Windows PowerShell execution policy blocks local scripts, including the virtual environment's activation script.
+
+**Verification:** Run `Get-ExecutionPolicy -List`. A policy of `Restricted`, or `Undefined` in every scope on Windows PowerShell 5.1, blocks the script.
+
+**Resolution:** Allow scripts for the current window only with `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then activate again. The setting ends with the window and changes no machine or user policy.
+
+**References:** [Windows (PowerShell)](installation.md#windows-powershell).
+
+### Windows PowerShell: `curl -X POST ...` fails with "A parameter cannot be found"
+
+**Symptom:** The bash `curl` examples fail in Windows PowerShell with `A parameter cannot be found that matches parameter name 'X'`, or print an unexpected object.
+
+**Cause:** In Windows PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest`, not the curl program, and PowerShell does not use backslash line continuation.
+
+**Verification:** Run `Get-Command curl`. `CommandType` is `Alias` when the alias is in effect.
+
+**Resolution:** Call `curl.exe` explicitly, or use `Invoke-RestMethod` with a `ConvertTo-Json` body as shown in [Windows (PowerShell)](installation.md#windows-powershell). Continue lines with a trailing backtick.
+
+**References:** [Windows (PowerShell)](installation.md#windows-powershell).
+
+### Windows: `make` is not recognized, or `pip install -e ".[dev]"` cannot resolve `sqlite-vec`
+
+**Symptom:** `make` is not recognized, or the development install reports `ResolutionImpossible` with `sqlite-vec` listed as having no matching distribution.
+
+**Cause:** The `Makefile` needs a POSIX shell. Separately, `sqlite-vec`, required through `langgraph-checkpoint-sqlite`, had no Windows ARM64 distribution when this was checked on CPython 3.14.
+
+**Verification:** Run `python -c "import platform; print(platform.machine())"`. `ARM64` means the second cause can apply.
+
+**Resolution:** Use WSL 2 for development, or an x64 Python, as described in [Development Setup, Windows](development.md#windows). Installing the runtime package alone (`pip install azure-functions-langgraph`) does not pull `sqlite-vec` through the development extra.
+
+**References:** [Development Setup, Windows](development.md#windows).
+
 ### ImportError: LangGraphApp requires 'azure-functions' and 'langgraph'
 
 **Symptom:** Importing the adapter raises the error in this heading.

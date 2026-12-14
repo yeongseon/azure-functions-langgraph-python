@@ -8,7 +8,7 @@ This guide walks you through deploying a LangGraph agent as Azure Functions HTTP
 
 ## Prerequisites
 
-- Python 3.11+ (the commands below use `python`; use `python3.11` if no `python` alias exists)
+- Python 3.11+ (the commands below use `python`; use `python3.11` if no `python` alias exists). On Windows PowerShell, see [Windows (PowerShell)](installation.md#windows-powershell) for activation, `curl` and environment-variable differences.
 - [Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local) v4 (`func`) and `curl`
 - `azure-functions-langgraph` installed (see [Installation](installation.md))
 

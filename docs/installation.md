@@ -40,6 +40,70 @@ This installs the package along with its dependencies:
 The authoritative constraints live in the package metadata (`pyproject.toml` /
 `pip show azure-functions-langgraph`); the list above is a summary.
 
+## Windows (PowerShell)
+
+The tutorials use bash syntax. In Windows PowerShell 5.1 or PowerShell 7 the same
+steps look like this.
+
+Create and activate a virtual environment, then install the package:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install azure-functions-langgraph
+```
+
+Use any installed Python from 3.11 to 3.14 in place of `-3.11`; `py -0` lists the
+interpreters on your machine.
+
+If activation fails with `running scripts is disabled on this system`, the default
+execution policy blocks `Activate.ps1`. Allow scripts for the current PowerShell
+window only, then activate again. This does not change the machine or user policy:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.venv\Scripts\Activate.ps1
+```
+
+Install Azure Functions Core Tools with `winget`, then open a new terminal so
+`func` is on the `PATH`:
+
+```powershell
+winget install --id Microsoft.Azure.FunctionsCoreTools -e
+func --version
+```
+
+Differences from the bash examples:
+
+- **Environment variables.** Use `$env:NAME = "value"` instead of `export NAME=value`.
+  It applies only to the current PowerShell session. Put persistent local settings
+  in `local.settings.json` (`Values`) instead.
+- **`curl`.** In Windows PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest`
+  and does not accept `-X`, `-H` or `-d`. Call `curl.exe` explicitly, or use
+  `Invoke-RestMethod`, which builds the JSON body for you:
+
+```powershell
+# Liveness probe
+Invoke-RestMethod http://localhost:7071/api/health
+
+# Invoke a graph (same request as the bash curl example)
+$body = @{ input = @{ messages = @(@{ role = "human"; content = "World" }); greeting = "" } } |
+    ConvertTo-Json -Depth 5 -Compress
+Invoke-RestMethod -Method Post -Uri http://localhost:7071/api/graphs/simple_agent/invoke `
+    -ContentType "application/json" -Body $body
+```
+
+- **Line continuation.** PowerShell uses a trailing backtick (`` ` ``), not a
+  trailing backslash.
+- **Streaming.** Use `curl.exe -sN ...` for the buffered or true stream endpoints;
+  `Invoke-RestMethod` waits for the whole response before returning.
+
+Checked on Windows 11 ARM64 with Windows PowerShell 5.1 and CPython 3.14: virtual
+environment creation, activation after the process-scope policy change, an editable
+install from the repository, importing `LangGraphApp`, the `curl` alias, and the
+JSON body above. The local `func start` calls were not run on Windows in that
+check.
+
 ## Add to your requirements
 
 In your Azure Functions project, choose an adapter release range verified for
