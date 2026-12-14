@@ -87,7 +87,7 @@ def test_restart_requires_turnover_after_old_worker_200(
         with pytest.raises(pytest.fail.Exception, match="turnover unverified"):
             harness.test_persistence_across_restart(target)
         assert target.observations[-1].model_dump()["turnover_confirmed"] is False
-    saved = evidence.read_text()
+    saved = evidence.read_text(encoding="utf-8")
     assert "a" * 32 not in saved and "b" * 32 not in saved
     assert "process_token" not in saved
     observed = json.loads(saved)["observations"][-1]

@@ -40,7 +40,7 @@ def _parse_inventory_sections(text: str) -> dict[str, str]:
 def test_every_example_directory_has_inventory_entry() -> None:
     # Given: the real examples directories in the repository
     actual_dirs = _get_actual_example_directories()
-    inventory_text = INVENTORY_DOC.read_text()
+    inventory_text = INVENTORY_DOC.read_text(encoding="utf-8")
 
     # When: the detailed inventory sections are parsed
     cataloged_entries = _parse_inventory_sections(inventory_text)
@@ -55,7 +55,7 @@ def test_every_example_directory_has_inventory_entry() -> None:
 
 def test_inventory_entries_have_required_fields_and_valid_decisions() -> None:
     # Given: the parsed inventory entries from docs/examples-inventory.md
-    inventory_text = INVENTORY_DOC.read_text()
+    inventory_text = INVENTORY_DOC.read_text(encoding="utf-8")
     cataloged_entries = _parse_inventory_sections(inventory_text)
 
     # When: each entry is validated for required metadata
@@ -86,7 +86,7 @@ def test_inventory_entries_have_required_fields_and_valid_decisions() -> None:
 def test_inventory_summary_table_covers_all_directories() -> None:
     # Given: the real example directories and the markdown inventory
     actual_dirs = _get_actual_example_directories()
-    inventory_text = INVENTORY_DOC.read_text()
+    inventory_text = INVENTORY_DOC.read_text(encoding="utf-8")
 
     summary_part = inventory_text.split("## Decisions Summary", 1)[1].split(
         "## Detailed Directory Inventory", 1

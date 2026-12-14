@@ -30,7 +30,9 @@ from tools.release_audit_snapshot import parse_snapshot
 )
 def test_registry_rejects_bad_top_level(field: str, value: JSON, message: str) -> None:
     # Given: malformed maintainer configuration.
-    data = mapping(load((ROOT / ".github/release-audit-exceptions.json").read_text()))
+    data = mapping(
+        load((ROOT / ".github/release-audit-exceptions.json").read_text(encoding="utf-8"))
+    )
     data[field] = value
     # When / Then: parsing fails with a precise diagnostic.
     with pytest.raises(AuditError, match=message):
@@ -53,7 +55,9 @@ def test_registry_rejects_bad_top_level(field: str, value: JSON, message: str) -
 )
 def test_registry_rejects_bad_exception(field: str, value: JSON, message: str) -> None:
     # Given: an invalid exception field.
-    data = mapping(load((ROOT / ".github/release-audit-exceptions.json").read_text()))
+    data = mapping(
+        load((ROOT / ".github/release-audit-exceptions.json").read_text(encoding="utf-8"))
+    )
     mapping(sequence(data["exceptions"])[0])[field] = value
     # When / Then: configuration is not silently accepted.
     with pytest.raises(AuditError, match=message):
@@ -62,7 +66,9 @@ def test_registry_rejects_bad_exception(field: str, value: JSON, message: str) -
 
 def test_duplicate_exceptions_rejected() -> None:
     # Given: a repeated exception tag.
-    data = mapping(load((ROOT / ".github/release-audit-exceptions.json").read_text()))
+    data = mapping(
+        load((ROOT / ".github/release-audit-exceptions.json").read_text(encoding="utf-8"))
+    )
     entries = sequence(data["exceptions"])
     entries.append(entries[0])
     # When / Then: the registry fails closed.
@@ -72,7 +78,9 @@ def test_duplicate_exceptions_rejected() -> None:
 
 def registry_file(tmp_path: Path) -> Path:
     data = asdict(
-        parse_registry(load((ROOT / ".github/release-audit-exceptions.json").read_text()))
+        parse_registry(
+            load((ROOT / ".github/release-audit-exceptions.json").read_text(encoding="utf-8"))
+        )
     )
     data["exceptions"] = []
     for policy in data["gate_policy"]:
@@ -149,8 +157,10 @@ def test_snapshot_round_trip() -> None:
 
 def test_release_status_table_matches_registry() -> None:
     # Given: the human-readable history and the machine-readable twin.
-    page = (ROOT / "docs/release-status.md").read_text()
-    registry = parse_registry(load((ROOT / ".github/release-audit-exceptions.json").read_text()))
+    page = (ROOT / "docs/release-status.md").read_text(encoding="utf-8")
+    registry = parse_registry(
+        load((ROOT / ".github/release-audit-exceptions.json").read_text(encoding="utf-8"))
+    )
     # When: extracting table facts, not pinning explanatory prose.
     rows = {}
     for line in page.splitlines():
@@ -172,9 +182,13 @@ _REASON_PHRASE = {
 
 def test_registry_reasons_and_release_note_annotations_match_release_status() -> None:
     # Given: the page, the release-note annotations (#892) and the registry (#834).
-    page = (ROOT / "docs/release-status.md").read_text()
-    notes = json.loads((ROOT / ".github/release-notes.json").read_text())["annotations"]
-    registry = parse_registry(load((ROOT / ".github/release-audit-exceptions.json").read_text()))
+    page = (ROOT / "docs/release-status.md").read_text(encoding="utf-8")
+    notes = json.loads((ROOT / ".github/release-notes.json").read_text(encoding="utf-8"))[
+        "annotations"
+    ]
+    registry = parse_registry(
+        load((ROOT / ".github/release-audit-exceptions.json").read_text(encoding="utf-8"))
+    )
     rows = {
         line.split("|")[1].strip(): line
         for line in page.splitlines()

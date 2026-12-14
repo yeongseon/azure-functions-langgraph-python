@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_release_notes_job_preserves_safe_root_output_wiring() -> None:
     # Given: the checked-in release workflow
-    workflow = (ROOT / ".github/workflows/release-please.yml").read_text()
+    workflow = (ROOT / ".github/workflows/release-please.yml").read_text(encoding="utf-8")
     job = workflow.split("  standardize-release-notes:\n", 1)[1]
     # When / Then: root outputs gate the job and reach the shell only through env
     assert "release_created: ${{ steps.release.outputs.release_created }}" in workflow
@@ -28,10 +28,10 @@ def test_release_notes_job_preserves_safe_root_output_wiring() -> None:
 
 def test_release_notes_job_warns_and_retains_exclusive_backup() -> None:
     # Given: the optional presentation job and the repository's existing artifact pin
-    workflow = (ROOT / ".github/workflows/release-please.yml").read_text()
+    workflow = (ROOT / ".github/workflows/release-please.yml").read_text(encoding="utf-8")
     job = workflow.split("  standardize-release-notes:\n", 1)[1]
     steps = re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
-    ci = (ROOT / ".github/workflows/ci-test.yml").read_text()
+    ci = (ROOT / ".github/workflows/ci-test.yml").read_text(encoding="utf-8")
     pin = re.search(r"actions/upload-artifact@([0-9a-f]{40})", ci)
     assert pin is not None
     # When / Then: only rewrite is tolerated, visibly; all actions remain pinned

@@ -41,7 +41,9 @@ def test_official_conversation_preserves_node_edges_and_schema() -> None:
     import ast
 
     proof = load_example_file(ROOT / "scripts/certify_upstream_examples.py", "_upstream_ast")
-    source = (ROOT / "examples/official_langgraph_conversation/upstream_graph.py").read_text()
+    source = (ROOT / "examples/official_langgraph_conversation/upstream_graph.py").read_text(
+        encoding="utf-8"
+    )
     # When comparing executable node/schema/edge statements (imports and model wiring excluded).
     baseline = ast.parse(proof.CONVERSATION_SOURCE).body[3:]
     hosted = ast.parse(source).body[3:]

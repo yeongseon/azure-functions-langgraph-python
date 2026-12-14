@@ -9,8 +9,8 @@ import re
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = (ROOT / "docs" / "testing.md").read_text()
-CONFTEST = ast.parse((ROOT / "tests" / "conftest.py").read_text())
+DOC = (ROOT / "docs" / "testing.md").read_text(encoding="utf-8")
+CONFTEST = ast.parse((ROOT / "tests" / "conftest.py").read_text(encoding="utf-8"))
 
 SNIPPET_CLASSES = ("FakeCompiledGraph", "FakeInvokeOnlyGraph", "FakeFailingGraph")
 
@@ -72,7 +72,7 @@ def test_documented_fixtures_exist() -> None:
 
 
 def test_documented_make_targets_and_paths_exist() -> None:
-    makefile = (ROOT / "Makefile").read_text()
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     for target in re.findall(r"`make ([a-z][a-z0-9-]*)", DOC):
         assert re.search(rf"^{re.escape(target)}:", makefile, re.MULTILINE), target
     for path in (
@@ -84,7 +84,9 @@ def test_documented_make_targets_and_paths_exist() -> None:
     ):
         assert (ROOT / path).exists(), path
         assert path in DOC
-    assert "azure-e2e" in (ROOT / ".github" / "workflows" / "publish.yml").read_text()
+    assert "azure-e2e" in (ROOT / ".github" / "workflows" / "publish.yml").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_guide_does_not_claim_mocks_certify_azure() -> None:

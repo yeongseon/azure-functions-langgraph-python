@@ -37,8 +37,8 @@ def main() -> None:
     parser.add_argument("set_dir", type=Path)
     parser.add_argument("--simulate-crash-after-dirty-marker", action="store_true")
     args = parser.parse_args()
-    raw = json.loads((args.set_dir / "blobs.json").read_text())
-    expected = json.loads((args.set_dir / "expected.json").read_text())
+    raw = json.loads((args.set_dir / "blobs.json").read_text(encoding="utf-8"))
+    expected = json.loads((args.set_dir / "expected.json").read_text(encoding="utf-8"))
     blobs = {b["name"]: (base64.b64decode(b["data_b64"]), b["metadata"]) for b in raw["blobs"]}
     if args.simulate_crash_after_dirty_marker:
         for name in list(blobs):

@@ -22,7 +22,9 @@ from tests.test_parity_streaming_updates import streaming as streaming
 )
 def test_ci_commands_preserve_complete_parity_selection(mutation: str | None) -> None:
     workflow = pytest.importorskip("yaml").safe_load(
-        (Path(__file__).resolve().parents[1] / ".github/workflows/ci-test.yml").read_text()
+        (Path(__file__).resolve().parents[1] / ".github/workflows/ci-test.yml").read_text(
+            encoding="utf-8"
+        )
     )
     candidate = workflow["jobs"]["examples-candidate-wheel"]
     minimum = next(

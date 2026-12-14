@@ -122,11 +122,11 @@ def _fake_azure(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _load_set(name: str) -> tuple[Blobs, dict[str, Any]]:
     directory = SETS_DIR / name
-    raw = json.loads((directory / "blobs.json").read_text())
+    raw = json.loads((directory / "blobs.json").read_text(encoding="utf-8"))
     blobs: Blobs = {
         b["name"]: (base64.b64decode(b["data_b64"]), dict(b["metadata"])) for b in raw["blobs"]
     }
-    return blobs, json.loads((directory / "expected.json").read_text())
+    return blobs, json.loads((directory / "expected.json").read_text(encoding="utf-8"))
 
 
 def _saver(blobs: Blobs, *, native_async: bool = True) -> Any:
@@ -212,7 +212,7 @@ def test_fixture_sets_match_registry_and_carry_provenance() -> None:
     registered = {name for names in STORED_HINT_FORMATS.values() for name in names}
     assert set(SET_NAMES) == registered, "every fixture set must be registered, and vice versa"
     for name in SET_NAMES:
-        env = json.loads((SETS_DIR / name / "environment.json").read_text())
+        env = json.loads((SETS_DIR / name / "environment.json").read_text(encoding="utf-8"))
         assert env["label"] == name
         for key in ("azure-functions-langgraph", "python", "langgraph", "langgraph-checkpoint"):
             assert env[key] and env[key] != "not-installed", (name, key)

@@ -39,7 +39,7 @@ def test_repo_release_workflows_are_clean() -> None:
 
 def test_azure_certification_replaces_example_package_pins_with_candidate_wheels() -> None:
     # Given: both certification apps have user-facing package requirements
-    workflow = _AZURE_E2E_WORKFLOW.read_text()
+    workflow = _AZURE_E2E_WORKFLOW.read_text(encoding="utf-8")
 
     # When / Then: staging removes those requirements before adding each candidate wheel
     assert "sed -i '/^azure-functions-langgraph/d' examples/e2e_app/requirements.txt" in workflow
@@ -52,7 +52,7 @@ def test_azure_certification_replaces_example_package_pins_with_candidate_wheels
 
 def test_linux_consumption_streaming_uses_isolated_worker_dependencies() -> None:
     # Given: the certification app runs Python HTTP streaming on Linux Consumption
-    infrastructure = _AZURE_E2E_INFRA.read_text()
+    infrastructure = _AZURE_E2E_INFRA.read_text(encoding="utf-8")
 
     # When / Then: the worker isolates app dependencies required by that transport
     assert "{ name: 'PYTHON_ISOLATE_WORKER_DEPENDENCIES', value: '1' }" in infrastructure

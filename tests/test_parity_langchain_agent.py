@@ -198,7 +198,10 @@ def test_failed_host_evidence_replaces_previous_pass(agent: ModuleType, tmp_path
     args = Namespace(example="official_langchain_agent", evidence=path)
     with pytest.raises(RuntimeError, match="comparison failed"):
         host.write_host_evidence(args, {"outcome": "fail"})
-    assert json.loads(path.read_text()) == {"outcome": "fail", "level": "local-host"}
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "outcome": "fail",
+        "level": "local-host",
+    }
 
 
 def test_handler_exception_invalidates_previous_pass(
@@ -262,7 +265,9 @@ def test_host_preflight_preserves_unrelated_evidence(
         with pytest.raises((RuntimeError, OSError)):
             host.run(args)
     # Then only this adoption probe's evidence is invalidated, not the LangGraph roster's.
-    assert (path.read_text() if path.exists() else None) == (None if adoption else previous)
+    assert (path.read_text(encoding="utf-8") if path.exists() else None) == (
+        None if adoption else previous
+    )
 
 
 @pytest.mark.parametrize("parity,true_streaming", [(False, False), (True, True)])
@@ -282,7 +287,7 @@ def test_agent_host_refuses_mislabelled_transport(
     # When starting the lane, then rejection happens before tools or processes are accessed.
     with pytest.raises(ValueError, match="buffered streaming only"):
         host.run(args)
-    assert args.evidence.read_text() == '{"outcome":"pass"}'
+    assert args.evidence.read_text(encoding="utf-8") == '{"outcome":"pass"}'
 
 
 @pytest.mark.parametrize(
@@ -336,7 +341,7 @@ def test_host_cli_argument_error_preserves_previous_evidence(
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
     # Then usage errors leave existing evidence untouched, before an invocation starts.
     assert failure.value.code == 2
-    assert path.read_text() == '{"outcome":"pass"}'
+    assert path.read_text(encoding="utf-8") == '{"outcome":"pass"}'
 
 
 @pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
@@ -354,7 +359,7 @@ def test_host_help_preserves_previous_evidence(
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
     assert result.value.code == 0
-    assert path.read_text() == previous
+    assert path.read_text(encoding="utf-8") == previous
 
 
 def test_unrelated_host_evidence_named_like_adoption_survives(
@@ -379,7 +384,7 @@ def test_unrelated_host_evidence_named_like_adoption_survives(
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
     assert result.value.code == 2
-    assert path.read_text() == previous
+    assert path.read_text(encoding="utf-8") == previous
 
 
 def test_evidence_path_with_missing_parent_directory_validation(
@@ -395,7 +400,7 @@ def test_evidence_path_with_missing_parent_directory_validation(
     if parent_exists:
         raise AssertionError("Test setup failed: parent should not exist")
 
-    assert protected_file.read_text() == "important content"
+    assert protected_file.read_text(encoding="utf-8") == "important content"
 
 
 def test_evidence_path_symlink_rejection(tmp_path: Path) -> None:
@@ -408,5 +413,5 @@ def test_evidence_path_symlink_rejection(tmp_path: Path) -> None:
     if not symlink_file.is_symlink():
         raise AssertionError("Test setup failed: symlink should exist")
 
-    assert symlink_file.read_text() == "important evidence"
-    assert protected_file.read_text() == "important evidence"
+    assert symlink_file.read_text(encoding="utf-8") == "important evidence"
+    assert protected_file.read_text(encoding="utf-8") == "important evidence"

@@ -145,7 +145,7 @@ def test_a_genuinely_busy_thread_still_answers_409_and_keeps_its_owner(store_kin
 
 def test_the_troubleshooting_page_documents_the_refusal_with_the_handlers_own_text() -> None:
     # Given the page that a user lands on after the 409, with its whitespace collapsed.
-    page = " ".join((ROOT / "docs" / "troubleshooting.md").read_text().split())
+    page = " ".join((ROOT / "docs" / "troubleshooting.md").read_text(encoding="utf-8").split())
 
     # Then it has the section for this 409 and quotes the very text that the handler answers with.
     assert "### Platform state update returns 409 for a thread that just finished running" in page

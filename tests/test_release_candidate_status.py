@@ -28,7 +28,7 @@ def test_candidate_keeps_tag_push_and_input_free_recovery_triggers() -> None:
     # Given: the actual certification/publishing workflow, not a simulated dispatcher.
     path = ROOT / ".github/workflows/publish.yml"
     # When: reading the trigger configuration without YAML 1.1 boolean coercion.
-    workflow: PublishWorkflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    workflow: PublishWorkflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     # Then: certification starts on tag pushes, not Release publication/promotion.
     assert workflow["on"] == {"push": {"tags": ["v*"]}, "workflow_dispatch": ""}
 
@@ -38,7 +38,9 @@ def test_release_please_has_no_draft_configuration() -> None:
     path = ROOT / "release-please-config.json"
     # When: inspecting all serialized configuration keys.
     keys: list[str] = []
-    json.loads(path.read_text(), object_pairs_hook=lambda pairs: keys.extend(dict(pairs)))
+    json.loads(
+        path.read_text(encoding="utf-8"), object_pairs_hook=lambda pairs: keys.extend(dict(pairs))
+    )
     # Then: this status-only change does not enable draft Release creation.
     assert "draft" not in keys
     assert "draft-pull-request" not in keys

@@ -11,7 +11,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "deployment.md"
-TEXT = DOC.read_text()
+TEXT = DOC.read_text(encoding="utf-8")
 FENCE = re.compile(r"```bash\n(.*?)```", re.S)
 
 
@@ -78,7 +78,7 @@ def test_documented_routes_exist_in_route_table() -> None:
     # Given: route templates registered by the package
     registered = set()
     for path in (ROOT / "src").rglob("*.py"):
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
         registered.update(re.findall(r'route=f?"([^"]+)"', source))
         registered.update(re.findall(r'^_ROUTE_\w+ = "([^"]+)"', source, re.M))
     registered_norm = {re.sub(r"\{[^}]+\}", "{}", r) for r in registered}

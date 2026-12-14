@@ -27,7 +27,7 @@ def test_adoption_invalid_host_flags_preserve_evidence(
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(ROOT / "scripts/certify_upstream_host.py"), run_name="__main__")
     assert result.value.code == 2
-    assert path.read_text() == "previous report"
+    assert path.read_text(encoding="utf-8") == "previous report"
 
 
 @pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
@@ -45,7 +45,7 @@ def test_deep_usage_errors_preserve_evidence(
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
     assert result.value.code == (0 if option == "--help" else 2)
-    assert path.read_text() == "previous report"
+    assert path.read_text(encoding="utf-8") == "previous report"
 
 
 @pytest.mark.parametrize("runner", ["certify_upstream_examples.py", "certify_upstream_host.py"])
@@ -75,7 +75,7 @@ def test_deep_import_failure_invalidates_only_selected_evidence(
     # When imports fail after successful parsing, then only this invocation's output expires.
     with pytest.raises(ModuleNotFoundError):
         runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
-    assert overridden.read_text() == "previous report"
+    assert overridden.read_text(encoding="utf-8") == "previous report"
     assert not selected.exists()
 
 
@@ -97,7 +97,7 @@ def test_deep_invalid_parent_or_symlink_never_deletes_report(
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(ROOT / "scripts" / runner), run_name="__main__")
     assert result.value.code == 2
-    assert protected.read_text() == "previous report"
+    assert protected.read_text(encoding="utf-8") == "previous report"
 
 
 def test_deep_failed_handler_report_exits_nonzero(
@@ -136,7 +136,7 @@ def test_deep_failed_handler_report_exits_nonzero(
     # When CLI writes the failed comparison, then it exits nonzero, never retaining pass.
     with pytest.raises(SystemExit, match="comparison failed"):
         runpy.run_path(str(ROOT / "scripts/certify_upstream_examples.py"), run_name="__main__")
-    assert '"fail"' in path.read_text()
+    assert '"fail"' in path.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("status,worker_record", [(200, "different-wheel"), (404, "candidate")])

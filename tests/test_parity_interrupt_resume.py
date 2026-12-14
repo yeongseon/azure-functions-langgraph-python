@@ -246,10 +246,10 @@ def test_staged_host_keeps_original_graph(approval: ModuleType, tmp_path: Path) 
 
     approval.stage(tmp_path)
     graph = importlib.import_module("parity_cases.interrupt_graph")
-    original = graph.SOURCE.read_text().split(graph.DRIVER)[0]
-    assert ast.dump(ast.parse((tmp_path / "interrupt_graph.py").read_text())) == ast.dump(
-        ast.parse(original)
-    )
+    original = graph.SOURCE.read_text(encoding="utf-8").split(graph.DRIVER)[0]
+    assert ast.dump(
+        ast.parse((tmp_path / "interrupt_graph.py").read_text(encoding="utf-8"))
+    ) == ast.dump(ast.parse(original))
 
 
 def test_missing_capability_blocks_requested_v3_evidence(

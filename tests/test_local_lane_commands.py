@@ -32,10 +32,9 @@ def test_routine_commands_do_not_bootstrap_or_duplicate_typechecking() -> None:
     assert "install --upgrade pip" not in commands
     assert "install hatch" not in commands
     assert commands.count("run typecheck") == 1
-    assert (
-        'lint = "hatch run style && hatch run typecheck"'
-        not in (ROOT / "pyproject.toml").read_text()
-    )
+    assert 'lint = "hatch run style && hatch run typecheck"' not in (
+        ROOT / "pyproject.toml"
+    ).read_text(encoding="utf-8")
 
 
 def test_required_local_lanes_use_shared_junit_validator() -> None:

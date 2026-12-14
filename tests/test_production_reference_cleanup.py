@@ -77,7 +77,11 @@ class Run:
 
 def documented_commands(source: str | None = None) -> str:
     """Return the copy-paste deployment block exactly as the page shows it."""
-    page = source if source is not None else (ROOT / "docs/production-reference.md").read_text()
+    page = (
+        source
+        if source is not None
+        else (ROOT / "docs/production-reference.md").read_text(encoding="utf-8")
+    )
     block = page.split("## Deploy from a clean checkout", 1)[1].split("```bash\n", 1)[1]
     return block.split("```", 1)[0]
 
@@ -113,7 +117,11 @@ def run_deployment(tmp_path: Path, scenario: str, page: str | None = None) -> Ru
     if scenario == "pre-existing":
         (tmp_path / "group").write_text("existing-group")
         (tmp_path / "tag").write_text("someone-else")
-    source = page if page is not None else (ROOT / "docs/production-reference.md").read_text()
+    source = (
+        page
+        if page is not None
+        else (ROOT / "docs/production-reference.md").read_text(encoding="utf-8")
+    )
     commands = documented_commands(source)
     process = subprocess.run(
         [str(sandbox / "bash"), "--noprofile", "--norc", "-c", commands],
@@ -131,7 +139,7 @@ def run_deployment(tmp_path: Path, scenario: str, page: str | None = None) -> Ru
     )
     calls = tuple(
         tuple(line.rstrip("\t").split("\t"))
-        for line in (tmp_path / "calls").read_text().splitlines()
+        for line in (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
     )
     return Run(process, calls, (tmp_path / "group").exists())
 

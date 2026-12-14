@@ -32,9 +32,9 @@ def _slug(heading: str) -> str:
 
 def test_scaffold_section_position_and_incoming_links() -> None:
     # Given: the Quickstart, README, and 5-minute tutorial
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
-    readme = (ROOT / "README.md").read_text()
-    tutorial = (ROOT / "docs" / "tutorial-5-min.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    tutorial = (ROOT / "docs" / "tutorial-5-min.md").read_text(encoding="utf-8")
 
     # When: section positions and anchors are inspected
     anchor = "start-from-a-new-functions-project"
@@ -71,7 +71,7 @@ def test_scaffold_section_position_and_incoming_links() -> None:
 
 def test_scaffold_section_contains_init_command_and_file_roles() -> None:
     # Given: the 'Start from a new Functions project' section
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
     section = quickstart.split("## Start from a new Functions project", 1)[1].split(
         "## Step 1: Define your graph state", 1
     )[0]
@@ -98,7 +98,7 @@ def test_scaffold_section_contains_init_command_and_file_roles() -> None:
 
 def test_scaffold_section_quotes_multiple_app_error_and_exports_app() -> None:
     # Given: the 'Start from a new Functions project' section
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
     section = quickstart.split("## Start from a new Functions project", 1)[1].split(
         "## Step 1: Define your graph state", 1
     )[0]
@@ -126,7 +126,7 @@ def test_scaffold_section_quotes_multiple_app_error_and_exports_app() -> None:
 
 def test_scaffold_section_records_storage_note_and_no_package_version_specifier() -> None:
     # Given: the 'Start from a new Functions project' section
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
     section = quickstart.split("## Start from a new Functions project", 1)[1].split(
         "## Step 1: Define your graph state", 1
     )[0]
@@ -162,8 +162,8 @@ def test_scaffold_section_records_storage_note_and_no_package_version_specifier(
 
 def test_scaffold_section_links_installation_requirements_heading() -> None:
     # Given: the Quickstart section and installation guide
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
-    installation = (ROOT / "docs" / "installation.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
+    installation = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
     section = quickstart.split("## Start from a new Functions project", 1)[1].split(
         "## Step 1: Define your graph state", 1
     )[0]
@@ -188,7 +188,7 @@ def test_scaffold_section_links_installation_requirements_heading() -> None:
 
 def test_step_5_exports_function_app_discovered_by_host() -> None:
     # Given: Step 5 of the Quickstart
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
     step_5 = quickstart.split("## Step 5: Export the function app", 1)[1].split(
         "## Step 6: Run locally", 1
     )[0]
@@ -210,7 +210,7 @@ def test_step_5_exports_function_app_discovered_by_host() -> None:
 
 def test_scaffold_file_inventory_matches_issue_923_contract() -> None:
     # Given: the documented file names in the Quickstart scaffold section
-    quickstart = (ROOT / "docs" / "getting-started.md").read_text()
+    quickstart = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
     section = quickstart.split("## Start from a new Functions project", 1)[1].split(
         "## Step 1: Define your graph state", 1
     )[0]

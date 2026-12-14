@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 
 BICEP = Path(__file__).resolve().parents[1] / "infra" / "flex.bicep"
-TEXT = BICEP.read_text()
+TEXT = BICEP.read_text(encoding="utf-8")
 
 # Documented ``functionAppConfig.deployment.storage.authentication.type`` values.
 VALID_AUTH_TYPES = {

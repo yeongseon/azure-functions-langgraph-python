@@ -107,7 +107,7 @@ def test_bandit_evidence_drops_source_and_error_text(tmp_path: Path) -> None:
     code = write_report([result], tmp_path)
     # Then: only structural finding metadata survives.
     assert code == 1
-    assert "secret-canary" not in (tmp_path / "summary.json").read_text()
+    assert "secret-canary" not in (tmp_path / "summary.json").read_text(encoding="utf-8")
     assert result.findings[0].id == "B105"
 
 

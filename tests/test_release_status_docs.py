@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = (ROOT / "docs" / "release-status.md").read_text()
+PAGE = (ROOT / "docs" / "release-status.md").read_text(encoding="utf-8")
 # The page wraps its prose, so phrase checks run on the text with its whitespace collapsed.
 PROSE = " ".join(PAGE.split())
 TABLE_HEADING = "## Tagged versions without files on PyPI"
@@ -67,7 +67,7 @@ def _rows() -> list[list[str]]:
 
 def test_page_is_in_the_navigation_and_linked_from_the_pages_readers_start_from() -> None:
     # Given: the nav and the pages that talk about installing and about releases
-    nav = (ROOT / "mkdocs.yml").read_text()
+    nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     entry_points = {
         "README.md": ROOT / "README.md",
         "docs/installation.md": ROOT / "docs" / "installation.md",
@@ -78,12 +78,12 @@ def test_page_is_in_the_navigation_and_linked_from_the_pages_readers_start_from(
     # Then: the page is reachable from the nav and from each of them
     assert "release-status.md" in nav
     for name, path in entry_points.items():
-        assert "release-status.md" in path.read_text(), name
+        assert "release-status.md" in path.read_text(encoding="utf-8"), name
 
 
 def test_release_process_links_the_page_where_a_reader_decides_what_to_do() -> None:
     # Given: the step that creates the GitHub Release, and the recovery row for an unpublished tag
-    process = (ROOT / "docs" / "release_process.md").read_text()
+    process = (ROOT / "docs" / "release_process.md").read_text(encoding="utf-8")
     step_two = process.split("## Step 2: Merge the Release PR", 1)[1].split("\n## ", 1)[0]
     recovery_row = next(
         line for line in process.splitlines() if line.startswith("| Tag exists but was never")
@@ -125,11 +125,13 @@ def test_each_row_has_a_reason_and_a_later_successor_that_is_not_itself_unpublis
 
 def test_recovery_section_links_the_policy_and_keeps_its_key_rules() -> None:
     # Given: the release process that the page defers to, and the page's own recovery section
-    process = " ".join((ROOT / "docs" / "release_process.md").read_text().split())
+    process = " ".join((ROOT / "docs" / "release_process.md").read_text(encoding="utf-8").split())
 
     # Then: the page links the recovery section that exists and carries the process's key rules
     assert "(release_process.md#recovery)" in PAGE
-    assert re.search(r"^## Recovery$", (ROOT / "docs" / "release_process.md").read_text(), re.M)
+    assert re.search(
+        r"^## Recovery$", (ROOT / "docs" / "release_process.md").read_text(encoding="utf-8"), re.M
+    )
     for sentence, source in (
         ("A tag that was never published is a valid resting state", "A valid resting state"),
         (
@@ -154,7 +156,7 @@ def test_page_and_entry_points_avoid_statements_that_were_wrong_or_are_not_polic
         ROOT / "docs" / "changelog.md",
         ROOT / "docs" / "release_process.md",
     )
-    texts = [PROSE, *(" ".join(path.read_text().split()) for path in paths)]
+    texts = [PROSE, *(" ".join(path.read_text(encoding="utf-8").split()) for path in paths)]
 
     # Then: none of them contains a statement that review found false or that is not policy
     for phrase in FORBIDDEN:
@@ -165,7 +167,9 @@ def test_page_and_entry_points_avoid_statements_that_were_wrong_or_are_not_polic
 def test_release_notes_annotations_cover_exactly_the_recorded_unpublished_tags() -> None:
     import json
 
-    annotations = json.loads((ROOT / ".github" / "release-notes.json").read_text())["annotations"]
+    annotations = json.loads((ROOT / ".github" / "release-notes.json").read_text(encoding="utf-8"))[
+        "annotations"
+    ]
     assert set(annotations) == set(RECORDED)
     for tag, (_, run, successor) in RECORDED.items():
         (note,) = annotations[tag]["notes"]
@@ -185,12 +189,14 @@ def test_repo_text_does_not_repeat_the_broader_pip_claim() -> None:
         ROOT / "docs" / "release-status.md",
         ROOT / "docs" / "release_process.md",
     ):
-        assert "cannot be installed with pip" not in " ".join(path.read_text().split()), path
+        assert "cannot be installed with pip" not in " ".join(
+            path.read_text(encoding="utf-8").split()
+        ), path
 
 
 def test_release_process_names_four_user_facing_statuses() -> None:
     # Given: the release process with its whitespace collapsed
-    process = " ".join((ROOT / "docs" / "release_process.md").read_text().split())
+    process = " ".join((ROOT / "docs" / "release_process.md").read_text(encoding="utf-8").split())
     prefix = "User-facing release notes may therefore show only these statuses:"
     suffix = "They never state"
 
@@ -210,7 +216,7 @@ def test_release_process_names_four_user_facing_statuses() -> None:
 
 def test_not_yet_published_wording_states_the_facts_a_reader_needs_and_how_it_ends() -> None:
     # Given: the release process with its whitespace collapsed
-    process = " ".join((ROOT / "docs" / "release_process.md").read_text().split())
+    process = " ".join((ROOT / "docs" / "release_process.md").read_text(encoding="utf-8").split())
 
     # Then: it defines the not yet published note, its facts, and how the state transitions
     for phrase in (
@@ -227,7 +233,7 @@ def test_not_yet_published_wording_states_the_facts_a_reader_needs_and_how_it_en
 
 def test_release_status_page_says_where_a_tag_that_is_not_a_row_is_reported() -> None:
     # Given: the release-status page and the release process document
-    process_raw = (ROOT / "docs" / "release_process.md").read_text()
+    process_raw = (ROOT / "docs" / "release_process.md").read_text(encoding="utf-8")
     link_target = "release_process.md#when-the-audit-is-red-fix-forward-and-metadata-correction"
     heading_text = "When the audit is red: fix-forward and metadata correction"
 

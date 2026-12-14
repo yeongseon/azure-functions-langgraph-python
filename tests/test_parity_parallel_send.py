@@ -193,7 +193,9 @@ def test_parallel_source_drift_is_rejected(
 ) -> None:
     # Given a retained fixture with a changed reducer.
     source = tmp_path / "changed.txt"
-    source.write_text(parallel.SOURCE.read_text().replace("operator.add", "operator.mul"))
+    source.write_text(
+        parallel.SOURCE.read_text(encoding="utf-8").replace("operator.add", "operator.mul")
+    )
     monkeypatch.setattr(parallel, "SOURCE", source)
     # When loading it, then provenance verification fails before registration.
     with pytest.raises(RuntimeError, match="fixture changed"):

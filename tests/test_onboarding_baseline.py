@@ -37,7 +37,7 @@ def _is_docstring(node: ast.stmt) -> bool:
 
 
 def _example_stats() -> tuple[int, int, int]:
-    source = (EXAMPLE / "function_app.py").read_text()
+    source = (EXAMPLE / "function_app.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     body = tree.body[1:] if tree.body and _is_docstring(tree.body[0]) else tree.body
     doc_end = tree.body[0].end_lineno if body is not tree.body and tree.body[0].end_lineno else 0
@@ -75,7 +75,7 @@ def _bash_logical_lines(text: str) -> list[str]:
 
 
 def _tutorial_stats() -> tuple[int, int, int]:
-    text = TUTORIAL.read_text()
+    text = TUTORIAL.read_text(encoding="utf-8")
     step1 = text.index("## Step 1")
     step5 = text.index("## Step 5")
     end = text.index("## How this tutorial stays honest")
@@ -98,7 +98,7 @@ def _measure() -> dict[str, int]:
     ]
     reqs = [
         line
-        for line in (EXAMPLE / "requirements.txt").read_text().splitlines()
+        for line in (EXAMPLE / "requirements.txt").read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
     local, deploy, assigns = _tutorial_stats()
@@ -111,14 +111,14 @@ def _measure() -> dict[str, int]:
     )
     measures[CHOICES] = sum(
         bool(re.match(r"[A-Z_][A-Z0-9_]*=(?!\$\()", line))
-        for line in _bash_logical_lines(TUTORIAL.read_text())
+        for line in _bash_logical_lines(TUTORIAL.read_text(encoding="utf-8"))
     )
     return measures
 
 
 def _page_rows() -> dict[str, tuple[str, str]]:
     rows: dict[str, tuple[str, str]] = {}
-    for line in PAGE.read_text().splitlines():
+    for line in PAGE.read_text(encoding="utf-8").splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) >= 3 and cells[0] in (*BASELINE, CHOICES):
             rows[cells[0]] = (cells[1], cells[2])
@@ -150,7 +150,7 @@ def test_baseline_column_is_pinned() -> None:
 
 def test_tutorial_file_inventory_matches_the_example() -> None:
     # Given: Step 1's file list and the shipped example.
-    text = TUTORIAL.read_text().split("## Step 1", 1)[1].split("## Step 2", 1)[0]
+    text = TUTORIAL.read_text(encoding="utf-8").split("## Step 1", 1)[1].split("## Step 2", 1)[0]
     # When: listed files are extracted (README is explicitly additional).
     listed = set(re.findall(r"^- `([^`]+)` —", text, re.MULTILINE))
     # Then: the list covers exactly the files counted in the baseline.
@@ -172,7 +172,7 @@ def _nav_sections() -> dict[str, list[str]]:
     sections: dict[str, list[str]] = {}
     current = ""
     in_nav = False
-    for line in (ROOT / "mkdocs.yml").read_text().splitlines():
+    for line in (ROOT / "mkdocs.yml").read_text(encoding="utf-8").splitlines():
         if line.startswith("nav:"):
             in_nav = True
             continue
@@ -201,7 +201,7 @@ def test_page_is_linked_once_in_maintainers_only() -> None:
 
 def test_tutorial_documents_unhealthy_storage_message() -> None:
     # Given: the tutorial text
-    text = TUTORIAL.read_text().lower()
+    text = TUTORIAL.read_text(encoding="utf-8").lower()
     # When/Then: the Step 2 note names the storage setting and the unhealthy message
     step2 = text[text.index("## step 2") : text.index("## step 3")]
     assert "azurewebjobsstorage" in step2

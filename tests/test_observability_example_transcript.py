@@ -63,7 +63,11 @@ def test_observability_transcript_matches_live_records(
         record.langgraph_run for record in caplog.records if hasattr(record, "langgraph_run")
     ]
     completed = {**records[1], "duration_ms": "<duration_ms>"}
-    transcript = (EXAMPLE_DIR / "README.md").read_text().split("## Captured local records", 1)[1]
+    transcript = (
+        (EXAMPLE_DIR / "README.md")
+        .read_text(encoding="utf-8")
+        .split("## Captured local records", 1)[1]
+    )
 
     # Then: documented fields and response correlation are exact live values
     assert json.dumps(records[0], separators=(",", ":")) in transcript
