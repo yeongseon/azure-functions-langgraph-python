@@ -28,7 +28,7 @@ A LangGraph graph exposed as Azure Functions HTTP endpoints:
 
 ## Prerequisites
 
-- **git**, **bash** (commands below use bash syntax), and **curl**
+- **git**, **bash** (commands below use bash syntax), and **curl**. On Windows, use WSL 2 or translate the commands with the [Windows (PowerShell) notes](installation.md#windows-powershell); the deploy steps below were written for bash.
 - **Python 3.11+**, available as `python3.11` below (substitute your installed 3.11+ executable)
 - **Network access** to GitHub, PyPI, and the Core Tools extension-bundle download
 - **[Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local) v4** (`func`)
