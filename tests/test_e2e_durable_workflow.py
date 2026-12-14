@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_durable_controls_target_only_the_run_app_and_validator_stays_strict() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/e2e-azure-durable.yml").read_text())
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/e2e-azure-durable.yml").read_text(encoding="utf-8")
+    )
     assert set(workflow.get("on", workflow.get(True))) == {"workflow_dispatch"}
     job = workflow["jobs"]["deploy_and_test"]
     assert job["environment"] == "azure-e2e"

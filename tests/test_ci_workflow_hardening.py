@@ -12,7 +12,7 @@ CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci-test.yml"
 
 
 def _gate_program() -> str:
-    workflow = CI_WORKFLOW.read_text()
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     match = re.search(r"python3 - <<'EVAL'\n(?P<body>.*?)\n\s+EVAL", workflow, re.DOTALL)
     assert match is not None
     lines = match.group("body").splitlines()
@@ -90,13 +90,13 @@ def test_gate_requires_unknown_jobs_to_succeed_on_docs_only_changes() -> None:
 
 
 def test_compatibility_lanes_do_not_deselect_mocked_integration_tests() -> None:
-    workflow = CI_WORKFLOW.read_text()
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
 
     assert '-m "not e2e and not integration"' not in workflow
 
 
 def test_setup_python_cache_inputs_are_checked_out_first() -> None:
-    workflow = CI_WORKFLOW.read_text()
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     jobs = re.split(r"^  [a-z][a-z0-9-]+:\n", workflow, flags=re.MULTILINE)[1:]
 
     for job in jobs:
@@ -107,7 +107,7 @@ def test_setup_python_cache_inputs_are_checked_out_first() -> None:
 
 
 def test_codecov_failure_is_visible_without_blocking_tests() -> None:
-    workflow = CI_WORKFLOW.read_text()
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     upload = workflow.split("      - name: Upload coverage to Codecov\n", 1)[1]
     upload, report = upload.split("      - name: Report Codecov upload failure\n", 1)
     report = report.split("\n  minimum-dependencies:", 1)[0]
@@ -155,7 +155,7 @@ def test_codecov_preflight_gates_upload_without_exposing_token(
 ) -> None:
     # Given the actual workflow preflight and isolated runner output files.
     is_fork, token, available, summary_heading = case
-    preflight = CI_WORKFLOW.read_text().split(
+    preflight = CI_WORKFLOW.read_text(encoding="utf-8").split(
         "      - name: Check Codecov upload eligibility\n", 1
     )[1]
     preflight = preflight.split("      - name: Upload coverage to Codecov\n", 1)[0]
@@ -181,8 +181,8 @@ def test_codecov_preflight_gates_upload_without_exposing_token(
 
     # Then only eligible uploads proceed; skips append visible, credential-free evidence.
     assert result.returncode == 0
-    assert output.read_text() == f"available={available}\n"
-    summary_text = summary.read_text()
+    assert output.read_text(encoding="utf-8") == f"available={available}\n"
+    summary_text = summary.read_text(encoding="utf-8")
     if summary_heading:
         assert "::warning::" in result.stdout
         assert summary_text.startswith("Existing summary\n")
@@ -191,7 +191,10 @@ def test_codecov_preflight_gates_upload_without_exposing_token(
         assert result.stdout == ""
         assert summary_text == "Existing summary\n"
     if token:
-        assert token not in result.stdout + result.stderr + output.read_text() + summary_text
+        assert (
+            token
+            not in result.stdout + result.stderr + output.read_text(encoding="utf-8") + summary_text
+        )
 
 
 @pytest.mark.parametrize("summary_writable", [True, False])
@@ -199,7 +202,7 @@ def test_codecov_failure_report_emits_warning_without_blocking(
     tmp_path: Path, summary_writable: bool
 ) -> None:
     # Given the real reporter and a writable summary or an invalid summary destination.
-    workflow = CI_WORKFLOW.read_text()
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     report = workflow.split("      - name: Report Codecov upload failure\n", 1)[1]
     program = report.split("        run: |\n", 1)[1].split("\n  minimum-dependencies:", 1)[0]
     program = "\n".join(line[10:] for line in program.splitlines())
@@ -222,5 +225,5 @@ def test_codecov_failure_report_emits_warning_without_blocking(
     assert result.returncode == 0
     assert "::warning::" in result.stdout
     if summary_writable:
-        assert summary.read_text().startswith("Existing summary\n")
-        assert len(summary.read_text()) > len("Existing summary\n")
+        assert summary.read_text(encoding="utf-8").startswith("Existing summary\n")
+        assert len(summary.read_text(encoding="utf-8")) > len("Existing summary\n")

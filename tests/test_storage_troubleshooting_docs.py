@@ -59,7 +59,7 @@ LINKERS = (
 
 
 def _section() -> str:
-    text = TROUBLESHOOTING.read_text()
+    text = TROUBLESHOOTING.read_text(encoding="utf-8")
     start = text.index(HEADING)
     nxt = re.search(r"^## ", text[start + len(HEADING) :], re.MULTILINE)
     end = start + len(HEADING) + nxt.start() if nxt else len(text)
@@ -70,7 +70,7 @@ def test_section_exists_with_exact_heading_and_anchor() -> None:
     # Given: the troubleshooting page
     # When: its anchors are computed
     # Then: the storage section is present and resolvable
-    assert HEADING + "\n" in TROUBLESHOOTING.read_text()
+    assert HEADING + "\n" in TROUBLESHOOTING.read_text(encoding="utf-8")
     assert ANCHOR in _anchors(TROUBLESHOOTING)
 
 
@@ -133,7 +133,7 @@ def test_where_to_look_separates_the_native_json_500_from_the_platform_empty_500
 @pytest.mark.parametrize(("page", "link"), LINKERS)
 def test_pages_link_to_the_section(page: Path, link: str) -> None:
     # Given: a page that should point at the section; When: reading it; Then: the link exists
-    assert link in page.read_text()
+    assert link in page.read_text(encoding="utf-8")
 
 
 def test_postgres_setting_name_is_consistent() -> None:
@@ -149,9 +149,11 @@ def test_postgres_setting_name_is_consistent() -> None:
     stale = [
         str(f.relative_to(ROOT))
         for f in files
-        if re.search(r"(?<![A-Z_])POSTGRES_CONN_STRING(?![A-Z_])", f.read_text())
+        if re.search(r"(?<![A-Z_])POSTGRES_CONN_STRING(?![A-Z_])", f.read_text(encoding="utf-8"))
     ]
 
     # Then: it appears nowhere
     assert stale == []
-    assert "LANGGRAPH_POSTGRES_CONNECTION_STRING" in (DOCS / "production-guide.md").read_text()
+    assert "LANGGRAPH_POSTGRES_CONNECTION_STRING" in (DOCS / "production-guide.md").read_text(
+        encoding="utf-8"
+    )

@@ -47,7 +47,7 @@ GLOB_CHARACTERS = frozenset("*?[]!+")
 
 def _workflow(path: Path) -> dict[Any, Any]:
     # PyYAML follows YAML 1.1, so the workflow's `on:` key loads as the boolean True.
-    return cast(dict[Any, Any], yaml.safe_load(path.read_text()))
+    return cast(dict[Any, Any], yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 def _step(workflow: Path, key: str, marker: str) -> dict[str, Any]:
@@ -91,7 +91,7 @@ def _validate_junit(
 
 
 def test_table_workflow_covers_all_service_integration_inputs() -> None:
-    workflow = TABLE_WORKFLOW.read_text()
+    workflow = TABLE_WORKFLOW.read_text(encoding="utf-8")
 
     for required_path in (
         '"src/azure_functions_langgraph/locks/**"',
@@ -106,7 +106,7 @@ def test_table_workflow_covers_all_service_integration_inputs() -> None:
 
 
 def test_table_workflow_requires_azurite_tests_and_accepts_new_sdk_versions() -> None:
-    workflow = TABLE_WORKFLOW.read_text()
+    workflow = TABLE_WORKFLOW.read_text(encoding="utf-8")
 
     assert "--skipApiVersionCheck" in workflow
     assert "AZURITE_REQUIRED: true" in workflow
@@ -446,7 +446,7 @@ def test_cosmos_lane_stays_nightly_and_non_gating() -> None:
 
 
 def test_table_workflow_reruns_when_the_validator_changes() -> None:
-    assert TABLE_WORKFLOW.read_text().count('"tools/check_junit.py"') == 2
+    assert TABLE_WORKFLOW.read_text(encoding="utf-8").count('"tools/check_junit.py"') == 2
 
 
 LANE_EVENTS = ["pull_request", "push"]
@@ -503,7 +503,7 @@ def _run_lock_modules() -> set[str]:
     return {
         path.relative_to(ROOT).as_posix()
         for path in SOURCE.rglob("*.py")
-        if _uses_run_lock(path.read_text())
+        if _uses_run_lock(path.read_text(encoding="utf-8"))
     }
 
 
@@ -556,7 +556,7 @@ def _lane_test_closure(root: Path = ROOT, modules: tuple[str, ...] = LANE_TEST_M
             continue
         seen.add(current)
         pending.extend(_implicit_modules(current, root))
-        for name in _tests_imports((root / current).read_text()):
+        for name in _tests_imports((root / current).read_text(encoding="utf-8")):
             candidate = root / (name.replace(".", "/") + ".py")
             if candidate.is_file():
                 pending.append(candidate.relative_to(root).as_posix())

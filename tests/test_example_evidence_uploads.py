@@ -13,7 +13,7 @@ yaml = pytest.importorskip("yaml")
 def test_ci_certification_steps_forward_arguments_through_make(lane: str) -> None:
     # Given the actual CI commands and the repository's certification targets.
     root = Path(__file__).resolve().parents[1]
-    workflow = yaml.safe_load((root / ".github/workflows/ci-test.yml").read_text())
+    workflow = yaml.safe_load((root / ".github/workflows/ci-test.yml").read_text(encoding="utf-8"))
     job = "examples-published-onboarding" if lane == "published" else "examples-candidate-wheel"
     steps = [step for step in workflow["jobs"][job]["steps"] if "Compare" in step.get("name", "")]
     for step, dependencies in zip(steps, ("minimum", "current"), strict=True):
@@ -42,7 +42,9 @@ def test_failed_probe_uploads_only_reports_and_inventories_unless_cancelled(
     lane: str, tmp_path: Path
 ) -> None:
     workflow = yaml.safe_load(
-        (Path(__file__).resolve().parents[1] / ".github/workflows/ci-test.yml").read_text()
+        (Path(__file__).resolve().parents[1] / ".github/workflows/ci-test.yml").read_text(
+            encoding="utf-8"
+        )
     )
     job = "examples-published-onboarding" if lane == "published" else "examples-candidate-wheel"
     upload = next(

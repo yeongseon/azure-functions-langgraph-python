@@ -24,29 +24,35 @@ def _specifiers(text: str, pattern: re.Pattern[str] = REQUIREMENT) -> set[str]:
 
 
 def _primary_examples() -> list[str]:
-    source = (ROOT / "scripts" / "certify_primary_examples.py").read_text()
+    source = (ROOT / "scripts" / "certify_primary_examples.py").read_text(encoding="utf-8")
     block = re.search(r"PRIMARY_EXAMPLES: Final = \((.*?)\)", source, re.S)
     assert block is not None
     return re.findall(r'"([a-z0-9_]+)"', block.group(1))
 
 
 def test_default_path_example_uses_a_single_release_line() -> None:
-    requirements = (ROOT / "examples" / "simple_agent" / "requirements.txt").read_text()
+    requirements = (ROOT / "examples" / "simple_agent" / "requirements.txt").read_text(
+        encoding="utf-8"
+    )
     assert len(_specifiers(requirements)) == 1
 
 
 def test_default_path_matches_the_primary_examples() -> None:
-    default = _specifiers((ROOT / "examples" / "simple_agent" / "requirements.txt").read_text())
+    default = _specifiers(
+        (ROOT / "examples" / "simple_agent" / "requirements.txt").read_text(encoding="utf-8")
+    )
     primary = _primary_examples()
     assert primary == ["azure_openai_agent", "production_persistent_agent"]
     for name in primary:
-        text = (ROOT / "examples" / name / "requirements.txt").read_text()
+        text = (ROOT / "examples" / name / "requirements.txt").read_text(encoding="utf-8")
         assert _specifiers(text) == default, name
 
 
 def test_install_guide_matches_the_default_path_example() -> None:
-    default = _specifiers((ROOT / "examples" / "simple_agent" / "requirements.txt").read_text())
-    guide = (ROOT / "docs" / "installation.md").read_text()
+    default = _specifiers(
+        (ROOT / "examples" / "simple_agent" / "requirements.txt").read_text(encoding="utf-8")
+    )
+    guide = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
     # Both installation snippets (requirements.txt and pyproject.toml) must recommend the same line.
     assert _specifiers(guide) == default
     assert _specifiers(guide, TOML_DEPENDENCY) == default

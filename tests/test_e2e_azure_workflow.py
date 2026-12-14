@@ -32,7 +32,7 @@ SELECTED = {
 
 
 def _job(name: str, path: Path = WORKFLOW) -> dict[str, Any]:
-    workflow = cast(dict[str, Any], yaml.safe_load(path.read_text()))
+    workflow = cast(dict[str, Any], yaml.safe_load(path.read_text(encoding="utf-8")))
     return cast(dict[str, Any], workflow["jobs"][name])
 
 
@@ -152,7 +152,7 @@ def test_validator_accepts_a_report_that_covers_the_areas_the_job_passes(
 
 
 def test_topology_lane_is_opt_in_for_both_entrypoints_and_absent_from_publish() -> None:
-    workflow = yaml.safe_load(WORKFLOW.read_text())
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     for event in ("workflow_dispatch", "workflow_call"):
         assert workflow[True][event]["inputs"]["certify_topology"] == {
             "description": (
@@ -168,7 +168,7 @@ def test_topology_lane_is_opt_in_for_both_entrypoints_and_absent_from_publish() 
     assert job["environment"] == "azure-e2e"
     assert "permissions" not in job
     assert "continue-on-error" not in job
-    publish = yaml.safe_load((WORKFLOW.parent / "publish.yml").read_text())
+    publish = yaml.safe_load((WORKFLOW.parent / "publish.yml").read_text(encoding="utf-8"))
     assert "certify_topology" not in publish["jobs"]["azure-e2e"].get("with", {})
 
 

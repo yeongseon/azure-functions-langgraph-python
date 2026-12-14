@@ -86,7 +86,7 @@ def reviewed_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def approve(path: Path, *, inline: bool = False) -> None:
-    inventory = source_inventory(path.read_text())
+    inventory = source_inventory(path.read_text(encoding="utf-8"))
     today = date.today()
     entry = {
         "id": "B105",
@@ -174,7 +174,7 @@ def test_review_blocks_when_statement_changes(reviewed_scan: Path, inline: bool)
 def test_review_blocks_when_identical_finding_is_added(reviewed_scan: Path) -> None:
     # Given: only the first occurrence is approved.
     approve(reviewed_scan)
-    reviewed_scan.write_text(reviewed_scan.read_text() * 2)
+    reviewed_scan.write_text(reviewed_scan.read_text(encoding="utf-8") * 2)
     # When: a second identical statement introduces another finding.
     result = collect((1, 2))
     # Then: the first approval is not a blanket approval for identical code.
@@ -184,7 +184,7 @@ def test_review_blocks_when_identical_finding_is_added(reviewed_scan: Path) -> N
 def test_review_blocks_when_new_finding_is_added(reviewed_scan: Path) -> None:
     # Given: one reviewed finding and a different unreviewed finding.
     approve(reviewed_scan)
-    reviewed_scan.write_text(reviewed_scan.read_text() + 'password = "new"\n')
+    reviewed_scan.write_text(reviewed_scan.read_text(encoding="utf-8") + 'password = "new"\n')
     # When: both findings are reported.
     result = collect((1, 2))
     # Then: the unreviewed finding blocks the gate.
@@ -217,7 +217,7 @@ def test_review_blocks_when_expired(reviewed_scan: Path, inline: bool) -> None:
     reviewed_scan.write_text('password = "reviewed"' + ("  # nosec B105" if inline else "") + "\n")
     approve(reviewed_scan, inline=inline)
     path = Path("security/bandit-policy.json")
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding="utf-8"))
     group = "inline_suppressions" if inline else "exceptions"
     policy[group][0]["expires"] = date.today().isoformat()
     path.write_text(json.dumps(policy))
@@ -232,7 +232,7 @@ def test_review_blocks_when_mandatory_field_missing(reviewed_scan: Path, field: 
     # Given: a policy missing mandatory review metadata or an exact source selector.
     approve(reviewed_scan)
     path = Path("security/bandit-policy.json")
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding="utf-8"))
     del policy["exceptions"][0][field]
     path.write_text(json.dumps(policy))
     # When: the otherwise matching finding is evaluated.

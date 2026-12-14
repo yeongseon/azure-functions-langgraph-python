@@ -51,7 +51,9 @@ def test_sdk_example_documents_live_thread_state() -> None:
         input=json.loads('{"messages":[{"role":"human","content":"Hello, SDK!"}]}'),
     )
     state = client.threads.get_state(thread["thread_id"])
-    transcript = (EXAMPLE_DIR / "README.md").read_text().split("## Captured output", 1)[1]
+    transcript = (
+        (EXAMPLE_DIR / "README.md").read_text(encoding="utf-8").split("## Captured output", 1)[1]
+    )
 
     # Then: normalized dynamic IDs leave every stable value tied to live output
     assert json.dumps(_normalize(thread), separators=(",", ":")) in transcript
@@ -62,7 +64,9 @@ def test_sdk_example_documents_live_thread_state() -> None:
 
 def test_sdk_example_links_adoption_contracts_before_local_setup() -> None:
     # Given: the example's entry point before any local execution instructions
-    introduction = (EXAMPLE_DIR / "README.md").read_text().split("## Run locally", 1)[0]
+    introduction = (
+        (EXAMPLE_DIR / "README.md").read_text(encoding="utf-8").split("## Run locally", 1)[0]
+    )
 
     # When: a reader chooses the SDK example
     targets = {

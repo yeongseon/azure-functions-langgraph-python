@@ -198,7 +198,7 @@ def test_shared_runner_routes_functional_and_accepts_complete_evidence(
     (directory / "parity.json").write_text(evidence.model_dump_json())
     lane = "minimum" if evidence.environment["langgraph"] == "1.0.0" else "current"
     assert report.manifest_report(tmp_path, (example,), False, dependencies=lane) is True
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     row = next(item for item in summary["cases"] if item["id"] == "functional-task")
     assert row["status"] == "baseline-only"
     assert len(row["evidence"]) == 1
@@ -209,7 +209,7 @@ def test_unselected_functional_case_is_unverified(functional: ModuleType, tmp_pa
 
     report.manifest_report(tmp_path, ("official_langgraph_basic",), False)
 
-    summary = json.loads((tmp_path / "parity-summary.json").read_text())
+    summary = json.loads((tmp_path / "parity-summary.json").read_text(encoding="utf-8"))
     row = next(item for item in summary["cases"] if item["id"] == "functional-task")
     assert row["status"] == "unverified"
     assert row["evidence"] == []

@@ -42,7 +42,7 @@ def test_unpublished_candidate_is_verified_before_exclusion(
                 metadata.parent.mkdir(parents=True)
                 metadata.write_text(f"Name: {name}\nVersion: {version}\n")
         if "pip_audit" in command:
-            requirements = Path(command[command.index("-r") + 1]).read_text()
+            requirements = Path(command[command.index("-r") + 1]).read_text(encoding="utf-8")
             assert requirements == "idna==3.11\n"
             package = {"name": "idna", "version": "3.11", "vulns": []}
             if outcome == "skip":

@@ -108,7 +108,7 @@ def _content(message: dict[str, Any]) -> Any:
 
 def test_hosted_module_contains_upstream_snippets_verbatim() -> None:
     # Given: the hosted module and the pinned upstream snippets
-    source = (EXAMPLE_DIR / "upstream_graph.py").read_text()
+    source = (EXAMPLE_DIR / "upstream_graph.py").read_text(encoding="utf-8")
 
     # Then: every upstream snippet appears unchanged (no rewritten nodes/edges/state)
     for snippet in UPSTREAM_SNIPPETS:

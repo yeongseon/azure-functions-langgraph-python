@@ -30,7 +30,9 @@ def _slug(heading: str) -> str:
 def _headings(path: Path) -> set[str]:
     return {
         _slug(match.group(1))
-        for match in re.finditer(r"^#{1,6}\s+(.*?)\s*$", path.read_text(), flags=re.MULTILINE)
+        for match in re.finditer(
+            r"^#{1,6}\s+(.*?)\s*$", path.read_text(encoding="utf-8"), flags=re.MULTILINE
+        )
     }
 
 
@@ -40,7 +42,7 @@ def _plain(text: str) -> str:
 
 
 def _section() -> str:
-    text = GUIDE.read_text()
+    text = GUIDE.read_text(encoding="utf-8")
     start = text.index(f"#### {SECTION_HEADING}")
     end = text.index("\n### ", start)
     return _plain(text[start:end])
@@ -75,7 +77,7 @@ def test_production_guide_documents_the_contract_and_its_limits() -> None:
 
 def test_guide_no_longer_calls_the_shipped_guard_unimplemented() -> None:
     # Given: the guide as a whole (the decision bullet used to say "not implemented yet").
-    text = GUIDE.read_text()
+    text = GUIDE.read_text(encoding="utf-8")
 
     # Then: no stale sentence remains, and the decision bullet points at the new section.
     assert not re.search(r"not\s+implemented\s+yet", text)
@@ -95,7 +97,9 @@ def test_guide_no_longer_calls_the_shipped_guard_unimplemented() -> None:
 def test_every_link_to_a_guard_anchor_resolves(doc: str) -> None:
     # Given: links in the docs that point at the guard sections.
     source = ROOT / doc
-    targets = re.findall(r"\(((?:[\w./-]+\.md)?)#(opt-in-[\w-]+)\)", source.read_text())
+    targets = re.findall(
+        r"\(((?:[\w./-]+\.md)?)#(opt-in-[\w-]+)\)", source.read_text(encoding="utf-8")
+    )
 
     # Then: every such link names a heading that exists in its target document.
     for target_doc, anchor in targets:
@@ -107,7 +111,7 @@ def test_every_link_to_a_guard_anchor_resolves(doc: str) -> None:
 
 def test_api_reference_lists_every_public_lock_name() -> None:
     # Given: the public names of the locks package.
-    api = (DOCS / "api.md").read_text()
+    api = (DOCS / "api.md").read_text(encoding="utf-8")
 
     # Then: each one has a mkdocstrings entry, so a new export cannot ship undocumented.
     for name in locks.__all__:
@@ -116,7 +120,7 @@ def test_api_reference_lists_every_public_lock_name() -> None:
 
 def test_design_record_names_the_private_key_and_the_decisions() -> None:
     # Given: the decision record.
-    design = (ROOT / "DESIGN.md").read_text()
+    design = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
     section = _plain(design[design.index("### 15. Blob stale-writer decision record") :])
 
     # Then: it records the exact private key and the non-obvious decisions.

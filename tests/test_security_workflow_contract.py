@@ -10,7 +10,7 @@ import yaml
 
 def test_collectors_always_use_make_entry_points() -> None:
     # Given the security jobs, when inspecting collectors, then failures still retain evidence.
-    workflow = yaml.safe_load(Path(".github/workflows/security.yml").read_text())
+    workflow = yaml.safe_load(Path(".github/workflows/security.yml").read_text(encoding="utf-8"))
     for name, target in (
         ("bandit", "security-bandit-evidence"),
         ("semgrep", "security-semgrep-evidence"),

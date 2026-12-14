@@ -45,7 +45,7 @@ lane = _load("e2e_lane_conftest", E2E / "conftest.py")
 def test_every_e2e_module_is_listed_with_inputs_it_reads() -> None:
     assert set(lane.REQUIRED_INPUTS) == {path.stem for path in E2E.glob("test_*.py")}
     for module, inputs in lane.REQUIRED_INPUTS.items():
-        source = (E2E / f"{module}.py").read_text()
+        source = (E2E / f"{module}.py").read_text(encoding="utf-8")
         assert all(f'"{name}"' in source for name in inputs)
 
 
@@ -150,7 +150,7 @@ def test_a_run_that_collects_e2e_tests_without_the_selector_still_skips_them() -
 
 
 def _hatch_scripts() -> Any:
-    hatch = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["hatch"]
+    hatch = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]
     return hatch["envs"]["default"]["scripts"]
 
 

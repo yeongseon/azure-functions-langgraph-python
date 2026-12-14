@@ -38,7 +38,7 @@ class _FinallyControlFlowVisitor(ast.NodeVisitor):
     "source_path", sorted(SRC.rglob("*.py")), ids=lambda path: str(path.relative_to(SRC))
 )
 def test_source_has_no_control_flow_leaving_finally(source_path: Path) -> None:
-    tree = ast.parse(source_path.read_text(), filename=str(source_path))
+    tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
     violations: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Try, ast.TryStar)):
