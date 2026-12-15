@@ -32,6 +32,8 @@ from azure_functions_langgraph._stream_options import (
     unwrap_upstream_binding,
 )
 from azure_functions_langgraph._validation import (
+    ValidationErrorDetail,
+    validate_input_messages,
     validate_input_structure,
     validate_native_config,
     validate_thread_id,
@@ -236,7 +238,7 @@ class Rejection(NamedTuple):
     """A pre-execution rejection: HTTP status plus client-safe detail."""
 
     status: int
-    detail: str
+    detail: str | list[ValidationErrorDetail]
 
 
 _AuthorizationT = TypeVar("_AuthorizationT")
@@ -360,9 +362,11 @@ def admit_request_structure(
 ) -> Rejection | None:
     """Admit a validated invoke/stream model's ``input`` and ``config`` payloads.
 
-    Enforces structural depth/size limits on both payloads and the native
-    config policy (only approved ``config.configurable`` keys). Returns a
-    ``Rejection`` (always 400) or ``None`` when the request is admissible.
+    Enforces structural depth/size limits on both payloads, the native
+    config policy (only approved ``config.configurable`` keys) and that
+    ``input.messages`` entries are coercible to messages. Returns a
+    ``Rejection`` (400, or a sanitized 422 for malformed messages) or ``None``
+    when the request is admissible.
     """
     structure_err = validate_input_structure(
         request.command.resume
@@ -383,4 +387,6 @@ def admit_request_structure(
         policy_err = validate_native_config(request.config, allowed_configurable_keys)
         if policy_err:
             return Rejection(400, policy_err)
+    if message_errors := validate_input_messages(request.input):
+        return Rejection(422, message_errors)
     return None
