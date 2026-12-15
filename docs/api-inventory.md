@@ -345,7 +345,7 @@ Tier basis: `README` = named by the README stability table; `maintainer decision
 | `AssistantSearch` | class | yes | `-T-` |
 | `Checkpoint` | class | yes | `ETD` |
 | `Interrupt` | class | yes | `-TD` |
-| `Json` | alias | yes | `---` |
+| `Json` | alias | yes | `--D` |
 | `MultitaskStrategy` | alias | yes | `-T-` |
 | `Run` | class | yes | `ETD` |
 | `RunCreate` | class | yes | `ETD` |
@@ -584,7 +584,7 @@ Names found in no example, test or doc (name match only, so a name shared by two
 | `durable` | `DurableClientLike`, `DurableRunStatus`, `GraphRegistrationLike`, `OrchestrationContextLike`, `OrchestrationStatusLike` |
 | `observability` | `EndpointName`, `NOOP_OBSERVER`, `request_id_from_headers`, `safe_observer_call` |
 | `observability_otel` | `AttributeValue`, `INSTRUMENTATION_NAME` |
-| `platform.contracts` | `Json`, `ThreadHistoryRequest`, `ThreadStateUpdate` |
+| `platform.contracts` | `ThreadHistoryRequest`, `ThreadStateUpdate` |
 | `platform.routes` | `register_platform_routes` |
 | `protocols` | `AsyncStatefulGraph` |
 | `stores.azure_table` | `StatusIndexAuditReport`, `StatusIndexBuildResult`, `StatusIndexState` |
