@@ -284,6 +284,7 @@ def _parse_native_request(
     max_input_nodes: int,
     allowed_configurable_keys: frozenset[str] = frozenset(),
     has_checkpointer: bool = True,
+    graph: Any = None,
 ) -> _ParsableRequestT | func.HttpResponse:
     """Parse and validate a native invoke/stream request body.
 
@@ -323,6 +324,7 @@ def _parse_native_request(
         max_depth=max_input_depth,
         max_nodes=max_input_nodes,
         allowed_configurable_keys=allowed_configurable_keys,
+        graph=graph,
     )
     if rejection is not None:
         return _error_response(rejection.status, rejection.detail)
@@ -397,6 +399,7 @@ def handle_invoke(
         request_model,
         has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
+        graph=reg.graph,
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
         max_input_nodes=max_input_nodes,
@@ -555,6 +558,7 @@ def handle_stream(
         request_model,
         has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
+        graph=reg.graph,
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
         max_input_nodes=max_input_nodes,
@@ -752,6 +756,7 @@ async def handle_invoke_async(
         request_model,
         has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
+        graph=reg.graph,
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
         max_input_nodes=max_input_nodes,
@@ -926,6 +931,7 @@ async def handle_stream_async(
         request_model,
         has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
         allowed_configurable_keys=getattr(reg, "allowed_configurable_keys", frozenset()),
+        graph=reg.graph,
         max_request_body_bytes=max_request_body_bytes,
         max_input_depth=max_input_depth,
         max_input_nodes=max_input_nodes,

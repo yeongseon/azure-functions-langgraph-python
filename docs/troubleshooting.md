@@ -133,8 +133,10 @@ app.register(graph=graph_b, name="agent_b")
 - `input` is not a dictionary
 - An `input.messages` entry that LangChain cannot turn into a message (non-string
   content, unknown `role`, missing `role` or `content`); the detail is
-  `{"loc": ["body", "input", "messages", <index>], "type": "invalid_message"}`
-  and never echoes the value
+  `{"loc": ["body", "input", "messages", <index>], "type": "invalid_message"}` (no index when
+  `messages` itself is not a list)
+  and never echoes the value; checked only for graphs whose `messages` channel uses
+  LangChain's `add_messages` reducer (for example `MessagesState`)
 - `stream_mode` is neither a string nor a nonempty list of installed LangGraph
   modes, or the selected graph method does not support the requested modes
 - `subgraphs` is not a boolean/null, or the selected method does not explicitly

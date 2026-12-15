@@ -13,12 +13,13 @@ Everything here is private; nothing is exported from the package.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import inspect
 import logging
 from typing import Any, NamedTuple, TypeVar
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph.message import add_messages
 from langgraph.pregel import Pregel
 from langgraph.types import Command
 from pydantic import JsonValue
@@ -353,18 +354,31 @@ async def prepare_context_async(
     return {"context": context}
 
 
+def uses_add_messages(graph: Any) -> bool:
+    """Whether *graph*'s ``messages`` channel reduces with LangGraph's ``add_messages``.
+
+    Proven from the compiled graph's channel, never inferred from the key name, so protocol-only
+    graphs and graphs with their own ``messages`` semantics are not preflighted.
+    """
+    channels = getattr(graph, "channels", None)
+    channel = channels.get("messages") if isinstance(channels, Mapping) else None
+    return getattr(channel, "operator", None) is add_messages
+
+
 def admit_request_structure(
     request: Any,
     *,
     max_depth: int,
     max_nodes: int,
     allowed_configurable_keys: frozenset[str],
+    graph: Any = None,
 ) -> Rejection | None:
     """Admit a validated invoke/stream model's ``input`` and ``config`` payloads.
 
     Enforces structural depth/size limits on both payloads, the native
     config policy (only approved ``config.configurable`` keys) and that
-    ``input.messages`` entries are coercible to messages. Returns a
+    ``input.messages`` entries are coercible to messages when the graph reduces that channel with
+    ``add_messages``. Returns a
     ``Rejection`` (400, or a sanitized 422 for malformed messages) or ``None``
     when the request is admissible.
     """
@@ -387,6 +401,6 @@ def admit_request_structure(
         policy_err = validate_native_config(request.config, allowed_configurable_keys)
         if policy_err:
             return Rejection(400, policy_err)
-    if message_errors := validate_input_messages(request.input):
+    if uses_add_messages(graph) and (message_errors := validate_input_messages(request.input)):
         return Rejection(422, message_errors)
     return None
