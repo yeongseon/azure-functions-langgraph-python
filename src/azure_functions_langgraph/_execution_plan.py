@@ -13,12 +13,14 @@ Everything here is private; nothing is exported from the package.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+import functools
 import inspect
 import logging
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, NamedTuple, TypeVar, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph.message import add_messages
 from langgraph.pregel import Pregel
 from langgraph.types import Command
 from pydantic import JsonValue
@@ -32,6 +34,8 @@ from azure_functions_langgraph._stream_options import (
     unwrap_upstream_binding,
 )
 from azure_functions_langgraph._validation import (
+    ValidationErrorDetail,
+    validate_input_messages,
     validate_input_structure,
     validate_native_config,
     validate_thread_id,
@@ -236,7 +240,7 @@ class Rejection(NamedTuple):
     """A pre-execution rejection: HTTP status plus client-safe detail."""
 
     status: int
-    detail: str
+    detail: str | list[ValidationErrorDetail]
 
 
 _AuthorizationT = TypeVar("_AuthorizationT")
@@ -351,18 +355,46 @@ async def prepare_context_async(
     return {"context": context}
 
 
+# ``add_messages(format=...)`` binds its keyword options onto the undecorated reducer with
+# ``functools.partial``; that function is only reachable through such a partial.
+_ADD_MESSAGES_FUNC = cast(Any, add_messages)(format="langchain-openai").func
+
+
+def uses_add_messages(graph: Any) -> bool:
+    """Whether *graph*'s ``messages`` channel reduces with LangGraph's ``add_messages``.
+
+    Proven from the compiled graph's channel, never inferred from the key name: the exact
+    ``add_messages`` or its keyword-configured form ``add_messages(format=...)``. Protocol-only
+    graphs and graphs with their own ``messages`` semantics are not preflighted.
+    """
+    channels = getattr(graph, "channels", None)
+    channel = channels.get("messages") if isinstance(channels, Mapping) else None
+    operator = getattr(channel, "operator", None)
+    if operator is add_messages:
+        return True
+    return (
+        isinstance(operator, functools.partial)
+        and operator.func is _ADD_MESSAGES_FUNC
+        and not operator.args
+    )
+
+
 def admit_request_structure(
     request: Any,
     *,
     max_depth: int,
     max_nodes: int,
     allowed_configurable_keys: frozenset[str],
+    graph: Any = None,
 ) -> Rejection | None:
     """Admit a validated invoke/stream model's ``input`` and ``config`` payloads.
 
-    Enforces structural depth/size limits on both payloads and the native
-    config policy (only approved ``config.configurable`` keys). Returns a
-    ``Rejection`` (always 400) or ``None`` when the request is admissible.
+    Enforces structural depth/size limits on both payloads, the native
+    config policy (only approved ``config.configurable`` keys) and that
+    ``input.messages`` entries are coercible to messages when the graph reduces that channel with
+    ``add_messages``. Returns a
+    ``Rejection`` (400, or a sanitized 422 for malformed messages) or ``None``
+    when the request is admissible.
     """
     structure_err = validate_input_structure(
         request.command.resume
@@ -383,4 +415,6 @@ def admit_request_structure(
         policy_err = validate_native_config(request.config, allowed_configurable_keys)
         if policy_err:
             return Rejection(400, policy_err)
+    if uses_add_messages(graph) and (message_errors := validate_input_messages(request.input)):
+        return Rejection(422, message_errors)
     return None

@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from typing import Any
+import operator
+from typing import Annotated, Any
 from unittest.mock import MagicMock
 import warnings
 
 import azure.functions as func
+from langchain_core.messages import AIMessage
+from langgraph.graph import END, START, MessagesState, StateGraph, add_messages
 import pytest
+from typing_extensions import TypedDict
 
 from azure_functions_langgraph._execution_plan import extract_thread_id
 from azure_functions_langgraph.app import LangGraphApp
@@ -23,6 +27,45 @@ from tests.conftest import (
     FakeNotFoundStatefulGraph,
     FakeStatefulGraph,
 )
+
+
+class OverwriteState(TypedDict):
+    messages: list[dict[str, Any]]
+
+
+class OperatorAddState(TypedDict):
+    messages: Annotated[list[dict[str, Any]], operator.add]
+
+
+class FormattedMessagesState(TypedDict):
+    messages: Annotated[list[Any], add_messages(format="langchain-openai")]
+
+
+class MessagesEchoGraph:
+    """Real LangGraph graph over ``MessagesState`` that counts executed runs."""
+
+    checkpointer = None
+
+    def __init__(self, state: Any = MessagesState) -> None:
+        self.calls = 0
+
+        def respond(state: Any) -> dict[str, Any]:
+            self.calls += 1
+            return {"messages": [AIMessage(content="ok")]}
+
+        builder = StateGraph(state)
+        builder.add_node("respond", respond)
+        builder.add_edge(START, "respond")
+        builder.add_edge("respond", END)
+        self._graph = builder.compile()
+        self.channels = self._graph.channels
+
+    def invoke(self, input: Any, config: Any = None) -> Any:
+        return self._graph.invoke(input, config)
+
+    def stream(self, input: Any, config: Any = None, stream_mode: Any = "values") -> Any:
+        return self._graph.stream(input, config, stream_mode=stream_mode)
+
 
 # ------------------------------------------------------------------
 # Registration tests
@@ -797,6 +840,178 @@ class TestStreamValidationError:
         body = json.loads(resp.get_body())
         assert body["detail"] == [{"loc": ["input"], "type": "dict_type"}]
         assert secret not in resp.get_body().decode()
+
+    @pytest.mark.parametrize(
+        ("messages", "loc"),
+        [
+            ([{"role": "human", "content": 123}], ["body", "input", "messages", 0]),
+            ([{"role": "wizard", "content": "hi"}], ["body", "input", "messages", 0]),
+            ([{"role": "human"}], ["body", "input", "messages", 0]),
+            ([{"content": "hi"}], ["body", "input", "messages", 0]),
+            ([123], ["body", "input", "messages", 0]),
+            ([["human"]], ["body", "input", "messages", 0]),
+            ([None], ["body", "input", "messages", 0]),
+            (
+                [{"role": "human", "content": "ok"}, {"role": "wizard", "content": "x"}],
+                ["body", "input", "messages", 1],
+            ),
+            (123, ["body", "input", "messages"]),
+        ],
+        ids=[
+            "non-string-content",
+            "unknown-role",
+            "missing-content",
+            "missing-role",
+            "number-item",
+            "short-tuple",
+            "null-item",
+            "second-item-bad",
+            "number-messages",
+        ],
+    )
+    @pytest.mark.parametrize("route", ["invoke", "stream"])
+    def test_malformed_input_messages_are_rejected_before_execution(
+        self, route: str, messages: Any, loc: list[str | int]
+    ) -> None:
+        rejected: list[str] = []
+
+        class Observer:
+            def on_run_started(self, ctx: RunContext) -> None: ...
+
+            def on_run_completed(self, ctx: RunContext) -> None: ...
+            def on_run_failed(self, ctx: RunContext, exc: BaseException) -> None: ...
+            def on_run_rejected(self, ctx: RunContext, reason: str) -> None:
+                rejected.append(reason)
+
+        graph = MessagesEchoGraph()
+        app = LangGraphApp(observer=Observer())
+        app.register(graph=graph, name="agent")
+        canary = "canary-1254"
+        bad = json.dumps({"input": {"messages": messages}}).replace("wizard", canary)
+        req = func.HttpRequest(
+            method="POST",
+            url=f"http://localhost:7071/api/graphs/agent/{route}",
+            body=bad.encode(),
+        )
+
+        handler = app._handle_invoke if route == "invoke" else app._handle_stream
+        resp = handler(req, app._registrations["agent"])
+
+        assert resp.status_code == 422
+        body = json.loads(resp.get_body())
+        assert body["error"] == "error"
+        assert body["detail"] == [{"loc": loc, "type": "invalid_message"}]
+        assert canary not in resp.get_body().decode()
+        assert graph.calls == 0
+        assert rejected == ["invalid_request"]
+
+    @pytest.mark.parametrize("route", ["invoke", "stream"])
+    def test_configured_add_messages_channel_is_preflighted(self, route: str) -> None:
+        graph = MessagesEchoGraph(FormattedMessagesState)
+        app = LangGraphApp()
+        app.register(graph=graph, name="agent")
+        handler = app._handle_invoke if route == "invoke" else app._handle_stream
+        url = f"http://localhost:7071/api/graphs/agent/{route}"
+
+        def post(messages: Any) -> func.HttpResponse:
+            body = json.dumps({"input": {"messages": messages}}).encode()
+            return handler(
+                func.HttpRequest(method="POST", url=url, body=body), app._registrations["agent"]
+            )
+
+        bad = post([{"role": "human", "content": 123}])
+        assert bad.status_code == 422
+        assert json.loads(bad.get_body())["detail"] == [
+            {"loc": ["body", "input", "messages", 0], "type": "invalid_message"}
+        ]
+        assert graph.calls == 0
+
+        assert post([{"role": "human", "content": "hi"}]).status_code == 200
+        assert graph.calls == 1
+
+    @pytest.mark.parametrize("route", ["invoke", "stream"])
+    def test_messages_key_of_a_protocol_only_graph_is_not_preflighted(self, route: str) -> None:
+        calls: list[Any] = []
+
+        class CustomGraph(FakeCompiledGraph):
+            def invoke(self, input: Any, config: Any = None) -> Any:
+                calls.append(input)
+                return {"ok": True}
+
+            def stream(self, input: Any, config: Any = None, stream_mode: Any = "values") -> Any:
+                calls.append(input)
+                yield {"ok": True}
+
+        app = LangGraphApp()
+        app.register(graph=CustomGraph(), name="agent")
+        payload = {"messages": [{"kind": "tool-output", "payload": {"answer": 42}}]}
+        req = func.HttpRequest(
+            method="POST",
+            url=f"http://localhost:7071/api/graphs/agent/{route}",
+            body=json.dumps({"input": payload}).encode(),
+        )
+
+        handler = app._handle_invoke if route == "invoke" else app._handle_stream
+        resp = handler(req, app._registrations["agent"])
+
+        assert resp.status_code == 200
+        assert calls == [payload]
+
+    @pytest.mark.parametrize("route", ["invoke", "stream"])
+    @pytest.mark.parametrize("state", [OverwriteState, OperatorAddState])
+    def test_non_add_messages_channel_of_a_langgraph_graph_is_not_preflighted(
+        self, route: str, state: Any
+    ) -> None:
+        calls: list[Any] = []
+
+        def node(state: Any) -> dict[str, Any]:
+            calls.append(state["messages"])
+            return {}
+
+        builder = StateGraph(state)
+        builder.add_node("node", node)
+        builder.add_edge(START, "node")
+        builder.add_edge("node", END)
+        app = LangGraphApp()
+        app.register(graph=builder.compile(), name="agent")
+        payload = [{"kind": "tool-output", "payload": {"answer": 42}}]
+        req = func.HttpRequest(
+            method="POST",
+            url=f"http://localhost:7071/api/graphs/agent/{route}",
+            body=json.dumps({"input": {"messages": payload}}).encode(),
+        )
+
+        handler = app._handle_invoke if route == "invoke" else app._handle_stream
+        resp = handler(req, app._registrations["agent"])
+
+        assert resp.status_code == 200
+        assert calls == [payload]
+
+    @pytest.mark.parametrize(
+        "messages",
+        [
+            [],
+            "hello",
+            {"role": "human", "content": "hi"},
+            ["hello", ("ai", "yo"), ["human", "hey"]],
+            [{"type": "human", "content": [{"type": "text", "text": "hi"}]}],
+            [{"role": "assistant", "content": "hi"}, {"role": "system", "content": "be nice"}],
+        ],
+    )
+    def test_valid_input_messages_reach_the_graph(self, messages: Any) -> None:
+        graph = MessagesEchoGraph()
+        app = LangGraphApp()
+        app.register(graph=graph, name="agent")
+        req = func.HttpRequest(
+            method="POST",
+            url="http://localhost:7071/api/graphs/agent/invoke",
+            body=json.dumps({"input": {"messages": messages}}).encode(),
+        )
+
+        resp = app._handle_invoke(req, app._registrations["agent"])
+
+        assert resp.status_code == 200
+        assert graph.calls == 1
 
     def test_failed_response_and_observer_share_request_id(self) -> None:
         class Observer:

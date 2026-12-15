@@ -223,6 +223,7 @@ def _validate_request(
     max_input_nodes: int,
     allowed_configurable_keys: frozenset[str] = frozenset(),
     has_checkpointer: bool = True,
+    graph: Any = None,
 ) -> Any:
     """Validate a decoded body against *model* and its input/config structure.
 
@@ -248,6 +249,7 @@ def _validate_request(
         max_depth=max_input_depth,
         max_nodes=max_input_nodes,
         allowed_configurable_keys=allowed_configurable_keys,
+        graph=graph,
     )
     if rejection is not None:
         return _JsonError(rejection.status, rejection.detail)
@@ -931,6 +933,7 @@ class StreamingLangGraphApp:
             NativeJsonInvokeRequest if reg.native_json else InvokeRequest,
             has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
+            graph=reg.graph,
             max_input_depth=self.max_input_depth,
             max_input_nodes=self.max_input_nodes,
         )
@@ -1120,6 +1123,7 @@ class StreamingLangGraphApp:
             NativeJsonStreamRequest if reg.native_json else StreamRequest,
             has_checkpointer=has_cp and getattr(reg.graph, "checkpointer", None) is not False,
             allowed_configurable_keys=reg.allowed_configurable_keys,
+            graph=reg.graph,
             max_input_depth=self.max_input_depth,
             max_input_nodes=self.max_input_nodes,
         )
