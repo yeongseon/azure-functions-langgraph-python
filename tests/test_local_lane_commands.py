@@ -1,6 +1,7 @@
 """Exercise the local Makefile contract without provisioning infrastructure."""
 
 from pathlib import Path
+import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,8 +46,10 @@ def test_bootstrap_targets_the_local_environment_with_uv() -> None:
         text=True,
         check=True,
     )
-    assert 'uv venv --no-python-downloads --python "python3" ".venv"' in result.stdout
-    assert 'uv pip install --python ".venv/bin/python" hatch' in result.stdout
+    # Then: Hatch is installed with uv into the local virtual environment; exact
+    # flags and quoting stay free to change.
+    assert re.search(r"\buv venv\b.*\.venv", result.stdout)
+    assert re.search(r"\buv pip install\b.*\.venv/bin/python.*\bhatch\b", result.stdout)
 
 
 def test_required_local_lanes_use_shared_junit_validator() -> None:

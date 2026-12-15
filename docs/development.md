@@ -32,9 +32,16 @@ Running `make install` will:
 1. Create the default Hatch virtual environment using its uv installer with all development dependencies
 2. Install pre-commit hooks (outside CI)
 
-Hatch still manages environments, commands and package builds. The local
-development installer and the primary CI quality/test jobs use uv; the
+Hatch still manages environments, commands and package builds (Hatchling stays
+the build backend). `installer = "uv"` on the default environment is inherited by
+the `cosmos`, `table` and `openapi` environments and by every workflow that runs
+`hatch env create` or `hatch run` (security, docs, maintenance and the release
+`lib-tests` gate). Those environments use the uv that Hatch itself depends on, so
+its version floats with Hatch. The quality and test jobs in `ci-test.yml` install
+with uv 0.13.9 pinned through `astral-sh/setup-uv` with checksum verification; the
 pip-based consumer, compatibility and Azure deployment paths remain unchanged.
+uv is only required up front for `make bootstrap` and the PowerShell steps below;
+a Hatch you installed yourself already brings uv.
 
 See [CONTRIBUTING.md: Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
 
@@ -66,7 +73,11 @@ hatch run test
   Use the same script names as the `make` targets (`format`, `lint`, `typecheck`,
   `test`, `security`). Targets that call `mktemp`, `trap` or Docker Compose
   directly (for example `make test-cosmos`) need WSL 2. The native PowerShell
-  sequence above was not run end to end on Windows for this page.
+  sequence above was run on one Windows 11 ARM64 machine with an x64 Python 3.11
+  (`hatch env create` and `hatch run` for the default, `cosmos`, `table` and `openapi`
+  environments; `hatch run test` ran the first third of the suite, then reached
+  POSIX-only host-smoke lifecycle tests that terminate pytest on Windows). Native
+  x64 Windows was not run.
 
 **Windows on ARM64.** `pip install -e ".[dev]"` currently fails on Windows ARM64
 with CPython 3.14: `langgraph-checkpoint-sqlite` requires `sqlite-vec`, which has no

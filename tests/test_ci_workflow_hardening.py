@@ -111,6 +111,7 @@ def test_dependency_cache_inputs_are_checked_out_first() -> None:
             )
             assert "cache-dependency-glob: pyproject.toml" in job
             assert "require-checksums: true" in job
+            assert re.search(r'version: "\d+\.\d+\.\d+"', job)
             assert 'uv pip install --system --python "$(command -v python)"' in job
 
 
