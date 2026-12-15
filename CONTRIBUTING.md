@@ -121,8 +121,9 @@ reads the downloaded `dist/` relative to the checkout (not its scratch directory
 The Azure Functions 2.x cells also install the shared compatibility wheel instead
 of building their own. Publishing, release gates and coverage requirements are unchanged.
 
-Before opening a PR, run `"${HATCH:-hatch}" run ruff format --check <changed-python-files>` (or
-`"${HATCH:-hatch}" run ruff format <changed-python-files>` to fix them). `make format-check` checks
+Before opening a PR, run `"${HATCH:-.venv/bin/hatch}" run ruff format --check <changed-python-files>` (or
+`"${HATCH:-.venv/bin/hatch}" run ruff format <changed-python-files>` to fix them; use `HATCH=hatch`
+if you use a PATH-installed Hatch). `make format-check` checks
 `src` and `tests` without changing files. CI checks those same trees and also
 reports formatting failures on changed Python files in a dedicated step.
 
@@ -142,11 +143,10 @@ Integration tests (Azurite, Cosmos) require docker-compose services. The
 Cosmos emulator runs nightly on a schedule and on manual `workflow_dispatch`.
 Contributors touching Cosmos code should run `make test-cosmos` locally before merging.
 
-Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and
-`export HATCH=.venv/bin/hatch`; `make bootstrap` needs [uv](https://docs.astral.sh/uv/getting-started/installation/)
-on PATH, while a Hatch you installed yourself already brings its own uv for environments), then
-`make install`. Routine commands never reinstall uv or upgrade pip
-or reinstall Hatch. `make doctor` only inspects the existing Hatch environment;
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python on PATH,
+then run `make install`. The setup command creates the repository-local `.venv` and Hatch
+only when needed (an existing PATH-installed Hatch or an explicit `HATCH` override remains
+supported). Routine commands never bootstrap, reinstall uv or upgrade pip or Hatch. `make doctor` only inspects the existing Hatch environment;
 it installs nothing and fails when prerequisites for `check` or `test` are missing.
 `make check` runs style checks and one type-check pass.
 
