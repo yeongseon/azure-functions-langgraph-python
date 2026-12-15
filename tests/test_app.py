@@ -11,7 +11,7 @@ import warnings
 
 import azure.functions as func
 from langchain_core.messages import AIMessage
-from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph import END, START, MessagesState, StateGraph, add_messages
 import pytest
 from typing_extensions import TypedDict
 
@@ -37,19 +37,23 @@ class OperatorAddState(TypedDict):
     messages: Annotated[list[dict[str, Any]], operator.add]
 
 
+class FormattedMessagesState(TypedDict):
+    messages: Annotated[list[Any], add_messages(format="langchain-openai")]
+
+
 class MessagesEchoGraph:
     """Real LangGraph graph over ``MessagesState`` that counts executed runs."""
 
     checkpointer = None
 
-    def __init__(self) -> None:
+    def __init__(self, state: Any = MessagesState) -> None:
         self.calls = 0
 
-        def respond(state: MessagesState) -> dict[str, Any]:
+        def respond(state: Any) -> dict[str, Any]:
             self.calls += 1
             return {"messages": [AIMessage(content="ok")]}
 
-        builder = StateGraph(MessagesState)
+        builder = StateGraph(state)
         builder.add_node("respond", respond)
         builder.add_edge(START, "respond")
         builder.add_edge("respond", END)
@@ -900,6 +904,30 @@ class TestStreamValidationError:
         assert canary not in resp.get_body().decode()
         assert graph.calls == 0
         assert rejected == ["invalid_request"]
+
+    @pytest.mark.parametrize("route", ["invoke", "stream"])
+    def test_configured_add_messages_channel_is_preflighted(self, route: str) -> None:
+        graph = MessagesEchoGraph(FormattedMessagesState)
+        app = LangGraphApp()
+        app.register(graph=graph, name="agent")
+        handler = app._handle_invoke if route == "invoke" else app._handle_stream
+        url = f"http://localhost:7071/api/graphs/agent/{route}"
+
+        def post(messages: Any) -> func.HttpResponse:
+            body = json.dumps({"input": {"messages": messages}}).encode()
+            return handler(
+                func.HttpRequest(method="POST", url=url, body=body), app._registrations["agent"]
+            )
+
+        bad = post([{"role": "human", "content": 123}])
+        assert bad.status_code == 422
+        assert json.loads(bad.get_body())["detail"] == [
+            {"loc": ["body", "input", "messages", 0], "type": "invalid_message"}
+        ]
+        assert graph.calls == 0
+
+        assert post([{"role": "human", "content": "hi"}]).status_code == 200
+        assert graph.calls == 1
 
     @pytest.mark.parametrize("route", ["invoke", "stream"])
     def test_messages_key_of_a_protocol_only_graph_is_not_preflighted(self, route: str) -> None:

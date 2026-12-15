@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
+import functools
 import inspect
 import logging
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, NamedTuple, TypeVar, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.message import add_messages
@@ -354,15 +355,28 @@ async def prepare_context_async(
     return {"context": context}
 
 
+# ``add_messages(format=...)`` binds its keyword options onto the undecorated reducer with
+# ``functools.partial``; that function is only reachable through such a partial.
+_ADD_MESSAGES_FUNC = cast(Any, add_messages)(format="langchain-openai").func
+
+
 def uses_add_messages(graph: Any) -> bool:
     """Whether *graph*'s ``messages`` channel reduces with LangGraph's ``add_messages``.
 
-    Proven from the compiled graph's channel, never inferred from the key name, so protocol-only
+    Proven from the compiled graph's channel, never inferred from the key name: the exact
+    ``add_messages`` or its keyword-configured form ``add_messages(format=...)``. Protocol-only
     graphs and graphs with their own ``messages`` semantics are not preflighted.
     """
     channels = getattr(graph, "channels", None)
     channel = channels.get("messages") if isinstance(channels, Mapping) else None
-    return getattr(channel, "operator", None) is add_messages
+    operator = getattr(channel, "operator", None)
+    if operator is add_messages:
+        return True
+    return (
+        isinstance(operator, functools.partial)
+        and operator.func is _ADD_MESSAGES_FUNC
+        and not operator.args
+    )
 
 
 def admit_request_structure(
