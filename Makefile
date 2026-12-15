@@ -1,6 +1,6 @@
 VENV_DIR := .venv
 PYTHON ?= python3
-PIP := $(VENV_DIR)/bin/pip
+UV ?= uv
 HATCH ?= hatch
 HOST_PYTHON ?= $(HATCH) run python
 LANES_PYTHON ?= $(HATCH) run table:python
@@ -10,12 +10,13 @@ CERTIFY_PYTHON ?= $(HATCH) run python
 
 .PHONY: bootstrap
 bootstrap:
+	@command -v "$(UV)" >/dev/null || { echo 'uv is required; install uv from https://docs.astral.sh/uv/getting-started/installation/'; exit 1; }
 	@if [ ! -d "$(VENV_DIR)" ]; then \
 		echo "Creating virtual environment..."; \
-		$(PYTHON) -m venv $(VENV_DIR); \
+		$(UV) venv --no-python-downloads --python "$(PYTHON)" "$(VENV_DIR)"; \
 	fi
 	@echo "Ensuring Hatch is installed in virtual environment..."
-	@$(PIP) install hatch > /dev/null
+	@$(UV) pip install --python "$(VENV_DIR)/bin/python" hatch
 	@echo "Hatch installed at $(VENV_DIR)/bin/hatch"
 
 .PHONY: ensure-hatch

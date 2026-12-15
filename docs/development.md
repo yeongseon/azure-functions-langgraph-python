@@ -15,7 +15,11 @@ With [Hatch](https://hatch.pypa.io/) installed on your `PATH`:
 make install
 ```
 
-If you do not have Hatch installed globally, bootstrap it in a local `.venv` and export `HATCH`:
+If you do not have Hatch installed globally, install
+[uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`,
+then bootstrap Hatch in a local `.venv` and export `HATCH`. `make bootstrap`
+uses the installed Python (set `PYTHON=python3.11` if needed) and does not
+download an interpreter:
 
 ```bash
 make bootstrap
@@ -25,8 +29,12 @@ make install
 
 Running `make install` will:
 
-1. Create the default Hatch virtual environment with all development dependencies
+1. Create the default Hatch virtual environment using its uv installer with all development dependencies
 2. Install pre-commit hooks (outside CI)
+
+Hatch still manages environments, commands and package builds. The local
+development installer and the primary CI quality/test jobs use uv; the
+pip-based consumer, compatibility and Azure deployment paths remain unchanged.
 
 See [CONTRIBUTING.md: Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
 
@@ -39,15 +47,16 @@ is not installed on Windows by default. Pick one of these:
 - **WSL 2 (recommended).** Install a Linux distribution with `wsl --install`, clone
   the repository inside the Linux filesystem (not under `/mnt/c`, which is slow),
   and follow the steps above unchanged. CI also runs on Linux, so results match.
-- **Native PowerShell.** Install Hatch yourself and run the scripts the `Makefile`
-  wraps. They are defined under `[tool.hatch.envs.default.scripts]` in
+- **Native PowerShell.** Install
+  [uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`,
+  then install Hatch yourself and run the scripts the `Makefile` wraps. They are defined under `[tool.hatch.envs.default.scripts]` in
   `pyproject.toml`:
 
 ```powershell
-py -3.11 -m venv .venv
+uv venv --no-python-downloads --python 3.11 .venv
+uv pip install --python .venv\Scripts\python.exe hatch
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # only if activation is blocked
 .venv\Scripts\Activate.ps1
-python -m pip install hatch
 hatch env create
 hatch run lint
 hatch run typecheck

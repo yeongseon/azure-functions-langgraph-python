@@ -37,6 +37,18 @@ def test_routine_commands_do_not_bootstrap_or_duplicate_typechecking() -> None:
     ).read_text(encoding="utf-8")
 
 
+def test_bootstrap_targets_the_local_environment_with_uv() -> None:
+    result = subprocess.run(
+        ["make", "-n", "bootstrap", "PYTHON=python3", "UV=uv", "VENV_DIR=.venv"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert 'uv venv --no-python-downloads --python "python3" ".venv"' in result.stdout
+    assert 'uv pip install --python ".venv/bin/python" hatch' in result.stdout
+
+
 def test_required_local_lanes_use_shared_junit_validator() -> None:
     # Given: each required local lane's execution plan.
     for target, area in (
