@@ -9,28 +9,24 @@ git clone https://github.com/yeongseon/azure-functions-langgraph-python.git
 cd azure-functions-langgraph-python
 ```
 
-With [Hatch](https://hatch.pypa.io/) installed on your `PATH`:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python on
+`PATH`, then run:
 
 ```bash
 make install
 ```
 
-If you do not have Hatch installed globally, install
-[uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`,
-then bootstrap Hatch in a local `.venv` and export `HATCH`. `make bootstrap`
-uses the installed Python (set `PYTHON=python3.11` if needed) and does not
-download an interpreter:
-
-```bash
-make bootstrap
-export HATCH=.venv/bin/hatch
-make install
-```
+The setup command uses the repository-local Hatch if available; an existing
+PATH-installed Hatch is also supported, or set `HATCH` explicitly. On a fresh
+checkout without Hatch it creates `.venv` and installs Hatch with uv. It uses the
+installed Python (set `PYTHON=python3.11` if needed) and does not download an
+interpreter. A completed bootstrap does not call uv again.
 
 Running `make install` will:
 
-1. Create the default Hatch virtual environment using its uv installer with all development dependencies
-2. Install pre-commit hooks (outside CI)
+1. Bootstrap Hatch only when needed
+2. Create the default Hatch virtual environment using its uv installer with all development dependencies
+3. Install pre-commit hooks (outside CI)
 
 Hatch still manages environments, commands and package builds (Hatchling stays
 the build backend). `installer = "uv"` on the default environment is inherited by
@@ -40,7 +36,7 @@ the `cosmos`, `table` and `openapi` environments and by every workflow that runs
 its version floats with Hatch. The quality and test jobs in `ci-test.yml` install
 with uv 0.13.9 pinned through `astral-sh/setup-uv` with checksum verification; the
 pip-based consumer, compatibility and Azure deployment paths remain unchanged.
-uv is only required up front for `make bootstrap` and the PowerShell steps below;
+uv is required when bootstrapping the local Hatch and for the PowerShell steps below;
 a Hatch you installed yourself already brings uv.
 
 See [CONTRIBUTING.md: Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
