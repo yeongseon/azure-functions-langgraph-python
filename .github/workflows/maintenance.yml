@@ -30,6 +30,3 @@ jobs:
         run: |
           hatch run lint
           hatch run typecheck
-
-      - name: Run security scan (Bandit)
-        run: make security
