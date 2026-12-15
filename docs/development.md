@@ -15,7 +15,11 @@ With [Hatch](https://hatch.pypa.io/) installed on your `PATH`:
 make install
 ```
 
-If you do not have Hatch installed globally, bootstrap it in a local `.venv` and export `HATCH`:
+If you do not have Hatch installed globally, install
+[uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`,
+then bootstrap Hatch in a local `.venv` and export `HATCH`. `make bootstrap`
+uses the installed Python (set `PYTHON=python3.11` if needed) and does not
+download an interpreter:
 
 ```bash
 make bootstrap
@@ -25,8 +29,19 @@ make install
 
 Running `make install` will:
 
-1. Create the default Hatch virtual environment with all development dependencies
+1. Create the default Hatch virtual environment using its uv installer with all development dependencies
 2. Install pre-commit hooks (outside CI)
+
+Hatch still manages environments, commands and package builds (Hatchling stays
+the build backend). `installer = "uv"` on the default environment is inherited by
+the `cosmos`, `table` and `openapi` environments and by every workflow that runs
+`hatch env create` or `hatch run` (security, docs, maintenance and the release
+`lib-tests` gate). Those environments use the uv that Hatch itself depends on, so
+its version floats with Hatch. The quality and test jobs in `ci-test.yml` install
+with uv 0.13.9 pinned through `astral-sh/setup-uv` with checksum verification; the
+pip-based consumer, compatibility and Azure deployment paths remain unchanged.
+uv is only required up front for `make bootstrap` and the PowerShell steps below;
+a Hatch you installed yourself already brings uv.
 
 See [CONTRIBUTING.md: Project Commands](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#project-commands) for detailed instructions and additional targets.
 
@@ -39,15 +54,16 @@ is not installed on Windows by default. Pick one of these:
 - **WSL 2 (recommended).** Install a Linux distribution with `wsl --install`, clone
   the repository inside the Linux filesystem (not under `/mnt/c`, which is slow),
   and follow the steps above unchanged. CI also runs on Linux, so results match.
-- **Native PowerShell.** Install Hatch yourself and run the scripts the `Makefile`
-  wraps. They are defined under `[tool.hatch.envs.default.scripts]` in
+- **Native PowerShell.** Install
+  [uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`,
+  then install Hatch yourself and run the scripts the `Makefile` wraps. They are defined under `[tool.hatch.envs.default.scripts]` in
   `pyproject.toml`:
 
 ```powershell
-py -3.11 -m venv .venv
+uv venv --no-python-downloads --python 3.11 .venv
+uv pip install --python .venv\Scripts\python.exe hatch
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # only if activation is blocked
 .venv\Scripts\Activate.ps1
-python -m pip install hatch
 hatch env create
 hatch run lint
 hatch run typecheck
@@ -57,7 +73,11 @@ hatch run test
   Use the same script names as the `make` targets (`format`, `lint`, `typecheck`,
   `test`, `security`). Targets that call `mktemp`, `trap` or Docker Compose
   directly (for example `make test-cosmos`) need WSL 2. The native PowerShell
-  sequence above was not run end to end on Windows for this page.
+  sequence above was run on one Windows 11 ARM64 machine with an x64 Python 3.11
+  (`hatch env create` and `hatch run` for the default, `cosmos`, `table` and `openapi`
+  environments; `hatch run test` ran the first third of the suite, then reached
+  POSIX-only host-smoke lifecycle tests that terminate pytest on Windows). Native
+  x64 Windows was not run.
 
 **Windows on ARM64.** `pip install -e ".[dev]"` currently fails on Windows ARM64
 with CPython 3.14: `langgraph-checkpoint-sqlite` requires `sqlite-vec`, which has no

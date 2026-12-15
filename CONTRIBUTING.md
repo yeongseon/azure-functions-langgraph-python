@@ -143,7 +143,9 @@ Cosmos emulator runs nightly on a schedule and on manual `workflow_dispatch`.
 Contributors touching Cosmos code should run `make test-cosmos` locally before merging.
 
 Setup is explicit: install Hatch on PATH (or run `make bootstrap` once and
-`export HATCH=.venv/bin/hatch`), then `make install`. Routine commands never upgrade pip
+`export HATCH=.venv/bin/hatch`; `make bootstrap` needs [uv](https://docs.astral.sh/uv/getting-started/installation/)
+on PATH, while a Hatch you installed yourself already brings its own uv for environments), then
+`make install`. Routine commands never reinstall uv or upgrade pip
 or reinstall Hatch. `make doctor` only inspects the existing Hatch environment;
 it installs nothing and fails when prerequisites for `check` or `test` are missing.
 `make check` runs style checks and one type-check pass.

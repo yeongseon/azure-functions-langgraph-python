@@ -95,15 +95,24 @@ def test_compatibility_lanes_do_not_deselect_mocked_integration_tests() -> None:
     assert '-m "not e2e and not integration"' not in workflow
 
 
-def test_setup_python_cache_inputs_are_checked_out_first() -> None:
+def test_dependency_cache_inputs_are_checked_out_first() -> None:
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     jobs = re.split(r"^  [a-z][a-z0-9-]+:\n", workflow, flags=re.MULTILINE)[1:]
 
     for job in jobs:
-        if "cache: pip" not in job:
-            continue
-        assert job.index("actions/checkout@") < job.index("cache: pip")
-        assert "cache-dependency-path:" in job
+        if "cache: pip" in job:
+            assert job.index("actions/checkout@") < job.index("cache: pip")
+            assert "cache-dependency-path:" in job
+        if "astral-sh/setup-uv@" in job:
+            assert (
+                job.index("actions/checkout@")
+                < job.index("actions/setup-python@")
+                < job.index("astral-sh/setup-uv@")
+            )
+            assert "cache-dependency-glob: pyproject.toml" in job
+            assert "require-checksums: true" in job
+            assert re.search(r'version: "\d+\.\d+\.\d+"', job)
+            assert 'uv pip install --system --python "$(command -v python)"' in job
 
 
 def test_codecov_failure_is_visible_without_blocking_tests() -> None:

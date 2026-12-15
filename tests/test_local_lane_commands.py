@@ -1,6 +1,7 @@
 """Exercise the local Makefile contract without provisioning infrastructure."""
 
 from pathlib import Path
+import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,20 @@ def test_routine_commands_do_not_bootstrap_or_duplicate_typechecking() -> None:
     assert 'lint = "hatch run style && hatch run typecheck"' not in (
         ROOT / "pyproject.toml"
     ).read_text(encoding="utf-8")
+
+
+def test_bootstrap_targets_the_local_environment_with_uv() -> None:
+    result = subprocess.run(
+        ["make", "-n", "bootstrap", "PYTHON=python3", "UV=uv", "VENV_DIR=.venv"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    # Then: Hatch is installed with uv into the local virtual environment; exact
+    # flags and quoting stay free to change.
+    assert re.search(r"\buv venv\b.*\.venv", result.stdout)
+    assert re.search(r"\buv pip install\b.*\.venv/bin/python.*\bhatch\b", result.stdout)
 
 
 def test_required_local_lanes_use_shared_junit_validator() -> None:
