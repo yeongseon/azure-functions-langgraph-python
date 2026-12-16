@@ -70,6 +70,47 @@ def test_existing_host_failure_patterns_remain_fatal(diagnostic: str) -> None:
     assert failure is not None
 
 
+def test_wait_port_stops_at_once_and_prints_the_log_when_the_owner_exits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Given: an owner that already exited, with a log, and a port nobody listens on.
+    log = tmp_path / "azurite.log"
+    log.write_text("EADDRINUSE", encoding="utf-8")
+    owner = subprocess.Popen([sys.executable, "-c", "pass"])
+    owner.wait()
+    # When / Then: the wait fails as "exited", not after the full timeout, and shows the log.
+    with pytest.raises(RuntimeError, match="exited before the port opened"):
+        runner.wait_port(runner.available_port(), owner, log, timeout=60)
+    assert "EADDRINUSE" in capsys.readouterr().err
+
+
+def test_wait_port_timeout_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given: a configured one-second startup budget and a port nobody listens on.
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "1")
+    # When / Then: the budget in the error is the configured one, not a fixed default.
+    with pytest.raises(RuntimeError, match="did not open within 1s"):
+        runner.wait_port(runner.available_port())
+
+
+def test_wait_port_returns_once_a_slow_owner_listens(tmp_path: Path) -> None:
+    # Given: an owner that opens its port only after a delay.
+    port = runner.available_port()
+    owner = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            f"import socket,time; time.sleep(1.5); s=socket.socket(); "
+            f"s.bind(('127.0.0.1',{port})); s.listen(); time.sleep(30)",
+        ]
+    )
+    try:
+        # When / Then: a longer budget waits for it and returns.
+        runner.wait_port(port, owner, tmp_path / "owner.log", timeout=20)
+    finally:
+        owner.kill()
+        owner.wait()
+
+
 def test_missing_host_prerequisite_fails_without_starting_services(tmp_path: Path) -> None:
     # Given: no host or emulator executable on PATH.
     # When: the real CLI runs.

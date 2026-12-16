@@ -26,6 +26,8 @@ STORAGE_KEY = (
     "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
 )
 CONFIG_CANARY = "config-admission-canary"
+# Seconds Azurite gets to open its ports on a loaded runner (HOST_SMOKE_STARTUP_TIMEOUT overrides).
+STARTUP_TIMEOUT = 60.0
 REJECTED_CONFIGS: tuple[dict[str, object], ...] = (
     {"configurable": {"checkpoint_ns": CONFIG_CANARY}},
     {"configurable": {"checkpoint_id": CONFIG_CANARY}},
@@ -54,14 +56,31 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def wait_port(port: int, timeout: float = 10.0) -> None:
+def wait_port(
+    port: int,
+    process: subprocess.Popen[bytes] | None = None,
+    log: Path | None = None,
+    timeout: float | None = None,
+) -> None:
+    """Wait until *port* accepts connections; fail early if its owner exits, with its log."""
+    if timeout is None:
+        timeout = float(os.environ.get("HOST_SMOKE_STARTUP_TIMEOUT", STARTUP_TIMEOUT))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            break
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=1):
                 return
         except OSError:
             time.sleep(0.2)
+    if log is not None and log.exists():
+        print(
+            f"--- {log.name} (last lines) ---\n" + log.read_text(errors="replace")[-3000:],
+            file=sys.stderr,
+        )
+    if process is not None and process.poll() is not None:
+        raise RuntimeError(f"owner of port {port} exited before the port opened")
     raise RuntimeError(f"port {port} did not open within {timeout:.0f}s")
 
 
@@ -220,9 +239,10 @@ def run_hosts(temporary: Path) -> None:
     ]
     for service, number in ports.items():
         command.extend([f"--{service}Host", "127.0.0.1", f"--{service}Port", str(number)])
-    with child(command, temporary / "azurite.log", temporary):
+    azurite_log = temporary / "azurite.log"
+    with child(command, azurite_log, temporary) as azurite:
         for number in ports.values():
-            wait_port(number)
+            wait_port(number, azurite, azurite_log)
         for name, source in (
             ("native", ROOT / "tests/host_smoke"),
             ("streaming", ROOT / "examples/true_streaming_agent"),
