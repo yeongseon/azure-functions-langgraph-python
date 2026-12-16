@@ -90,7 +90,9 @@ core contract, defer strict fencing instead of automatically expanding this
 project into a general-purpose database. No production implementation, format,
 default, release, new workflow, or further Azure spend is approved by this result.
 
-## Original manifest proposal (conditional on revised ADR)
+## Proposed decision and scope
+
+> Original manifest proposal: conditional on the revised ADR and bounded scope above.
 
 Develop the feasibility proof for **one canonical versioned format, one shared
 checkpoint engine, and one publication authority per physical storage scope and
