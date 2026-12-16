@@ -92,23 +92,49 @@ def test_wait_port_timeout_comes_from_the_environment(monkeypatch: pytest.Monkey
         runner.wait_port(runner.available_port())
 
 
-def test_wait_port_returns_once_a_slow_owner_listens(tmp_path: Path) -> None:
-    # Given: an owner that opens its port only after a delay.
-    port = runner.available_port()
-    owner = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            f"import socket,time; time.sleep(1.5); s=socket.socket(); "
-            f"s.bind(('127.0.0.1',{port})); s.listen(); time.sleep(30)",
-        ]
-    )
-    try:
-        # When / Then: a longer budget waits for it and returns.
-        runner.wait_port(port, owner, tmp_path / "owner.log", timeout=20)
-    finally:
-        owner.kill()
-        owner.wait()
+@pytest.mark.parametrize("bad", ["abc", "", "nan", "inf", "-inf", "0", "-5"])
+def test_startup_timeout_rejects_values_that_are_not_positive_finite_numbers(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    # Given: a configuration value that cannot be a usable wait budget.
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", bad)
+    # When / Then: the harness names the variable instead of hanging or failing at once.
+    with pytest.raises(ValueError, match="HOST_SMOKE_STARTUP_TIMEOUT must be a positive finite"):
+        runner.startup_timeout()
+
+
+def test_startup_timeout_defaults_and_accepts_a_positive_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("HOST_SMOKE_STARTUP_TIMEOUT", raising=False)
+    assert runner.startup_timeout() == runner.STARTUP_TIMEOUT
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "2.5")
+    assert runner.startup_timeout() == 2.5
+
+
+def test_wait_port_returns_once_a_slow_owner_listens(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given: a port that refuses the first five connections, then accepts, with no real waiting.
+    attempts: list[int] = []
+
+    class Accepted:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    def connect(*_: Any, **__: Any) -> Accepted:
+        attempts.append(1)
+        if len(attempts) <= 5:
+            raise ConnectionRefusedError
+        return Accepted()
+
+    monkeypatch.setattr(runner.socket, "create_connection", connect)
+    monkeypatch.setattr(runner.time, "sleep", lambda _: None)
+    owner: Any = SimpleNamespace(poll=lambda: None)
+    # When / Then: the wait keeps retrying while the owner is alive and returns on success.
+    runner.wait_port(1234, owner, timeout=60)
+    assert len(attempts) == 6
 
 
 def test_missing_host_prerequisite_fails_without_starting_services(tmp_path: Path) -> None:

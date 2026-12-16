@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -56,6 +57,22 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
+def startup_timeout() -> float:
+    """Return HOST_SMOKE_STARTUP_TIMEOUT as a positive finite number of seconds."""
+    raw = os.environ.get("HOST_SMOKE_STARTUP_TIMEOUT")
+    if raw is None:
+        return STARTUP_TIMEOUT
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(
+            f"HOST_SMOKE_STARTUP_TIMEOUT must be a positive finite number of seconds, got {raw!r}"
+        )
+    return value
+
+
 def wait_port(
     port: int,
     process: subprocess.Popen[bytes] | None = None,
@@ -64,7 +81,7 @@ def wait_port(
 ) -> None:
     """Wait until *port* accepts connections; fail early if its owner exits, with its log."""
     if timeout is None:
-        timeout = float(os.environ.get("HOST_SMOKE_STARTUP_TIMEOUT", STARTUP_TIMEOUT))
+        timeout = startup_timeout()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process is not None and process.poll() is not None:
