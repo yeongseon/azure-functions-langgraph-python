@@ -253,8 +253,10 @@ def test_installed_consumer_generates_recorded_v1_routes(producer_app: LangGraph
         body = spec["components"]["schemas"][ref.removeprefix("#/components/schemas/")]
         assert body["properties"]["value"]["type"] == "string"
         stream = spec["paths"][f"/api/graphs/{graph}/stream"]["post"]
-        assert stream["requestBody"]["content"]["application/json"]["schema"]["required"] == [
-            "input"
+        stream_schema = stream["requestBody"]["content"]["application/json"]["schema"]
+        assert [branch["required"] for branch in stream_schema["oneOf"]] == [
+            ["input"],
+            ["command", "config"],
         ]
     state = spec["paths"]["/api/graphs/stateful/threads/{thread_id}/state"]["get"]
     assert "requestBody" not in state

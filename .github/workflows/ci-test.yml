@@ -176,7 +176,7 @@ jobs:
           PY
 
       - name: Install package with dev extras (on the matrix interpreter)
-        run: uv pip install --system --python "$(command -v python)" -e ".[dev]"
+        run: uv pip install --system --python "$(command -v python)" -e ".[dev,openapi]"
 
       - name: Run tests on the matrix interpreter
         # Raw pytest on the interpreter provisioned above (NOT through the
