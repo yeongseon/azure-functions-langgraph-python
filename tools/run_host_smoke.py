@@ -344,6 +344,11 @@ def interrupted(signum: int, _frame: object) -> None:
 
 
 def main() -> int:
+    try:
+        startup_timeout()
+    except ValueError as error:
+        print(f"Invalid configuration: {error}", file=sys.stderr)
+        return 2
     for executable in ("func", "azurite"):
         if shutil.which(executable) is None:
             print(f"Missing prerequisite: {executable}", file=sys.stderr)

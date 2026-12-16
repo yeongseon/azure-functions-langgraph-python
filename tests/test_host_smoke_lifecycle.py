@@ -137,6 +137,25 @@ def test_wait_port_returns_once_a_slow_owner_listens(monkeypatch: pytest.MonkeyP
     assert len(attempts) == 6
 
 
+def test_main_rejects_a_bad_startup_timeout_before_starting_anything(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Given: an invalid budget and launchers that must never run.
+    def launched(*_: object) -> None:
+        raise AssertionError("a service or host was started")
+
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "nan")
+    monkeypatch.setattr(runner.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(runner, "run_tutorial_host", launched)
+    monkeypatch.setattr(runner, "run_hosts", launched)
+    monkeypatch.setattr(runner, "child", launched)
+    # When / Then: the CLI path fails nonzero with the clear message and no traceback.
+    assert runner.main() != 0
+    err = capsys.readouterr().err
+    assert "HOST_SMOKE_STARTUP_TIMEOUT must be a positive finite" in err
+    assert "Traceback" not in err
+
+
 def test_missing_host_prerequisite_fails_without_starting_services(tmp_path: Path) -> None:
     # Given: no host or emulator executable on PATH.
     # When: the real CLI runs.
