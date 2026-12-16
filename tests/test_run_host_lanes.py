@@ -16,7 +16,7 @@ import json
 import os
 from pathlib import Path
 import signal
-import socket
+import sys
 from typing import Any, NamedTuple
 
 import pytest
@@ -227,15 +227,33 @@ def test_wait_for_exit_raises_instead_of_blocking_on_a_hung_process() -> None:
         runner.wait_for_exit(FakeProcess(None), 0, "locks: pytest", interval=0)
 
 
-def test_wait_port_returns_once_something_listens_and_raises_when_nothing_does() -> None:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        runner.wait_port(listener.getsockname()[1], timeout=2)
-        closed = listener.getsockname()[1]
+def test_storage_fails_at_once_and_shows_the_log_when_azurite_exits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        runner, "azurite_command", lambda data, ports: [sys.executable, "-c", "print('EADDRINUSE')"]
+    )
 
-    with pytest.raises(RuntimeError, match=f"Azurite did not open port {closed}"):
-        runner.wait_port(closed, timeout=0.3)
+    with pytest.raises(RuntimeError, match="exited before the port opened"):
+        with runner.storage(tmp_path):
+            raise AssertionError("storage was yielded although Azurite had exited")
+
+    assert "EADDRINUSE" in capsys.readouterr().err
+
+
+def test_main_rejects_a_bad_startup_timeout_before_starting_anything(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def started(*args: Any) -> None:
+        raise AssertionError("a resource was acquired with an unusable wait budget")
+
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "nan")
+    monkeypatch.setattr(runner, "storage", started)
+
+    assert runner.main(["--lane", "topology"]) == 2
+    err = capsys.readouterr().err
+    assert "HOST_SMOKE_STARTUP_TIMEOUT must be a positive finite" in err
+    assert "Traceback" not in err
 
 
 def test_tail_keeps_only_the_last_lines_of_a_log(tmp_path: Path) -> None:
