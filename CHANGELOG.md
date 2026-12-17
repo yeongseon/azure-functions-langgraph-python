@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.17.1](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.17.0...v0.17.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **native:** return 422 for invalid message role or content in invoke input ([#1258](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1258)) ([bb696e4](https://github.com/yeongseon/azure-functions-langgraph-python/commit/bb696e46ed5fa29c026147b9d3fa200547f0356a))
+
 ## [0.17.0](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.16.0...v0.17.0) (2026-12-07)
 
 
