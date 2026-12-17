@@ -724,6 +724,8 @@ jobs:
         run: |
           npm install --global azure-functions-core-tools@4 --unsafe-perm true
           npm install --global azurite
+          func --version
+          azurite --version
 
       - name: Install smoke app dependencies in its local environment
         working-directory: tests/host_smoke
