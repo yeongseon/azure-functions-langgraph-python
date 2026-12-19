@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.17.2](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.17.1...v0.17.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** bump the python-dependencies group across 1 directory with 2 updates ([#1251](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1251)) ([a8107de](https://github.com/yeongseon/azure-functions-langgraph-python/commit/a8107dede55f3d95592d5aa2b92d1755c76600a2))
+
 ## [0.17.1](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.17.0...v0.17.1) (2026-12-17)
 
 
