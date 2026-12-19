@@ -1,13 +1,98 @@
 # Unified Blob checkpoint fencing (proposed decision)
 
-> **Status: proposed; maintainer decision and service proof pending.** Prepared
+> **Status (2026-12-16): proposed; minimal-layout comparison underway, final ADR pending.** Prepared
 > on 2026-12-03 against `main` at `5443fcd`. This record addresses the design in
 > [storage-level fencing with a unified checkpoint format](https://github.com/yeongseon/azure-functions-langgraph-python/issues/989).
 > It does not implement a format, authorize migration, change defaults, or certify
 > Azure. The parent remains an umbrella until its children are accepted or
 > explicitly deferred. Review of this document is not approval to deploy it.
 
+## 2026-12-16 scope decision and first offline comparison
+
+The maintainer reopened the earlier manifest direction in #989 to select the
+smallest safe implementation. **Only offline comparison is active.** Existing
+V1, public APIs, current defaults and the opt-in Experimental Durable
+create/poll/cancel and single graph-running Activity are unchanged. Do not add
+Durable Entity, another orchestration runtime, a mandatory Durable dependency,
+or generalized persistence infrastructure. The detailed protocol below is a
+historical candidate/specification of safety constraints, not an instruction to
+implement every feature. Paged indexes, a durable operation journal, advanced
+retention/GC and migration are deferred unless evidence requires them; bounded
+capacity, original ownership, reader visibility and explicit unknown outcomes
+remain mandatory for the selected support scope. Any unsupported mutation must
+fail closed. Select only one canonical target in a later explicit ADR.
+
+The [December 14 real-service primitive probe](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1098#issuecomment-7704395158)
+reported 60/60 sync/async checks passing on one real Azure Storage deployment,
+not on either checkpoint implementation. Reuse it; no new cloud work authorized.
+The following additional comparison reused `tools/blob_fencing_probe.py`'s
+`Ops`, budget, SDK and endpoint on a disposable **local Azurite 3.35.0**, REST
+2025-07-05, Python 3.12.16, azure-storage-blob 12.28.0, azure-core 1.41.0,
+aiohttp 3.14.5, base `32a4580`. It is a small synthetic layout probe, not
+LangGraph's BaseCheckpointSaver, migration, complete recovery implementation,
+Azure Storage proof, nor a production benchmark. The probe creates only random
+local containers, deletes them in a finally block, and has no Azure target.
+
+Reproduce with the existing probe requirements and existing local emulator
+instructions (port 10000); then run from the repository root:
+
+```sh
+python tools/compare_minimal_blob_layouts.py
+```
+
+The models put a checkpoint and a separate pending batch per round, with three
+equally sized JSON string entries per completed round (checkpoint, ordinary
+pending slot, mapped pending slot). The whole-state model replaces the leased
+state blob; the flat model stages create-only payloads and conditionally replaces
+one flat mapping on the leased authority. Both enforce the same experimental
+256 KiB **authority** cap (not a production choice or aggregate flat storage cap).
+The eight named observations passed in each of the two layouts and each of the
+two SDK modes (32/32, exit 0). They include immediate stale lease rejection after
+successor grant **before its first write** with the old ETag still current,
+same-owner stale ETag refusal, uncommitted data invisibility, modeled pending
+first-wins/mapped overwrite and namespace history, latest receipt observation,
+identifying the later-revision ambiguity, separate threads, and cap refusal.
+The toy last receipt is **not** a recovery API: it cannot prove an older commit
+after another accepted revision, and no automatic replay is implemented.
+
+| Requested rounds / bytes per entry | Layout | Completed pairs | Mutation SDK GET / PUT | Mutation write-body bytes | Largest authority bytes | Full logical read GET |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4 / 256 | Whole | 4 | 8 / 8 | 14,684 | 3,358 | 1 |
+| 4 / 256 | Flat | 4 | 8 / 20 | 6,244 | 694 | 13 |
+| 32 / 1024 | Whole | 32 | 64 / 64 | 3,247,886 | 100,435 | 1 |
+| 32 / 1024 | Flat | 32 | 64 / 160 | 274,960 | 5,461 | 97 |
+| 32 / 8192 | Whole | 10 (cap reached; 1 extra checkpoint committed) | 22 / 21 | 2,801,407 | 254,647 | 1 |
+| 32 / 8192 | Flat | 32 | 64 / 160 | 963,088 | 5,461 | 97 |
+
+Both sync and native async yielded the same counts/bytes. Counts are successful
+SDK calls in the mutation loop (GET includes the read preceding a refused
+operation); exclude init, renew, container and verification calls, and do not
+count SDK retries/transport requests. Full logical read is all entries, not a
+latest-checkpoint query. One local timing sample is printed per row; it is not
+a cloud latency, throughput, cost or statistically reliable speed measurement.
+The existing #860/#1037 V1 benchmark was not rerun here; its workload is
+different, and its counts must not be compared as an equivalent test.
+
+**Provisional interpretation**: the whole state option has fewer calls and a
+simpler read path in small workloads, but rewrites accumulated data and hits the
+test cap quickly as payloads grow. At 32 x 1 KiB the flat layout transfers about
+91.5% fewer mutation write-body bytes at the expense of more PUTs and a full
+read fan-out. The flat candidate is a stronger preliminary option for growing
+histories, not a final selection. First check the smallest flat representation
+with realistic LangGraph serialization, latest/by-ID/list access, pending writes
+before checkpoint creation, partial failures, concurrent same-owner submissions,
+acquisition loss/ambiguous responses, hard total bytes and entry limits, and
+sync/async parity. The cap refusal above can occur between the two independent
+mutations; do not claim graph-run atomicity. Require a defensible bounded
+recovery policy, no blind replay, and compare V1 using its existing harness
+before choosing a production layout. If the bounded options cannot satisfy the
+core contract, defer strict fencing instead of automatically expanding this
+project into a general-purpose database. No production implementation, format,
+default, release, new workflow, or further Azure spend is approved by this result.
+
 ## Proposed decision and scope
+
+> Original manifest proposal: conditional on the revised ADR and bounded scope above.
 
 Develop the feasibility proof for **one canonical versioned format, one shared
 checkpoint engine, and one publication authority per physical storage scope and
