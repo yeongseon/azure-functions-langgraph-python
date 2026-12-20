@@ -337,6 +337,66 @@ class TestReadJsonBody:
         assert isinstance(body, _JsonError)
         assert body.status_code == 413
 
+    async def test_content_length_over_limit_rejected_before_reading(self) -> None:
+        class Request:
+            headers = {"content-length": "100"}
+
+            async def body(self) -> bytes:
+                raise AssertionError("body must not be read")
+
+            async def stream(self) -> AsyncIterator[bytes]:
+                raise AssertionError("stream must not be read")
+                yield b""
+
+        body = await _read_json_body(Request(), max_request_body_bytes=10)
+        assert isinstance(body, _JsonError)
+        assert body.status_code == 413
+
+    async def test_stream_aborts_before_buffering_past_limit(self) -> None:
+        consumed: list[bytes] = []
+
+        class Request:
+            # Misleading small Content-Length: actual bytes decide.
+            headers = {"content-length": "2"}
+
+            async def body(self) -> bytes:
+                raise AssertionError("stream path must be used")
+
+            async def stream(self) -> AsyncIterator[bytes]:
+                for chunk in (b'{"x": "', b"y" * 50, b'"}'):
+                    consumed.append(chunk)
+                    yield chunk
+
+        body = await _read_json_body(Request(), max_request_body_bytes=10)
+        assert isinstance(body, _JsonError)
+        assert body.status_code == 413
+        # The over-limit chunk is seen but later chunks are never pulled.
+        assert len(consumed) == 2
+
+    async def test_stream_exact_limit_is_accepted(self) -> None:
+        raw = b'{"input": {}}'
+
+        class Request:
+            headers: dict[str, str] = {}
+
+            async def stream(self) -> AsyncIterator[bytes]:
+                yield raw[:5]
+                yield raw[5:]
+
+        body = await _read_json_body(Request(), max_request_body_bytes=len(raw))
+        assert body == {"input": {}}
+
+    async def test_stream_disconnect_propagates(self) -> None:
+        class Request:
+            headers: dict[str, str] = {}
+
+            async def stream(self) -> AsyncIterator[bytes]:
+                yield b'{"input":'
+                raise RuntimeError("client disconnected")
+
+        with pytest.raises(RuntimeError, match="client disconnected"):
+            await _read_json_body(Request(), max_request_body_bytes=1024)
+
 
 class TestValidateRequest:
     def test_valid(self) -> None:
@@ -401,6 +461,76 @@ class TestAiterGraphEvents:
             )
         ]
         assert events == [{"n": 1}, {"n": 2}, {"n": 3}]
+
+    @pytest.mark.parametrize("async_mode", [False, True])
+    async def test_cleanup_failure_preserves_primary_error(self, async_mode: bool) -> None:
+        class SyncIterator:
+            def __iter__(self) -> SyncIterator:
+                return self
+
+            def __next__(self) -> Any:
+                raise ValueError("primary failure")
+
+            def close(self) -> None:
+                raise RuntimeError("cleanup failure")
+
+        class AsyncIterator_:
+            def __aiter__(self) -> AsyncIterator_:
+                return self
+
+            async def __anext__(self) -> Any:
+                raise ValueError("primary failure")
+
+            async def aclose(self) -> None:
+                raise RuntimeError("cleanup failure")
+
+        class Graph:
+            def stream(self, input: Any, config: Any = None, stream_mode: str = "values") -> Any:
+                return SyncIterator()
+
+            def astream(self, input: Any, config: Any = None, stream_mode: str = "values") -> Any:
+                return AsyncIterator_()
+
+        with pytest.raises(ValueError, match="primary failure"):
+            async for _ in _aiter_graph_events(
+                Graph(), {}, {}, "values", {}, async_mode=async_mode
+            ):
+                pass
+
+    @pytest.mark.parametrize("async_mode", [False, True])
+    async def test_cleanup_failure_without_primary_error_propagates(self, async_mode: bool) -> None:
+        class SyncIterator:
+            def __iter__(self) -> SyncIterator:
+                return self
+
+            def __next__(self) -> Any:
+                raise StopIteration
+
+            def close(self) -> None:
+                raise RuntimeError("cleanup failure")
+
+        class AsyncIterator_:
+            def __aiter__(self) -> AsyncIterator_:
+                return self
+
+            async def __anext__(self) -> Any:
+                raise StopAsyncIteration
+
+            async def aclose(self) -> None:
+                raise RuntimeError("cleanup failure")
+
+        class Graph:
+            def stream(self, input: Any, config: Any = None, stream_mode: str = "values") -> Any:
+                return SyncIterator()
+
+            def astream(self, input: Any, config: Any = None, stream_mode: str = "values") -> Any:
+                return AsyncIterator_()
+
+        with pytest.raises(RuntimeError, match="cleanup failure"):
+            async for _ in _aiter_graph_events(
+                Graph(), {}, {}, "values", {}, async_mode=async_mode
+            ):
+                pass
 
     async def test_sync_mode_uses_stream_with_sqlite_saver(self) -> None:
         try:

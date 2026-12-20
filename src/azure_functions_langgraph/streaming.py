@@ -197,10 +197,51 @@ async def _read_json_body(req: Any, *, max_request_body_bytes: int) -> Any:
     Returns the decoded JSON object on success, or a ``_JsonError`` sentinel
     carrying the ``(status_code, detail)`` to translate into a JSON response.
     """
-    raw_body: bytes = await req.body()
-    size_err = validate_body_size(raw_body, max_request_body_bytes)
-    if size_err:
-        return _JsonError(413, size_err)
+    # Reject a declared oversize body before reading anything. Actual bytes
+    # are still checked below, so a missing or misleading header cannot
+    # smuggle an oversize body past the cap.
+    headers = getattr(req, "headers", {}) or {}
+    declared = headers.get("content-length") or headers.get("Content-Length")
+    if declared is not None:
+        try:
+            declared_bytes = int(declared)
+        except (TypeError, ValueError):
+            declared_bytes = -1
+        if declared_bytes > max_request_body_bytes:
+            return _JsonError(413, f"Request body too large (max {max_request_body_bytes} bytes)")
+    stream = getattr(req, "stream", None)
+    if callable(stream):
+        chunks: list[bytes] = []
+        total = 0
+        rejected = False
+        iterator = stream()
+        async for chunk in iterator:
+            chunk_bytes = bytes(chunk)
+            if total + len(chunk_bytes) > max_request_body_bytes:
+                # Abort before appending the over-limit chunk, so buffered
+                # memory stays within the cap.
+                rejected = True
+                break
+            chunks.append(chunk_bytes)
+            total += len(chunk_bytes)
+        if rejected:
+            aclose = getattr(iterator, "aclose", None)
+            if aclose is not None:
+                try:
+                    await aclose()
+                except Exception as exc:
+                    logger.error(
+                        "Request body stream cleanup failed (%s)",
+                        type(exc).__name__,
+                    )
+            return _JsonError(413, f"Request body too large (max {max_request_body_bytes} bytes)")
+        raw_body = b"".join(chunks)
+    else:
+        # Fallback for request doubles that only expose body().
+        raw_body = await req.body()
+        size_err = validate_body_size(raw_body, max_request_body_bytes)
+        if size_err:
+            return _JsonError(413, size_err)
     try:
         return json.loads(raw_body) if raw_body else {}
     except (ValueError, RecursionError):
@@ -291,6 +332,8 @@ def _finite_invoke_output(output: Any) -> Any:
 
 async def _await_sync_worker(task: asyncio.Task[Any]) -> Any:
     """Delay cancellation until one synchronous iterator operation finishes."""
+    caller = asyncio.current_task()
+    cancellation_count = caller.cancelling() if caller is not None else 0
     cancellation: asyncio.CancelledError | None = None
     while not task.done():
         try:
@@ -299,6 +342,11 @@ async def _await_sync_worker(task: asyncio.Task[Any]) -> Any:
             cancellation = exc
         except Exception:
             break
+    if cancellation is None and caller is not None and caller.cancelling() > cancellation_count:
+        # Cancellation was requested while the worker was finishing, so the
+        # shield never delivered it. A pre-existing nonzero counter alone is
+        # not a new cancellation request.
+        cancellation = asyncio.CancelledError()
     try:
         result = task.result()
     except Exception:
@@ -325,6 +373,22 @@ def _pull_sync(iterator: Any, sentinel: object) -> tuple[Any, BaseException | No
         return sentinel, exc
 
 
+def _setup_sync(
+    method: Any, input_: Any, config: dict[str, Any], stream_kwargs: dict[str, Any]
+) -> tuple[Any, BaseException | None]:
+    """Run synchronous stream setup in the worker thread.
+
+    Like :func:`_pull_sync`, non-``Exception`` outcomes are transported as
+    values: a ``GeneratorExit`` raised at an await point inside the async
+    generator would be treated as a close request and bypass the consumer's
+    error sanitization, so it is re-raised synchronously by the caller.
+    """
+    try:
+        return method(input_, config=config, **stream_kwargs), None
+    except BaseException as exc:
+        return None, exc
+
+
 async def _aiter_graph_events(
     graph: Any,
     input_: JsonValue | dict[str, Any] | Command[Any],
@@ -349,7 +413,37 @@ async def _aiter_graph_events(
         else (graph.astream if use_async else graph.stream)
     )
     stream_kwargs: dict[str, Any] = {"stream_mode": stream_mode, **version_kwargs}
-    iterator = method(input_, config=config, **stream_kwargs)
+    if use_async:
+        iterator = method(input_, config=config, **stream_kwargs)
+    else:
+        # Synchronous setup may block (I/O, graph construction), so it runs
+        # in a worker thread like each pull. Ownership is retained until
+        # setup finishes; an iterator created during cancellation is closed
+        # before the cancellation propagates.
+        setup_worker = asyncio.create_task(
+            asyncio.to_thread(_setup_sync, method, input_, config, stream_kwargs)
+        )
+        try:
+            iterator, setup_error = await _await_sync_worker(setup_worker)
+        except BaseException:
+            if (
+                setup_worker.done()
+                and not setup_worker.cancelled()
+                and setup_worker.exception() is None
+            ):
+                created, _ = setup_worker.result()
+                close = getattr(created, "close", None)
+                if close is not None:
+                    try:
+                        await _await_sync_worker(asyncio.create_task(asyncio.to_thread(close)))
+                    except Exception as exc:
+                        logger.error(
+                            "Graph iterator cleanup failed (%s); preserving primary error",
+                            type(exc).__name__,
+                        )
+            raise
+        if setup_error is not None:
+            raise setup_error
     primary_error: BaseException | None = None
     transported: BaseException | None = None
     try:
@@ -379,10 +473,15 @@ async def _aiter_graph_events(
                 else:
                     worker = asyncio.create_task(asyncio.to_thread(close))
                     await _await_sync_worker(worker)
-        except Exception:
-            if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+        except Exception as exc:
+            if primary_error is None:
                 raise
-            logger.error("Graph iterator cleanup failed during cancellation")
+            # Log only the type: cleanup messages may carry sensitive
+            # payloads, and the primary error must propagate unchanged.
+            logger.error(
+                "Graph iterator cleanup failed (%s); preserving primary error",
+                type(exc).__name__,
+            )
     if transported is not None:
         raise transported
 

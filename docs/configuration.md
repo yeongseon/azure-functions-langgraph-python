@@ -264,9 +264,13 @@ Maximum accepted HTTP request body size before graph execution. Defaults to
 
 ### `max_stream_response_bytes`
 
-Maximum buffered SSE body size for classic `LangGraphApp` stream routes.
-Defaults to `1_048_576` bytes (1 MiB). When the next frame would cross the
-limit, the response ends with in-band `error` and `end` SSE events.
+Buffered SSE data-frame byte cap for classic `LangGraphApp` stream routes.
+Defaults to `1_048_576` bytes (1 MiB). When the next data frame would cross
+the limit, the response ends with in-band `error` and `end` SSE events. The
+cap covers data frames; exactly one bounded terminal error frame (its
+`request_id` is at most 64 characters) plus the `end` frame form a fixed
+allowance beyond the cap, so an execution failure near the limit is reported
+as `stream processing failed` rather than masked as a buffer overflow.
 
 ### `max_input_depth`
 
