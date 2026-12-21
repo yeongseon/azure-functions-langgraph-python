@@ -240,9 +240,12 @@ once.
 
 ### Overflow & error behavior
 
-The handler tracks cumulative buffered bytes. If appending the next event would
-exceed `max_stream_response_bytes`, it stops the graph and **injects** a terminal
-error rather than truncating silently:
+The handler tracks cumulative buffered data-frame bytes against
+`max_stream_response_bytes`. If appending the next data event would exceed the
+cap, it stops the graph and **injects** a terminal error rather than truncating
+silently. Exactly one bounded terminal error frame plus the `end` frame may
+exceed the data cap as a fixed allowance, so a graph failure near the limit
+keeps its `stream processing failed` error instead of becoming an overflow:
 
 ```text
 event: error

@@ -105,3 +105,119 @@ def test_stop_is_bounded_when_renewal_call_never_returns() -> None:
     assert isinstance(results[0], _store_renewal.RunLockRenewalStopTimeoutError)
     assert "owner" not in _store_renewal._STORE_RENEWALS
     assert not renewal.worker.is_alive()
+
+
+def _deps() -> PlatformRouteDeps:
+    return PlatformRouteDeps(
+        registrations={},
+        thread_store=InMemoryThreadStore(),
+        thread_lock=InProcessThreadLock(),
+        auth_level=func.AuthLevel.FUNCTION,
+        max_stream_response_bytes=1024,
+    )
+
+
+def test_concurrent_registration_and_stop_leave_registry_empty() -> None:
+    deps = _deps()
+    errors: list[BaseException] = []
+
+    def cycle(index: int) -> None:
+        try:
+            _store_renewal._start_store_renewal(deps, f"thread-{index}", f"owner-{index}")
+            assert _store_renewal.stop_store_renewal(f"owner-{index}") is None
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [Thread(target=cycle, args=(index,)) for index in range(16)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert not errors
+    assert not _store_renewal._STORE_RENEWALS
+
+
+def test_stop_racing_worker_start_joins_started_worker() -> None:
+    deps = _deps()
+    start_entered = Event()
+    start_proceed = Event()
+    real_start = Thread.start
+    blocked = False
+
+    def blocking_start(self: Thread) -> None:
+        nonlocal blocked
+        if self.daemon and not blocked:
+            blocked = True
+            start_entered.set()
+            assert start_proceed.wait(5)
+        real_start(self)
+
+    errors: list[BaseException] = []
+    results: list[Exception | None] = []
+
+    def starter() -> None:
+        try:
+            _store_renewal._start_store_renewal(deps, "thread", "owner")
+        except BaseException as exc:
+            errors.append(exc)
+
+    def stopper() -> None:
+        try:
+            results.append(_store_renewal.stop_store_renewal("owner"))
+        except BaseException as exc:
+            errors.append(exc)
+
+    with patch.object(Thread, "start", blocking_start):
+        start_thread = Thread(target=starter)
+        start_thread.start()
+        assert start_entered.wait(2)
+        stop_thread = Thread(target=stopper)
+        stop_thread.start()
+        # Give the stopper a chance to race the unstarted worker.
+        stop_thread.join(0.2)
+        start_proceed.set()
+        start_thread.join(5)
+        stop_thread.join(5)
+
+    assert not errors
+    assert results == [None]
+    assert not _store_renewal._STORE_RENEWALS
+
+
+def test_concurrent_stop_hands_off_failure_exactly_once() -> None:
+    store = InMemoryThreadStore()
+    deps = PlatformRouteDeps(
+        registrations={},
+        thread_store=store,
+        thread_lock=InProcessThreadLock(),
+        auth_level=func.AuthLevel.FUNCTION,
+        max_stream_response_bytes=1024,
+    )
+    entered = Event()
+    failure = OSError("renewal failed")
+
+    def renew(thread_id: str, owner_token: str) -> bool:
+        entered.set()
+        renewal = _store_renewal._STORE_RENEWALS[owner_token]
+        assert renewal.stop.wait(2)
+        raise failure
+
+    results: list[Exception | None] = []
+    with (
+        patch.object(_store_renewal, "RENEWAL_INTERVAL", 0),
+        patch.object(store, "renew_run_lock", side_effect=renew),
+    ):
+        _store_renewal._start_store_renewal(deps, "thread", "owner")
+        assert entered.wait(2)
+        stoppers = [
+            Thread(target=lambda: results.append(_store_renewal.stop_store_renewal("owner")))
+            for _ in range(2)
+        ]
+        for thread in stoppers:
+            thread.start()
+        for thread in stoppers:
+            thread.join(5)
+
+    assert sorted(result is failure for result in results) == [False, True]
+    assert results.count(None) == 1
+    assert not _store_renewal._STORE_RENEWALS
