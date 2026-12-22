@@ -40,6 +40,31 @@ def sanitized_validation_errors(
     ]
 
 
+def validate_input_messages(data: Any) -> list[ValidationErrorDetail] | None:
+    """Reject ``input.messages`` entries that LangChain cannot coerce to messages.
+
+    Applies the same coercion LangGraph's ``add_messages`` reducer performs, so
+    a malformed client message fails as a client error before the graph runs
+    instead of as a 500 inside it. Inputs without a ``messages`` key are not
+    inspected. Details carry only the location and a fixed type, never the
+    offending value.
+    """
+    if not isinstance(data, dict) or "messages" not in data:
+        return None
+    from langchain_core.messages import convert_to_messages
+
+    messages = data["messages"]
+    for index, item in enumerate(messages if isinstance(messages, list) else [messages]):
+        try:
+            convert_to_messages([item])
+        except Exception:
+            loc: list[str | int] = ["body", "input", "messages"]
+            if isinstance(messages, list):
+                loc.append(index)
+            return [{"loc": loc, "type": "invalid_message"}]
+    return None
+
+
 def validate_resume_structure(body: Any, *, max_depth: int, max_nodes: int) -> str | None:
     """Bound untrusted resume data before Pydantic's recursive JsonValue validation."""
     if isinstance(body, dict) and isinstance(body.get("command"), dict):
@@ -191,7 +216,9 @@ def validate_native_config(
     if config.keys() - {"configurable"}:
         return "Only config.configurable is client configurable"
     configurable = config.get("configurable")
-    if isinstance(configurable, dict):
+    if isinstance(configurable, Mapping):
+        if any(not isinstance(key, str) for key in configurable):
+            return "config.configurable keys must be strings"
         if any(key.startswith("__") for key in configurable):
             return "Internal configurable keys are not permitted"
         if configurable.keys() - ({"thread_id"} | allowed_configurable_keys):

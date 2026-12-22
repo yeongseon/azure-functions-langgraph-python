@@ -3,6 +3,6 @@
 
 azure-functions
 azure-functions-durable>=1.2,<2.0
-azure-functions-langgraph[durable]>=0.10.0,<0.11
+azure-functions-langgraph[durable]>=0.17.0,<0.18
 langgraph>=1.1,<2.0
 langchain-core>=1.0,<2.0

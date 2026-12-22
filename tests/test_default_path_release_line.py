@@ -11,6 +11,9 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
+
 ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENT = re.compile(r"^azure-functions-langgraph(?:\[[^\]]+\])?\s*([<>=!~][^\s#]*)\s*$", re.M)
 # The guide's pyproject.toml snippet: an indented, quoted dependency string.
@@ -58,3 +61,18 @@ def test_install_guide_matches_the_default_path_example() -> None:
     assert _specifiers(guide, TOML_DEPENDENCY) == default
     # The guide must not keep claiming the examples use an older line.
     assert "0.10.0,<0.11" not in guide
+
+
+def test_every_public_example_admits_the_default_path_release() -> None:
+    (default,) = _specifiers(
+        (ROOT / "examples" / "simple_agent" / "requirements.txt").read_text(encoding="utf-8")
+    )
+    (lowest,) = (
+        Version(clause.version) for clause in SpecifierSet(default) if clause.operator == ">="
+    )
+    stale = {}
+    for path in sorted((ROOT / "examples").glob("*/requirements.txt")):
+        for specifier in _specifiers(path.read_text(encoding="utf-8")):
+            if not SpecifierSet(specifier).contains(lowest):
+                stale[path.parent.name] = specifier
+    assert stale == {}

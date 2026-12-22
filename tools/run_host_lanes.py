@@ -27,7 +27,6 @@ import os
 from pathlib import Path
 import shutil
 import signal
-import socket
 import sys
 import tempfile
 import time
@@ -43,6 +42,8 @@ from tools.run_host_smoke import (
     check_host_log,
     child,
     interrupted,
+    startup_timeout,
+    wait_port,
     wait_ready,
 )
 
@@ -60,7 +61,6 @@ DISTRIBUTED = {
 LOCK_HOLD_SECONDS = "10"
 INDEXING_FAILURE = "Worker failed to index functions"
 SWALLOWED_WIRING_FAILURE = "wiring failed"
-STORAGE_TIMEOUT = 30
 PYTEST_TIMEOUT = 300
 REJECTION_TIMEOUT = 90
 POLL_INTERVAL = 0.5
@@ -143,17 +143,6 @@ def tail(log: Path, lines: int = 40) -> str:
     return "\n".join(log.read_text(errors="replace").splitlines()[-lines:])
 
 
-def wait_port(port: int, timeout: float = STORAGE_TIMEOUT) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            socket.create_connection(("127.0.0.1", port), timeout=1).close()
-            return
-        except OSError:
-            time.sleep(0.3)
-    raise RuntimeError(f"Azurite did not open port {port} within {timeout:.0f}s")
-
-
 def wait_for_exit(
     process: Polled, timeout: float, what: str, interval: float = POLL_INTERVAL
 ) -> int:
@@ -171,9 +160,10 @@ def wait_for_exit(
 @contextmanager
 def storage(temporary: Path) -> Iterator[str]:
     ports = {service: available_port() for service in ("blob", "queue", "table")}
-    with child(azurite_command(temporary / "data", ports), temporary / "azurite.log", temporary):
-        wait_port(ports["blob"])
-        wait_port(ports["table"])
+    azurite_log = temporary / "azurite.log"
+    with child(azurite_command(temporary / "data", ports), azurite_log, temporary) as azurite:
+        for number in ports.values():
+            wait_port(number, azurite, azurite_log)
         yield connection_string(ports)
 
 
@@ -354,6 +344,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--lane", action="append", choices=sorted(LANES), help="repeatable; default all"
     )
     arguments = parser.parse_args(argv)
+    try:
+        startup_timeout()
+    except ValueError as error:
+        print(f"Invalid configuration: {error}", file=sys.stderr)
+        return 2
     for executable in ("func", "azurite"):
         if shutil.which(executable) is None:
             print(f"Missing prerequisite: {executable}", file=sys.stderr)

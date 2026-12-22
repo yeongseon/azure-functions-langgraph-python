@@ -1,0 +1,108 @@
+name: Official Host Showcase
+
+# Manual, free x64 evidence for the headline claim "run your existing LangGraph graph on Azure
+# Functions with minimal changes": the candidate wheel serves the official basic, calculator
+# (tool calling), conversation (state across turns) and interrupt (resume) examples behind a real
+# `func start` host from the official Core Tools, with Azurite as storage. Local host only; no
+# Azure, no model API, no secrets. Deliberately manual: not a required check and not a release gate.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-host-showcase-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  showcase:
+    name: Official host showcase (Py 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EVIDENCE_DIR: /tmp/opencode/official-host-showcase
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Functions Core Tools v4 and Azurite
+        run: |
+          npm install --global azure-functions-core-tools@4 --unsafe-perm true
+          npm install --global azurite
+          func --version
+          azurite --version
+
+      - name: Build the candidate wheel
+        run: |
+          python -m pip install --upgrade pip build "uv>=0.9,<1" "pydantic>=2.7.4,<3" packaging
+          python -m build --wheel
+
+      - name: Basic, calculator and interrupt on the real host
+        id: parity
+        run: |
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          python scripts/certify_primary_examples.py candidate --wheel "${wheels[0]}" \
+            --python 3.12 --parity --local-host --dependencies current \
+            --examples official_langgraph_basic official_langgraph_calculator official_langgraph_interrupt \
+            --output-dir "$EVIDENCE_DIR/parity"
+
+      - name: Conversation state and checkpoint on the real host
+        id: conversation
+        if: ${{ !cancelled() }}
+        run: |
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          python scripts/certify_primary_examples.py candidate --wheel "${wheels[0]}" \
+            --python 3.12 --local-host --dependencies current \
+            --examples official_langgraph_conversation \
+            --output-dir "$EVIDENCE_DIR/conversation"
+
+      - name: Summarize the evidence
+        if: ${{ !cancelled() }}
+        env:
+          PARITY_OUTCOME: ${{ steps.parity.outcome }}
+          CONVERSATION_OUTCOME: ${{ steps.conversation.outcome }}
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["EVIDENCE_DIR"])
+          outcomes = {
+              "parity": os.environ["PARITY_OUTCOME"],
+              "conversation": os.environ["CONVERSATION_OUTCOME"],
+          }
+          print("## Official host showcase (ubuntu-latest x64, Python 3.12)")
+          print(f"- Run steps: {outcomes}")
+          print("| Scenario | Evidence | Core Tools | Azurite |")
+          print("| --- | --- | --- | --- |")
+          for path in sorted(root.glob("*/official_langgraph_*/local-host.json")):
+              data = json.loads(path.read_text())
+              env = data.get("environment", data)
+              print(
+                  f"| {path.parent.name} | recorded | {env.get('core_tools')} | {env.get('azurite')} |"
+              )
+          PY
+
+      - name: Upload evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: official-host-showcase-py312
+          path: |
+            /tmp/opencode/official-host-showcase/*/parity-summary.json
+            /tmp/opencode/official-host-showcase/*/summary.json
+            /tmp/opencode/official-host-showcase/*/official_langgraph_*/parity.json
+            /tmp/opencode/official-host-showcase/*/official_langgraph_*/local-host*.json
+            /tmp/opencode/official-host-showcase/*/official_langgraph_*/installed-versions.txt
+            /tmp/opencode/official-host-showcase/*/official_langgraph_*/wheel-identity.json
+          if-no-files-found: error

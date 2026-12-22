@@ -60,7 +60,7 @@ python3.11 scripts/certify_primary_examples.py published \
 ```
 
 This is explicitly opt-in: it downloads from PyPI into throwaway environments,
-installs `requirements.txt` unchanged (`azure-functions-langgraph[azure-blob]==0.14.2`),
+installs `requirements.txt` unchanged (`azure-functions-langgraph[azure-blob]==0.17.0`),
 runs `uv pip check`, records the complete resolved dependency inventory, executes
 the independent baseline and registered handler, then starts the real host.
 The regular offline unit suite uses real deterministic graphs and wire fakes;
@@ -93,6 +93,8 @@ tables are not evidence of wrong-key rejection.
 
 ## Recorded verification: 2026-11-25
 
+> Historical record: these runs used the then-pinned `0.14.2`. `requirements.txt` now pins `0.17.0`, which has no new local-host or Azure run recorded here; the current pin is exercised only by the published-wheel check above.
+
 **Plan for this table: local Functions host only.** The Azure lane stays opt-in:
 nothing here adds an Azure step to CI or to the release gate, which needs a
 separate maintainer decision. The one-off manual Azure run of 2026-11-26 is
@@ -119,6 +121,8 @@ under its `candidate/` subdirectory. Full dependency inventories are reproducibl
 run artifacts, not immutable dependency locks.
 
 ## Azure verification: 2026-11-26
+
+> Historical record: this run used the then-pinned `0.14.2` (frozen evidence). `requirements.txt` now pins `0.17.0` with no new Azure run.
 
 Run on 2026-11-26 UTC by the maintainer-authorized verification run for #994,
 from the files in this directory as shipped, with

@@ -70,6 +70,92 @@ def test_existing_host_failure_patterns_remain_fatal(diagnostic: str) -> None:
     assert failure is not None
 
 
+def test_wait_port_stops_at_once_and_prints_the_log_when_the_owner_exits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Given: an owner that already exited, with a log, and a port nobody listens on.
+    log = tmp_path / "azurite.log"
+    log.write_text("EADDRINUSE", encoding="utf-8")
+    owner = subprocess.Popen([sys.executable, "-c", "pass"])
+    owner.wait()
+    # When / Then: the wait fails as "exited", not after the full timeout, and shows the log.
+    with pytest.raises(RuntimeError, match="exited before the port opened"):
+        runner.wait_port(runner.available_port(), owner, log, timeout=60)
+    assert "EADDRINUSE" in capsys.readouterr().err
+
+
+def test_wait_port_timeout_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given: a configured one-second startup budget and a port nobody listens on.
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "1")
+    # When / Then: the budget in the error is the configured one, not a fixed default.
+    with pytest.raises(RuntimeError, match="did not open within 1s"):
+        runner.wait_port(runner.available_port())
+
+
+@pytest.mark.parametrize("bad", ["abc", "", "nan", "inf", "-inf", "0", "-5"])
+def test_startup_timeout_rejects_values_that_are_not_positive_finite_numbers(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    # Given: a configuration value that cannot be a usable wait budget.
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", bad)
+    # When / Then: the harness names the variable instead of hanging or failing at once.
+    with pytest.raises(ValueError, match="HOST_SMOKE_STARTUP_TIMEOUT must be a positive finite"):
+        runner.startup_timeout()
+
+
+def test_startup_timeout_defaults_and_accepts_a_positive_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("HOST_SMOKE_STARTUP_TIMEOUT", raising=False)
+    assert runner.startup_timeout() == runner.STARTUP_TIMEOUT
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "2.5")
+    assert runner.startup_timeout() == 2.5
+
+
+def test_wait_port_returns_once_a_slow_owner_listens(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given: a port that refuses the first five connections, then accepts, with no real waiting.
+    attempts: list[int] = []
+
+    class Accepted:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    def connect(*_: Any, **__: Any) -> Accepted:
+        attempts.append(1)
+        if len(attempts) <= 5:
+            raise ConnectionRefusedError
+        return Accepted()
+
+    monkeypatch.setattr(runner.socket, "create_connection", connect)
+    monkeypatch.setattr(runner.time, "sleep", lambda _: None)
+    owner: Any = SimpleNamespace(poll=lambda: None)
+    # When / Then: the wait keeps retrying while the owner is alive and returns on success.
+    runner.wait_port(1234, owner, timeout=60)
+    assert len(attempts) == 6
+
+
+def test_main_rejects_a_bad_startup_timeout_before_starting_anything(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Given: an invalid budget and launchers that must never run.
+    def launched(*_: object) -> None:
+        raise AssertionError("a service or host was started")
+
+    monkeypatch.setenv("HOST_SMOKE_STARTUP_TIMEOUT", "nan")
+    monkeypatch.setattr(runner.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(runner, "run_tutorial_host", launched)
+    monkeypatch.setattr(runner, "run_hosts", launched)
+    monkeypatch.setattr(runner, "child", launched)
+    # When / Then: the CLI path fails nonzero with the clear message and no traceback.
+    assert runner.main() != 0
+    err = capsys.readouterr().err
+    assert "HOST_SMOKE_STARTUP_TIMEOUT must be a positive finite" in err
+    assert "Traceback" not in err
+
+
 def test_missing_host_prerequisite_fails_without_starting_services(tmp_path: Path) -> None:
     # Given: no host or emulator executable on PATH.
     # When: the real CLI runs.

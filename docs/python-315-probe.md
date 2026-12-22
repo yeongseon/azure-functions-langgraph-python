@@ -171,6 +171,60 @@ installation, followed by that venv's `python -m pip check`,
 `python -c 'import azure_functions_langgraph as pkg; print(pkg.__version__)'`, and
 `python -c 'from azure_functions_langgraph import LangGraphApp'`.
 
+## December 21 released-interpreter qualification probe
+
+On 2026-12-21, `main` at
+`a45c3c295f8ca3413dc2425ada2843f12fce3a22` was probed on Linux x86_64,
+glibc 2.39. `uv 0.14.0` downloaded **CPython 3.15.3** (Clang 23.1.3, GIL
+enabled) into an isolated directory; each selection below used a fresh
+seeded virtual environment with pip 26.3.1. A candidate copy of the source
+differed from `main` in exactly one line, `requires-python = ">=3.11,<3.16"`,
+so ordinary pip installs could be attempted with every other metadata and
+dependency check enforced: no `--ignore-requires-python`, no stubbed
+dependency, and no dependency-floor change. The candidate wheel was built
+with `make build` (Hatch 1.18.2) from that copy and reports version 0.17.1.
+No Azure operation was performed.
+
+| Selection | Observed outcome |
+| --- | --- |
+| Unchanged `main` source | Rejected as declared: `requires a different Python: 3.15.3 not in '<3.15,>=3.11'` |
+| Candidate source, base install | Installed; `pip check` passed. Resolved `langgraph` 1.3.5, `langgraph-sdk` 0.4.17, `langchain-core` 1.9.6, `azure-functions` 2.4.0, `pydantic` 2.14.4 and `zstandard` 0.26.0 (cp315 wheel) |
+| Candidate wheel, base install | Installed; `pip check` passed, same resolved versions as the source install |
+| Candidate wheel with the `azure-blob`, `azure-table`, `azure-identity`, `postgres`, `sqlite`, `cosmos`, `otel`, `streaming` and `durable` extras | Installed; `pip check` passed. Resolved `azure-storage-blob` 12.31.1, `azure-data-tables` 12.7.0, `azure-identity` 1.27.1, `langgraph-checkpoint-postgres` 3.3.0, `langgraph-checkpoint-sqlite` 3.2.0, `langgraph-checkpoint-cosmosdb` 0.4.0, `psycopg`/`psycopg-binary` 3.3.10, `opentelemetry-api` 1.45.3, `azurefunctions-extensions-http-fastapi` 1.0.1 and `azure-functions-durable` 1.7.0 |
+| Candidate wheel with the `openapi` extra | **Failed.** Every published `azure-functions-openapi` release in the declared range, including 0.32.2, declares `Requires-Python >=3.11,<3.15`; pip found no matching distribution. The OpenAPI bridge therefore remains unverified on 3.15 |
+| `orjson` binary-only | Installed 3.13.0 from its cp315 `manylinux_2_39` wheel, which this glibc 2.39 image accepts; the December 3 glibc 2.35 blocker does not apply here. `orjson` is no longer a resolved dependency of the base install |
+| `zstandard` | Installed 0.26.0 from a cp315 wheel as part of the base resolution; no source build was needed |
+| `pydantic==2.7.4 --only-binary=:all:` | **Failed.** No compatible wheel exists for its exact `pydantic-core==2.18.4` pin, so the declared Pydantic floor still cannot be installed on 3.15; the resolved 2.14.4 above does not certify the floor |
+
+Functional evidence came from the installed candidate wheel (imports resolved
+from site-packages, verified by module path), with `pytest` 9.2.0,
+`pytest-asyncio` and `langchain` 1.7.1 added for the test run only:
+
+```bash
+python -m pytest -c tools/wheel-tests.ini --import-mode=importlib \
+  -p no:cacheprovider tests/test_integration.py tests/test_sdk_contracts.py \
+  tests/test_streaming_app.py tests/test_official_langgraph_basic_example.py \
+  tests/test_checkpointers_azure_blob.py tests/test_stores_azure_table.py
+# 327 passed, 1 skipped
+```
+
+The single skip is the Blob conformance case that requires the
+`langgraph-checkpoint-conformance` package, which was not installed in the
+probe environment. Native graph integration, SDK contracts, streaming, the
+official basic example, and the offline Blob checkpointer and Table store
+suites passed on 3.15.3. This is handler-level and offline evidence only: no
+Azure Functions host, deployment, or live storage call was exercised, and
+Azure Functions lists Python 3.15 as Preview rather than generally available.
+
+Two blockers keep this from being a complete supported selection: the
+`openapi` extra cannot be installed at all, and the declared Pydantic floor
+has no installable wheel. Expanding the range anyway would require either
+silently omitting the OpenAPI companion on 3.15 or raising the Pydantic floor
+merely to pass the probe; both are out of scope for this issue. The declared
+exclusion is therefore retained, with the base and non-OpenAPI extras now
+known to install and pass representative contracts on a released 3.15
+interpreter.
+
 ## Metadata and CI disposition
 
 Retain `Requires-Python = ">=3.11,<3.15"`, the Python 3.11–3.14 classifiers,
@@ -182,7 +236,11 @@ gate on 3.11, the exact-floor lane (including `langsmith<0.15`), LangGraph
 minimum/latest lanes and SDK legacy/maximum lanes preserve existing coverage.
 Configured CI axes are not evidence that this local run exercised those axes.
 
-The December 3 evidence still does not establish end-to-end 3.15 compatibility.
+The December 21 evidence establishes that the base package and every extra
+except `openapi` install normally and pass representative contracts on
+CPython 3.15.3, but it still does not establish a complete supported 3.15
+selection: the OpenAPI companion and the Pydantic floor remain blocked
+upstream, and no Azure host evidence exists.
 The maintainer approved an experimental, free-runner-only diagnostic lane
 (`.github/workflows/python-315-probe.yml`). It runs weekly and on manual
 dispatch on a GitHub-hosted `ubuntu-24.04` runner (glibc 2.39, which accepts the
@@ -192,11 +250,13 @@ installation is still rejected by `Requires-Python`, then installs with
 `--ignore-requires-python` and runs the unit suite for diagnosis only. Its
 results are not support evidence and do not change the declared range.
 Existing informational 3.14 Azure SDK compatibility coverage is retained,
-not repurposed as 3.15 evidence. Before expanding support, obtain a
-dependency-complete candidate install on a named interpreter/image/toolchain;
-run source and installed-wheel native invoke/stream/state, real OpenAPI and SDK
-integration, persistence and official-example checks with failures and skips
-accounted for. Choose bounds and maintained CI axes from that evidence.
+not repurposed as 3.15 evidence. Before expanding support, the remaining
+upstream blockers must clear: an `azure-functions-openapi` release that
+accepts 3.15 (then real OpenAPI bridge checks on the candidate), and a
+Pydantic floor that installs on 3.15 or a separately justified floor change.
+Then extend `Requires-Python`, classifiers, docs and CI coverage together,
+starting with a targeted 3.15 lane, and keep Azure hosting support separate
+until official host and deployment evidence exists.
 
 Package installation and Azure host support are separate. Existing deployment
 evidence stays scoped to the named runs in

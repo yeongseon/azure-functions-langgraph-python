@@ -1,29 +1,40 @@
 VENV_DIR := .venv
 PYTHON ?= python3
-PIP := $(VENV_DIR)/bin/pip
-HATCH ?= hatch
+UV ?= uv
+# Prefer the repository-local Hatch; keep the existing PATH-installed Hatch fallback and overrides.
+LOCAL_HATCH := $(VENV_DIR)/bin/hatch
+HATCH ?= $(shell if [ -f "$(LOCAL_HATCH)" ] && [ -x "$(LOCAL_HATCH)" ]; then \
+	printf "%s" "$(LOCAL_HATCH)"; elif command -v hatch >/dev/null 2>&1; then \
+	printf hatch; else printf "%s" "$(LOCAL_HATCH)"; fi)
 HOST_PYTHON ?= $(HATCH) run python
 LANES_PYTHON ?= $(HATCH) run table:python
 AUDIT_PYTHON ?= $(HATCH) run python
 AUDIT_ARGS ?=
 CERTIFY_PYTHON ?= $(HATCH) run python
 
+# Check an explicit tool path or a PATH command without accepting a directory as executable.
+HATCH_READY = hatch_path=$$(command -v "$(HATCH)") && [ -f "$$hatch_path" ] && [ -x "$$hatch_path" ]
+REQUIRE_UV = command -v "$(UV)" >/dev/null || { echo "uv is required to run bootstrap; install it from https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
+
 .PHONY: bootstrap
 bootstrap:
-	@if [ ! -d "$(VENV_DIR)" ]; then \
-		echo "Creating virtual environment..."; \
-		$(PYTHON) -m venv $(VENV_DIR); \
-	fi
-	@echo "Ensuring Hatch is installed in virtual environment..."
-	@$(PIP) install hatch > /dev/null
-	@echo "Hatch installed at $(VENV_DIR)/bin/hatch"
+	@test -d "$(VENV_DIR)" || { $(REQUIRE_UV); echo "Creating virtual environment..."; "$(UV)" venv --no-python-downloads --python "$(PYTHON)" "$(VENV_DIR)"; }
+	@{ [ -f "$(LOCAL_HATCH)" ] && [ -x "$(LOCAL_HATCH)" ]; } || { $(REQUIRE_UV); echo "Installing Hatch..."; "$(UV)" pip install --quiet --python "$(VENV_DIR)/bin/python" hatch; }
 
 .PHONY: ensure-hatch
 ensure-hatch:
-	@command -v "$(HATCH)" >/dev/null || { echo 'Hatch is required; run make bootstrap, then set HATCH=.venv/bin/hatch'; exit 1; }
+	@$(HATCH_READY) || { echo 'Hatch is required; run make install or supply an existing HATCH executable'; exit 1; }
+
+# Only the setup command bootstraps. Routine quality/host targets remain read-only about setup.
+.PHONY: prepare-hatch
+prepare-hatch:
+	@if ! { $(HATCH_READY); }; then \
+		if [ "$(HATCH)" = "$(LOCAL_HATCH)" ]; then $(MAKE) bootstrap; \
+		else echo 'The supplied HATCH executable is missing; correct HATCH or unset it' >&2; exit 1; fi; \
+	fi
 
 .PHONY: install
-install: ensure-hatch
+install: prepare-hatch
 	@$(HATCH) env create
 	@if [ -n "$$CI" ]; then \
 		echo "CI detected: skipping pre-commit hook installation"; \
@@ -232,7 +243,7 @@ doctor:
 	@echo 'test-table/test-cosmos require Docker Compose and free loopback ports; test-cosmos also needs curl and the cosmos extra.'
 	@echo 'host-smoke requires func, azurite and the dev extra; e2e-azure requires deployed E2E_BASE_URL, E2E_BASE_URL_B and E2E_STREAM_BASE_URL.'
 	@echo 'host-lanes requires func, azurite and the table environment (dev, azure-table and azure-blob extras).'
-	@command -v "$(HATCH)" >/dev/null || { echo 'Missing Hatch: run make bootstrap'; exit 1; }
+	@$(HATCH_READY) || { echo 'Missing Hatch: run make install'; exit 1; }
 	@env_path="$$($(HATCH) env find)"; \
 	test -x "$$env_path/bin/python" || { echo 'Missing Hatch environment: run make install'; exit 1; }; \
 	"$$env_path/bin/python" -c 'import sys, ruff, mypy, pytest, pytest_cov, azure_functions_langgraph; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11+ required")'

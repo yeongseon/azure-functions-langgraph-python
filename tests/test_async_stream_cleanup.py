@@ -242,3 +242,72 @@ async def test_cancelled_stream_releases_owner_exactly_once() -> None:
         await asyncio.wait_for(task, _WAIT_SECONDS)
 
     assert len(lock.release_calls) == 1
+
+
+class _FailingCleanupIterator:
+    def __aiter__(self) -> _FailingCleanupIterator:
+        return self
+
+    async def __anext__(self) -> dict[str, Any]:
+        raise ValueError("primary failure")
+
+    async def aclose(self) -> None:
+        raise RuntimeError("cleanup failure")
+
+
+class _FailingCleanupGraph:
+    checkpointer = types.SimpleNamespace()
+
+    def astream(
+        self,
+        graph_input: dict[str, Any],
+        config: dict[str, Any] | None = None,
+        stream_mode: str = "values",
+    ) -> _FailingCleanupIterator:
+        return _FailingCleanupIterator()
+
+
+class _RecordingObserver:
+    def __init__(self) -> None:
+        self.failed: list[BaseException] = []
+
+    def on_run_started(self, ctx: Any) -> None:
+        pass
+
+    def on_run_completed(self, ctx: Any) -> None:
+        pass
+
+    def on_run_failed(self, ctx: Any, error: BaseException) -> None:
+        self.failed.append(error)
+
+
+async def test_aclose_failure_preserves_primary_error() -> None:
+    observer = _RecordingObserver()
+    reg = types.SimpleNamespace(name="agent", graph=_FailingCleanupGraph(), stream_enabled=True)
+    response = await handle_stream_async(
+        _request(),
+        reg,
+        thread_lock=_SingleOwnerLock(),
+        max_stream_response_bytes=1_000_000,
+        max_request_body_bytes=1_000_000,
+        max_input_depth=20,
+        max_input_nodes=1_000,
+        observer=observer,  # type: ignore[arg-type]
+    )
+    assert "stream processing failed" in response.get_body().decode()
+    assert len(observer.failed) == 1
+    assert isinstance(observer.failed[0], ValueError)
+
+
+def test_sync_close_failure_preserves_primary_error() -> None:
+    from azure_functions_langgraph._handlers import _close_sync_iterator
+
+    class Iterator:
+        def close(self) -> None:
+            raise RuntimeError("cleanup failure")
+
+    # With a primary error the cleanup failure is suppressed...
+    _close_sync_iterator(Iterator(), ValueError("primary failure"))
+    # ...and without one it still propagates.
+    with pytest.raises(RuntimeError, match="cleanup failure"):
+        _close_sync_iterator(Iterator(), None)

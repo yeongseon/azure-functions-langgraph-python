@@ -87,7 +87,7 @@ these lanes differ from import smoke, real Functions host smoke, and release
 cloud certification.
 
 The checker also includes both pinned official examples. Their requirements
-target exact published releases (Basic **0.17.0**, memory **0.14.2**), independently of the four-example learning
+target exact published releases (Basic **0.17.0**, memory **0.17.0**), independently of the four-example learning
 path range above. Add `--local-host` for the opt-in Core Tools/Azurite check;
 see the [official memory example](official_langgraph_conversation/) for exact
 ports, baseline substitutions and recorded local scope. This adds no Azure CI
