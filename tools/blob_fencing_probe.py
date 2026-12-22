@@ -35,7 +35,14 @@ Real Azure run (needs explicit maintainer authorization; none is implied by this
 * Prerequisites: a disposable resource group tagged ``owner``, ``purpose=issue-1098`` and
   ``expires``, one Standard_LRS Hot StorageV2 account, no Function App, synthetic data only.
   Create and delete them yourself with ``az``; this probe never provisions anything.
-* Export ``AZURE_STORAGE_CONNECTION_STRING`` and ``FENCING_PROBE_ACK=I-HAVE-APPROVAL`` and pass
+* Preferred, Microsoft Entra ID: sign in (for example ``az login``), give your identity the
+  ``Storage Blob Data Contributor`` role on the account, and export
+  ``AZURE_STORAGE_ACCOUNT_URL=https://<account>.blob.core.windows.net``. This works on
+  subscriptions that disable shared-key access. The credential is ``DefaultAzureCredential``
+  (``azure-identity`` is in the requirements file).
+* Alternative, account key: export ``AZURE_STORAGE_CONNECTION_STRING``. If both are set the account
+  URL (Entra ID) is used.
+* In both cases export ``FENCING_PROBE_ACK=I-HAVE-APPROVAL`` and pass
   ``--confirm-account <storage account name>``. The probe aborts after ``--max-seconds`` (at most
   10800) or ``--max-operations`` storage calls and deletes only the containers it created.
 * Teardown, ownership-checked: ``az group show -n <rg> --query tags`` must show your ``owner`` tag
@@ -53,9 +60,11 @@ import hashlib
 import json
 import os
 import platform
+import re
 import sys
 import time
 from typing import Any
+from urllib.parse import urlparse
 import uuid
 
 from azure.core import MatchConditions
@@ -77,6 +86,15 @@ LEASE_SECONDS = 15
 # turn a mismatch into EMULATOR-DIFFERENCE on the azurite target; everything else is a FAIL,
 # and on the azure target nothing is excused.
 KNOWN_EMULATOR_DIFFERENCES = frozenset({"lease-on-missing-blob"})
+
+
+@dataclass(frozen=True)
+class Auth:
+    """How the probe reaches the storage account: an account URL with Microsoft Entra ID
+    (preferred), or a connection string (account key, and the Azurite emulator)."""
+
+    connection: str = ""
+    account_url: str = ""
 
 
 @dataclass
@@ -124,18 +142,33 @@ def outcome(exc: BaseException | None) -> str:
 class Ops:
     """Uniform awaitable storage operations over the sync or the native async SDK."""
 
-    def __init__(self, mode: str, connection: str, container: str, budget: Budget) -> None:
+    def __init__(self, mode: str, auth: Auth, container: str, budget: Budget) -> None:
         self.mode = mode
         self.container = container
         self.budget = budget
-        self._connection = connection
-        if mode == "sync":
-            self._service: Any = BlobServiceClient.from_connection_string(
-                connection, api_version=API_VERSION
+        self._credential: Any = None
+        if auth.account_url:
+            if mode == "sync":
+                from azure.identity import DefaultAzureCredential
+
+                self._credential = DefaultAzureCredential()
+                self._service: Any = BlobServiceClient(
+                    auth.account_url, credential=self._credential, api_version=API_VERSION
+                )
+            else:
+                from azure.identity.aio import DefaultAzureCredential as AsyncDefaultCredential
+
+                self._credential = AsyncDefaultCredential()
+                self._service = AsyncBlobServiceClient(
+                    auth.account_url, credential=self._credential, api_version=API_VERSION
+                )
+        elif mode == "sync":
+            self._service = BlobServiceClient.from_connection_string(
+                auth.connection, api_version=API_VERSION
             )
         else:
             self._service = AsyncBlobServiceClient.from_connection_string(
-                connection, api_version=API_VERSION
+                auth.connection, api_version=API_VERSION
             )
 
     async def _call(self, result: Any) -> Any:
@@ -153,9 +186,17 @@ class Ops:
 
     async def close(self) -> None:
         if self.mode == "async":
-            await self._service.close()
+            try:
+                await self._service.close()
+            finally:
+                if self._credential is not None:
+                    await self._credential.close()
         else:
-            self._service.close()
+            try:
+                self._service.close()
+            finally:
+                if self._credential is not None:
+                    self._credential.close()
 
     async def put(
         self,
@@ -439,13 +480,40 @@ def account_name(connection: str) -> str:
     raise SystemExit("connection string has no AccountName")
 
 
-async def run_mode(mode: str, connection: str, target: str, report: Report, budget: Budget) -> None:
+def url_account_name(account_url: str) -> str:
+    """Return the account name of a canonical Blob endpoint, or refuse the URL."""
+    refusal = "AZURE_STORAGE_ACCOUNT_URL must be https://<account>.blob.core.windows.net"
+    try:
+        parsed = urlparse(account_url)
+        port = parsed.port
+    except ValueError:
+        raise SystemExit(refusal) from None
+    host = parsed.hostname or ""
+    name = host.removesuffix(".blob.core.windows.net")
+    if (
+        parsed.scheme != "https"
+        or name == host
+        or not re.fullmatch(r"[a-z0-9]{3,24}", name)
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+        or parsed.path not in ("", "/")
+        or "?" in account_url
+        or "#" in account_url
+    ):
+        raise SystemExit(refusal)
+    return name
+
+
+async def run_mode(mode: str, auth: Auth, target: str, report: Report, budget: Budget) -> None:
     run = f"p{uuid.uuid4().hex[:10]}"
     container = f"fencing-probe-{mode}-{uuid.uuid4().hex[:8]}"
-    ops = Ops(mode, connection, container, budget)
+    ops = Ops(mode, auth, container, budget)
     rec = Recorder(report, mode, target)
-    await ops.create_container({"owner": f"fencing-probe-{run}", "purpose": "issue-1098"})
+    created = False
     try:
+        await ops.create_container({"owner": f"fencing-probe-{run}", "purpose": "issue-1098"})
+        created = True
         for scenario in SCENARIOS:
             try:
                 await scenario(ops, rec, run)
@@ -463,8 +531,11 @@ async def run_mode(mode: str, connection: str, target: str, report: Report, budg
                     )
                 )
     finally:
-        await attempt(ops.delete_container())  # only the container created above
-        await ops.close()
+        try:
+            if created:  # only a container this run is known to have created
+                await attempt(ops.delete_container())
+        finally:
+            await ops.close()
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -485,18 +556,29 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.target == "azurite":
-        connection = AZURITE_CONNECTION
+        auth = Auth(connection=AZURITE_CONNECTION)
+        name = account_name(AZURITE_CONNECTION)
     else:
+        account_url = os.environ.get("AZURE_STORAGE_ACCOUNT_URL", "")
         connection = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "")
-        name = account_name(connection) if connection else ""
+        # Microsoft Entra ID is preferred; the account URL wins when both are set.
+        auth = Auth(account_url=account_url) if account_url else Auth(connection=connection)
+        name = (
+            url_account_name(account_url)
+            if account_url
+            else account_name(connection)
+            if connection
+            else ""
+        )
         if (
             os.environ.get("FENCING_PROBE_ACK") != "I-HAVE-APPROVAL"
             or not name
             or args.confirm_account != name
         ):
             print(
-                "refused: the azure target needs AZURE_STORAGE_CONNECTION_STRING, "
-                "FENCING_PROBE_ACK=I-HAVE-APPROVAL and --confirm-account <account name>",
+                "refused: the azure target needs AZURE_STORAGE_ACCOUNT_URL (Microsoft Entra ID) "
+                "or AZURE_STORAGE_CONNECTION_STRING, FENCING_PROBE_ACK=I-HAVE-APPROVAL and "
+                "--confirm-account <account name>",
                 file=sys.stderr,
             )
             return 2
@@ -513,11 +595,11 @@ def main(argv: list[str] | None = None) -> int:
             "rest-api-version": API_VERSION,
             "azurite": AZURITE_VERSION if args.target == "azurite" else "n/a",
         },
-        account=redact(account_name(connection)),
+        account=redact(name),
     )
     budget = Budget(args.max_seconds, args.max_operations)
     for mode in ("sync", "async"):
-        asyncio.run(run_mode(mode, connection, args.target, report, budget))
+        asyncio.run(run_mode(mode, auth, args.target, report, budget))
     failed = [c for c in report.checks if c.status == "FAIL"]
     report.service_semantics_proven = args.target == "azure" and not failed
     payload = json.dumps(asdict(report), indent=2)
