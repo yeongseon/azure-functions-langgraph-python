@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import string
+from types import MappingProxyType
 from typing import Any
 
 import azure.functions as func
@@ -21,6 +22,7 @@ from azure_functions_langgraph._validation import (
     validate_body_size,
     validate_graph_name,
     validate_input_structure,
+    validate_native_config,
     validate_thread_id,
 )
 from azure_functions_langgraph.app import LangGraphApp
@@ -285,6 +287,29 @@ class TestValidateInputStructure:
 # ---------------------------------------------------------------------------
 # Integration: graph name validation at register() time
 # ---------------------------------------------------------------------------
+
+
+class TestValidateNativeConfig:
+    def test_mapping_proxy_internal_key_rejected(self) -> None:
+        config = {"configurable": MappingProxyType({"__internal": True})}
+        assert validate_native_config(config) == "Internal configurable keys are not permitted"
+
+    def test_mapping_proxy_unapproved_key_rejected(self) -> None:
+        config = {"configurable": MappingProxyType({"locale": "ko"})}
+        assert validate_native_config(config) == "Unapproved config.configurable field"
+
+    def test_mapping_proxy_allowed_keys_accepted(self) -> None:
+        config = {"configurable": MappingProxyType({"thread_id": "t1", "locale": "ko"})}
+        assert validate_native_config(config, frozenset({"locale"})) is None
+
+    @pytest.mark.parametrize(
+        "configurable",
+        [{1: "value"}, MappingProxyType({1: "value"})],
+    )
+    def test_non_str_key_rejected_without_attribute_error(self, configurable: Any) -> None:
+        error = validate_native_config({"configurable": configurable})
+        assert error is not None
+        assert "string" in error
 
 
 class TestRegisterGraphNameValidation:

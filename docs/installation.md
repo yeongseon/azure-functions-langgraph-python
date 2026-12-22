@@ -14,8 +14,12 @@ description: Install azure-functions-langgraph, check Python and Azure Functions
 - An Azure Functions project using the [Python v2 programming model](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python)
 
 Python 3.15 is not supported. The [isolated 3.15 probes](python-315-probe.md)
-record the November 28 pre-release and December 3 final-interpreter installation
-and dependency blockers without expanding package metadata or Azure hosting claims.
+record the November 28 pre-release, December 3 final-interpreter and
+December 21 CPython 3.15.3 qualification results: the base package and every
+extra except `openapi` now install and pass representative contracts on
+3.15.3, but the OpenAPI companion still declares `<3.15` and the declared
+Pydantic floor has no installable 3.15 wheel, so package metadata and Azure
+hosting claims are unchanged.
 The declared package range and classifiers cover 3.11–3.14; the configured unit
 suite matrix covers those same minors, with the 95% coverage gate and exact
 dependency-floor lane on 3.11. This is not a claim that every optional dependency

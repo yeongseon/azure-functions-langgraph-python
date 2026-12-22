@@ -252,10 +252,15 @@ def _close_sync_iterator(iterator: Any, primary_error: BaseException | None) -> 
         close = getattr(iterator, "close", None)
         if close is not None:
             close()
-    except Exception:
-        if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+    except Exception as exc:
+        if primary_error is None:
             raise
-        logger.error("Graph iterator cleanup failed during cancellation")
+        # Log only the type: cleanup messages may carry sensitive payloads,
+        # and the primary error must propagate unchanged.
+        logger.error(
+            "Graph iterator cleanup failed (%s); preserving primary error",
+            type(exc).__name__,
+        )
 
 
 class _ParsableRequest(Protocol):
@@ -683,7 +688,11 @@ def handle_stream(
             error_payload = json.dumps(
                 {"error": "stream processing failed", "request_id": ctx.run_id}
             )
-            _append_chunk(f"event: error\ndata: {error_payload}\n\n")
+            # Bounded terminal-frame allowance: the byte cap covers data
+            # frames; exactly one terminal error frame (with a request_id
+            # of at most 64 characters) plus the end frame may exceed it,
+            # so an execution failure is never masked as a buffer overflow.
+            chunks.append(f"event: error\ndata: {error_payload}\n\n")
     finally:
         if lock_token is not None and thread_id is not None:
             release_error = _release_lock(
@@ -1061,10 +1070,13 @@ async def handle_stream_async(
                 if agen is not None:
                     try:
                         await _aclose_async_iterator(agen)
-                    except Exception:
-                        if not isinstance(primary_error, (asyncio.CancelledError, GeneratorExit)):
+                    except Exception as exc:
+                        if primary_error is None:
                             raise
-                        logger.error("Graph iterator cleanup failed during cancellation")
+                        logger.error(
+                            "Graph iterator cleanup failed (%s); preserving primary error",
+                            type(exc).__name__,
+                        )
             if stream_error is None:
                 check_ownership_guard(guard)
         except (asyncio.CancelledError, GeneratorExit) as exc:
@@ -1084,7 +1096,8 @@ async def handle_stream_async(
                 error_payload = json.dumps(
                     {"error": "stream processing failed", "request_id": ctx.run_id}
                 )
-                _append_chunk(f"event: error\ndata: {error_payload}\n\n")
+                # Bounded terminal-frame allowance: see handle_stream.
+                chunks.append(f"event: error\ndata: {error_payload}\n\n")
 
     if release_errors and stream_error is None:
         safe_observer_call(observer, "on_run_failed", finish_context(ctx), release_errors[0])

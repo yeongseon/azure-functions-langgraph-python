@@ -216,7 +216,9 @@ def validate_native_config(
     if config.keys() - {"configurable"}:
         return "Only config.configurable is client configurable"
     configurable = config.get("configurable")
-    if isinstance(configurable, dict):
+    if isinstance(configurable, Mapping):
+        if any(not isinstance(key, str) for key in configurable):
+            return "config.configurable keys must be strings"
         if any(key.startswith("__") for key in configurable):
             return "Internal configurable keys are not permitted"
         if configurable.keys() - ({"thread_id"} | allowed_configurable_keys):

@@ -35,6 +35,10 @@ class RunLockRenewalStopTimeoutError(RunLockRenewalError):
 
 
 _STORE_RENEWALS: dict[str, StoreRenewal] = {}
+# Guards the registry lifecycle (register/start/pop) and every
+# StoreRenewal.failure handoff. It is never held across a worker join or a
+# store call, so a blocked renewal cannot stall registration or cleanup.
+_STORE_RENEWALS_LOCK = threading.Lock()
 
 
 def _start_store_renewal(deps: PlatformRouteDeps, thread_id: str, owner_token: str) -> None:
@@ -47,34 +51,44 @@ def _start_store_renewal(deps: PlatformRouteDeps, thread_id: str, owner_token: s
         try:
             while not renewal.stop.wait(RENEWAL_INTERVAL):
                 if not renew(thread_id, owner_token):
-                    renewal.failure = RunLockRenewalError()
+                    with _STORE_RENEWALS_LOCK:
+                        renewal.failure = RunLockRenewalError()
                     logger.error("Run-lock renewal lost ownership for thread %s", thread_id)
                     return
         except Exception as exc:
             # Worker boundary: preserve arbitrary store failures for request cleanup.
-            renewal.failure = exc
+            with _STORE_RENEWALS_LOCK:
+                renewal.failure = exc
             logger.error(
                 "Run-lock renewal failed for thread %s (%s)", thread_id, type(exc).__name__
             )
 
     renewal.worker = threading.Thread(target=worker, daemon=True)
-    _STORE_RENEWALS[owner_token] = renewal
-    try:
-        renewal.worker.start()
-    except RuntimeError:
-        _STORE_RENEWALS.pop(owner_token)
-        raise
+    # Register and start atomically so a concurrent stop can never pop and
+    # join a worker that has not started yet.
+    with _STORE_RENEWALS_LOCK:
+        _STORE_RENEWALS[owner_token] = renewal
+        try:
+            renewal.worker.start()
+        except RuntimeError:
+            _STORE_RENEWALS.pop(owner_token, None)
+            raise
 
 
 def stop_store_renewal(owner_token: str) -> Exception | None:
-    renewal = _STORE_RENEWALS.pop(owner_token, None)
+    with _STORE_RENEWALS_LOCK:
+        renewal = _STORE_RENEWALS.pop(owner_token, None)
     if renewal is None:
         return None
     renewal.stop.set()
     worker = renewal.worker
     if worker is not None:
+        # Join outside the registry lock: the worker may need the lock to
+        # hand off its failure while cleanup waits for it.
         worker.join(RENEWAL_STOP_TIMEOUT)
-        if worker.is_alive() and renewal.failure is None:
+        with _STORE_RENEWALS_LOCK:
+            failure = renewal.failure
+        if worker.is_alive() and failure is None:
             # The in-flight renew cannot be cancelled. Report a terminal state so
             # cleanup records an error; the later store release stays fenced by the
             # owner token and ETag, so a late renew cannot mutate a newer owner.
@@ -83,4 +97,5 @@ def stop_store_renewal(owner_token: str) -> Exception | None:
                 RENEWAL_STOP_TIMEOUT,
             )
             return RunLockRenewalStopTimeoutError()
-    return renewal.failure
+    with _STORE_RENEWALS_LOCK:
+        return renewal.failure
