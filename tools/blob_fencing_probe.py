@@ -60,6 +60,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import sys
 import time
 from typing import Any
@@ -185,13 +186,17 @@ class Ops:
 
     async def close(self) -> None:
         if self.mode == "async":
-            await self._service.close()
-            if self._credential is not None:
-                await self._credential.close()
+            try:
+                await self._service.close()
+            finally:
+                if self._credential is not None:
+                    await self._credential.close()
         else:
-            self._service.close()
-            if self._credential is not None:
-                self._credential.close()
+            try:
+                self._service.close()
+            finally:
+                if self._credential is not None:
+                    self._credential.close()
 
     async def put(
         self,
@@ -476,12 +481,28 @@ def account_name(connection: str) -> str:
 
 
 def url_account_name(account_url: str) -> str:
-    host = urlparse(account_url).hostname or ""
-    if urlparse(account_url).scheme != "https" or not host.endswith(".blob.core.windows.net"):
-        raise SystemExit(
-            "AZURE_STORAGE_ACCOUNT_URL must be https://<account>.blob.core.windows.net"
-        )
-    return host.removesuffix(".blob.core.windows.net")
+    """Return the account name of a canonical Blob endpoint, or refuse the URL."""
+    refusal = "AZURE_STORAGE_ACCOUNT_URL must be https://<account>.blob.core.windows.net"
+    try:
+        parsed = urlparse(account_url)
+        port = parsed.port
+    except ValueError:
+        raise SystemExit(refusal) from None
+    host = parsed.hostname or ""
+    name = host.removesuffix(".blob.core.windows.net")
+    if (
+        parsed.scheme != "https"
+        or name == host
+        or not re.fullmatch(r"[a-z0-9]{3,24}", name)
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+        or parsed.path not in ("", "/")
+        or "?" in account_url
+        or "#" in account_url
+    ):
+        raise SystemExit(refusal)
+    return name
 
 
 async def run_mode(mode: str, auth: Auth, target: str, report: Report, budget: Budget) -> None:
@@ -489,8 +510,10 @@ async def run_mode(mode: str, auth: Auth, target: str, report: Report, budget: B
     container = f"fencing-probe-{mode}-{uuid.uuid4().hex[:8]}"
     ops = Ops(mode, auth, container, budget)
     rec = Recorder(report, mode, target)
-    await ops.create_container({"owner": f"fencing-probe-{run}", "purpose": "issue-1098"})
+    created = False
     try:
+        await ops.create_container({"owner": f"fencing-probe-{run}", "purpose": "issue-1098"})
+        created = True
         for scenario in SCENARIOS:
             try:
                 await scenario(ops, rec, run)
@@ -508,8 +531,11 @@ async def run_mode(mode: str, auth: Auth, target: str, report: Report, budget: B
                     )
                 )
     finally:
-        await attempt(ops.delete_container())  # only the container created above
-        await ops.close()
+        try:
+            if created:  # only a container this run is known to have created
+                await attempt(ops.delete_container())
+        finally:
+            await ops.close()
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
