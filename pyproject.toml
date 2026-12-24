@@ -97,6 +97,7 @@ dev = [
     "pytest",
     "pytest-asyncio>=0.23,<2",
     "pytest-cov",
+    "pytest-xdist",
     "ruff==0.17.7",
     "requests",
     "types-requests",
