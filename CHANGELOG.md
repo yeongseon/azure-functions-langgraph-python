@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.18.0](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.17.2...v0.18.0) (2026-12-24)
+
+
+### Features
+
+* **tools:** let the blob fencing probe authenticate with Microsoft Entra ID ([#1248](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1248)) ([c87bf55](https://github.com/yeongseon/azure-functions-langgraph-python/commit/c87bf559313dbca60407cebb846b3abf96849841))
+
+
+### Bug Fixes
+
+* **imports:** keep star import working without the otel extra ([#1288](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1288)) ([8a86f6f](https://github.com/yeongseon/azure-functions-langgraph-python/commit/8a86f6f2e6e925626195bb94f9a70436c6fb1032)), closes [#1287](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1287)
+
 ## [0.17.2](https://github.com/yeongseon/azure-functions-langgraph-python/compare/v0.17.1...v0.17.2) (2026-12-21)
 
 
