@@ -8,7 +8,7 @@
 # dependency-free, so neither adds a dependency.
 
 azure-functions
-azure-functions-langgraph>=0.17.0,<0.18
+azure-functions-langgraph>=0.17.0,<0.19
 langgraph>=1.0,<2.0
 langchain-core>=1.0,<2.0
 langchain-openai>=1.0,<2.0
