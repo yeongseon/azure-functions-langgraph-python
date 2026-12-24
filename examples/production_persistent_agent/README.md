@@ -182,7 +182,7 @@ backend for scale-out.
 `Values` block (exported shell variables are enough only for a bare `python` import,
 not `func start`). Keep `"AGENT_MODEL_MODE": "fake"` for a credential-free model
 (or follow the Azure OpenAI settings above), and pin the adapter like
-`requirements.txt` does: `azure-functions-langgraph[<extra>]>=0.17.0,<0.18`.
+`requirements.txt` does: `azure-functions-langgraph[<extra>]>=0.17.0,<0.19`.
 
 ### Blob + Table with a connection string (Azurite)
 
@@ -224,7 +224,7 @@ cleanup evidence from earlier Managed Identity experiments is kept in the
 ### SQLite (local development only)
 
 ```bash
-pip install "azure-functions-langgraph[sqlite]>=0.17.0,<0.18"
+pip install "azure-functions-langgraph[sqlite]>=0.17.0,<0.19"
 # local.settings.json Values: LANGGRAPH_CHECKPOINT_BACKEND=sqlite, LANGGRAPH_SQLITE_PATH,
 # AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess, AGENT_MODEL_MODE=fake
 export LANGGRAPH_CHECKPOINT_BACKEND=sqlite LANGGRAPH_SQLITE_PATH=./checkpoints.sqlite
@@ -239,7 +239,7 @@ a private path on shared machines.
 ### Postgres
 
 ```bash
-pip install "azure-functions-langgraph[postgres]>=0.17.0,<0.18"
+pip install "azure-functions-langgraph[postgres]>=0.17.0,<0.19"
 export LANGGRAPH_CHECKPOINT_BACKEND=postgres AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess AGENT_MODEL_MODE=fake
 export LANGGRAPH_POSTGRES_CONNECTION_STRING="postgresql://user:pass@host:5432/langgraph?sslmode=require"
 # LANGGRAPH_POSTGRES_SETUP=false when migrations are managed out of band
@@ -254,7 +254,7 @@ For Azure Database for PostgreSQL always append `?sslmode=require`.
 ### Cosmos DB (experimental)
 
 ```bash
-pip install "azure-functions-langgraph[cosmos]>=0.17.0,<0.18"
+pip install "azure-functions-langgraph[cosmos]>=0.17.0,<0.19"
 export LANGGRAPH_CHECKPOINT_BACKEND=cosmos AZFUNC_LANGGRAPH_LOCK_BACKEND=inprocess AGENT_MODEL_MODE=fake
 export AZURE_COSMOS_ENDPOINT="https://<account>.documents.azure.com:443/"
 export COSMOS_KEY="<account-key>"   # an App Setting; never commit it

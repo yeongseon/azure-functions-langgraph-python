@@ -4,6 +4,6 @@
 # True HTTP streaming requires the 'streaming' extra
 # (azurefunctions-extensions-http-fastapi) and Azure Functions runtime 4.34.1+.
 azure-functions
-azure-functions-langgraph[streaming]>=0.17.0,<0.18
+azure-functions-langgraph[streaming]>=0.17.0,<0.19
 langgraph>=1.1,<2.0
 langchain-core>=1.0,<2.0

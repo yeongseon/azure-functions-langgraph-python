@@ -68,7 +68,7 @@ Utility examples (e.g. `maintenance_timer`) may omit `graph.py` when they do not
 
 The four primary learning-path examples and the default-path `simple_agent` (the example the
 5-minute tutorial installs) intentionally target the published
-`azure-functions-langgraph>=0.17.0,<0.18` line in their checked-in requirements.
+`azure-functions-langgraph>=0.17.0,<0.19` line in their checked-in requirements.
 They are onboarding artifacts that a newcomer can install from PyPI; they do not
 claim to install unreleased behavior from development `main`. Release Please
 does not manage these example bounds, so changing that published target is an
