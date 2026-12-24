@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+from importlib.machinery import PathFinder
+import importlib.util
 from typing import TYPE_CHECKING
 
 __version__ = "0.17.2"
@@ -174,3 +176,20 @@ __all__ = [
     # Streaming
     "StreamingLangGraphApp",
 ]
+
+
+def _otel_installed() -> bool:
+    # Look the API up without importing anything: ``import azure_functions_langgraph``
+    # must not load an optional dependency.
+    parent = importlib.util.find_spec("opentelemetry")
+    if parent is None:
+        return False
+    locations = parent.submodule_search_locations
+    return PathFinder.find_spec("opentelemetry.trace", locations) is not None
+
+
+# A star import resolves every name in ``__all__``, so an optional symbol whose
+# extra is missing would make the whole import fail. Explicit imports of it still
+# raise the install hint from ``__getattr__``.
+if not _otel_installed():
+    __all__.remove("OTelRunObserver")
