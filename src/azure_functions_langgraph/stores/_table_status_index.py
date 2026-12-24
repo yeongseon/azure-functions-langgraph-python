@@ -14,7 +14,7 @@ scan. Nothing here runs unless the store was constructed with ``status_index=Tru
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import itertools
@@ -310,9 +310,10 @@ class StatusIndex:
 
     def _index_rows(self, status: str) -> Iterator[Any]:
         pk = _quote(index_partition(status))
-        return iter(
-            self._table.query_entities(query_filter=f"PartitionKey eq '{pk}'", select=["RowKey"])
+        rows: Iterable[Any] = self._table.query_entities(
+            query_filter=f"PartitionKey eq '{pk}'", select=["RowKey"]
         )
+        return iter(rows)
 
     def audit(self, *, mark_ready: bool = False) -> StatusIndexAuditReport:
         if mark_ready and self.state(refresh=True) not in ("building", "ready"):
