@@ -92,13 +92,13 @@ dev = [
     # Example-only: examples/official_langgraph_basic runs the official LangGraph
     # snippet verbatim, which imports `langchain.messages` (not the adapter).
     "langchain>=1.0,<2",
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "pre-commit",
     "pytest",
     "pytest-asyncio>=0.23,<2",
     "pytest-cov",
     "pytest-xdist",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "requests",
     "types-requests",
     # langgraph core 1.2.9+ pins langgraph-sdk >=0.4.2,<0.5, so the resolver now
