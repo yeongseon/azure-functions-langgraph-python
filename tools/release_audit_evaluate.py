@@ -9,8 +9,10 @@ from urllib.parse import quote
 from tools.release_audit_gates import covered_gate, gate_errors, select_run
 from tools.release_audit_model import (
     AuditError,
+    ExceptionEntry,
     Finding,
     Registry,
+    Run,
     Snapshot,
     VersionAudit,
     VersionFacts,
@@ -19,7 +21,40 @@ from tools.release_audit_model import (
 )
 
 
-def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> VersionAudit:
+def run_expired(dates: list[str], registry: Registry, now: datetime) -> bool:
+    """GitHub deletes old workflow runs, so absence stops being evidence after that."""
+    limit = timedelta(days=registry.run_retention_days)
+    return bool(dates) and all(now - timestamp(date) >= limit for date in dates)
+
+
+def publication_run_id(facts: VersionFacts, expired: bool) -> int | None:
+    """Return the run that published the files; attestations still name an expired one."""
+    if facts.run is not None:
+        return facts.run.id if facts.run.conclusion == "success" else None
+    attested = {a.run_id for f in facts.files for a in f.attestations}
+    if expired and len(attested) == 1 and all(f.attestations for f in facts.files):
+        return attested.pop()
+    return None
+
+
+def exception_mismatches(run: Run | None, entry: ExceptionEntry) -> list[str]:
+    messages: list[str] = []
+    if run is None or (run.id, run.conclusion) != (entry.run_id, entry.run_conclusion):
+        messages.append("Exception run id/conclusion differs from evidence.")
+    expected = tuple((name, "failure") for name in entry.failed_jobs) + tuple(
+        (name, "skipped") for name in entry.skipped_jobs
+    )
+    if run is None or any(
+        [j.conclusion for j in run.jobs if j.name == name] != [conclusion]
+        for name, conclusion in expected
+    ):
+        messages.append("Exception failed/skipped jobs differ from evidence.")
+    return messages
+
+
+def audit_version(  # noqa: C901 - one branch per audited fact
+    facts: VersionFacts, registry: Registry, now: datetime
+) -> VersionAudit:
     facts = replace(facts, run=select_run(facts, registry.gate_policy))
     release, tag, run = facts.release, facts.tag, facts.run
     page = f"https://pypi.org/project/{quote(registry.project, safe='')}/{facts.version}/#files"
@@ -32,10 +67,12 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
         findings.append(Finding(code, message, links))
 
     pending = run is not None and run.status != "completed"
+    expired = False
     if run is None:
         dates = ([tag.committed_at] if tag else []) + (
             [release.published_at] if release and release.published_at else []
         )
+        expired = run_expired(dates, registry, now)
         pending = any(
             timedelta(0) <= now - timestamp(d) < timedelta(hours=registry.pending_grace_hours)
             for d in dates
@@ -51,9 +88,9 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
         add("release-without-tag", "Published GitHub Release has no tag in the snapshot.")
     if release and release.prerelease:
         add("release-prerelease", "Numeric GitHub Release is marked prerelease.")
-    if run is None:
+    if run is None and not expired:
         add("no-publish-run", "No publish workflow run exists for this tag.")
-    else:
+    elif run is not None:
         if run.status == "completed" and run.conclusion != "success":
             add("publish-run-failed", "Publish workflow did not conclude success.")
         findings.extend(
@@ -66,7 +103,8 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
     if facts.files:
         if release is None:
             add("pypi-without-release", "PyPI files have no GitHub Release.")
-        if tag is None or run is None or run.conclusion != "success" or pending:
+        publish_run_id = publication_run_id(facts, expired)
+        if tag is None or pending or publish_run_id is None:
             add(
                 "pypi-without-successful-run",
                 "PyPI files lack a successful publish run for the tag.",
@@ -111,8 +149,7 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
                         or tag is None
                         or attestation.source_digest != tag.commit
                         or attestation.source_ref != "refs/tags/" + tag.name
-                        or run is None
-                        or attestation.run_id != run.id
+                        or attestation.run_id != (run.id if run else publish_run_id)
                     ):
                         add(
                             "provenance-source-mismatch",
@@ -124,19 +161,9 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
             add("exception-unknown-tag", "Registered exception tag is absent from the snapshot.")
         if facts.files:
             add("exception-stale", "Registered unpublished candidate now has PyPI files.")
-        if run is None or (run.id, run.conclusion) != (entry.run_id, entry.run_conclusion):
-            add("exception-evidence-mismatch", "Exception run id/conclusion differs from evidence.")
-        expected = tuple((name, "failure") for name in entry.failed_jobs) + tuple(
-            (name, "skipped") for name in entry.skipped_jobs
-        )
-        if run is None or any(
-            len([j for j in run.jobs if j.name == name and j.conclusion == conclusion]) != 1
-            or len([j for j in run.jobs if j.name == name]) != 1
-            for name, conclusion in expected
-        ):
-            add(
-                "exception-evidence-mismatch", "Exception failed/skipped jobs differ from evidence."
-            )
+        if not expired:
+            for message in exception_mismatches(run, entry):
+                add("exception-evidence-mismatch", message)
         allowed = {"no-pypi-files", "publish-run-failed"}
         if entry.reason == "tag-version-gate":
             allowed.add("tag-version-mismatch")
@@ -159,7 +186,7 @@ def audit_version(facts: VersionFacts, registry: Registry, now: datetime) -> Ver
         release_url,
         tuple(page for _ in facts.files),
         run_url,
-        (run.conclusion or run.status) if run else "absent",
+        (run.conclusion or run.status) if run else ("expired" if expired else "absent"),
         verdict,
         tuple(findings),
         tuple(

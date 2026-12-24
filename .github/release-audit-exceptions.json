@@ -6,6 +6,7 @@
   "main_branch": "main",
   "publish_workflow": "publish.yml",
   "pending_grace_hours": 6,
+  "run_retention_days": 240,
   "provenance_since": "v0.5.0",
   "gate_policy": [
     {"since": "v0.2.0", "publish_job": "build-and-publish", "required_jobs": ["build-and-publish"]},

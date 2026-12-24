@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 import json
 
 import pytest
@@ -104,3 +105,55 @@ def test_each_publisher_identity_field_is_checked(field: str, value: str) -> Non
     result = evaluate(snapshot(candidate), replace(load_registry(ROOT), exceptions=()), NOW)[0]
     # Then: the unexpected publisher is a defect.
     assert "provenance-publisher-mismatch" in {f.code for f in result.findings}
+
+
+@pytest.mark.parametrize(
+    "case,expected",
+    [
+        ("published", "PUBLISHED"),
+        ("registered", "EXCEPTED"),
+        ("unregistered", "DEFECT"),
+        ("no-attestation", "DEFECT"),
+        ("mixed-runs", "DEFECT"),
+        ("other-commit", "DEFECT"),
+        ("recent-tag", "DEFECT"),
+        ("recent-release", "DEFECT"),
+    ],
+)
+def test_expired_run_needs_other_evidence(case: str, expected: str) -> None:
+    # Given: GitHub deleted the publish run and only lasting evidence remains.
+    later = datetime(2027, 8, 1, tzinfo=UTC)
+    published = replace(facts(), run=None)
+    wheel, sdist = published.files
+    assert published.tag and published.release
+    recent = "2027-07-01T00:00:00Z"
+    candidate = {
+        "published": published,
+        "registered": replace(failed(), run=None),
+        "unregistered": replace(failed(), run=None),
+        "no-attestation": replace(published, files=(replace(wheel, attestations=()), sdist)),
+        "mixed-runs": replace(
+            published,
+            files=(
+                replace(wheel, attestations=(replace(wheel.attestations[0], run_id=999),)),
+                sdist,
+            ),
+        ),
+        "other-commit": replace(published, tag=replace(published.tag, commit="b" * 40)),
+        "recent-tag": replace(published, tag=replace(published.tag, committed_at=recent)),
+        "recent-release": replace(
+            published, release=replace(published.release, published_at=recent)
+        ),
+    }[case]
+    registry = load_registry(ROOT)
+    registry = replace(
+        registry,
+        exceptions=tuple(
+            e for e in registry.exceptions if case == "registered" and e.tag == "v0.12.1"
+        ),
+    )
+    others = (facts(),) if candidate.version != facts().version else ()
+    # When: evaluating after the retention period.
+    result = evaluate(snapshot(candidate, *others), registry, later)[0]
+    # Then: attestations or a registration replace the run; nothing else does.
+    assert result.verdict == expected

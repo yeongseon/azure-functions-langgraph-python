@@ -28,13 +28,16 @@ def parse_registry(value: JSON) -> Registry:
     keys(
         data,
         "schema project repository repository_aliases main_branch publish_workflow "
-        "pending_grace_hours provenance_since gate_policy exceptions",
+        "pending_grace_hours run_retention_days provenance_since gate_policy exceptions",
     )
     if integer(data["schema"]) != 1:
         raise AuditError("registry schema must be 1")
     grace = integer(data["pending_grace_hours"])
     if grace < 0:
         raise AuditError("pending_grace_hours must be nonnegative")
+    retention = integer(data["run_retention_days"])
+    if retention < 1:
+        raise AuditError("run_retention_days must be positive")
     policies: list[GatePolicy] = []
     for raw in sequence(data["gate_policy"]):
         item = mapping(raw)
@@ -121,6 +124,7 @@ def parse_registry(value: JSON) -> Registry:
         text(data["main_branch"]),
         workflow,
         grace,
+        retention,
         tag(data["provenance_since"]),
         tuple(policies),
         tuple(exceptions),
