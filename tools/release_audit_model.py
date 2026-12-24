@@ -143,6 +143,7 @@ class Registry:
     main_branch: str
     publish_workflow: str
     pending_grace_hours: int
+    run_retention_days: int
     provenance_since: str
     gate_policy: tuple[GatePolicy, ...]
     exceptions: tuple[ExceptionEntry, ...]

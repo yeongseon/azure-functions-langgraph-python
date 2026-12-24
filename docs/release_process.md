@@ -491,6 +491,14 @@ evidence is the latest run whose era-specific publish job succeeded, or the late
 when none succeeded. Later runs remain informational notes for the version rather
 than replacing successful publication evidence.
 
+GitHub deletes old workflow runs; the April 2026 runs disappeared after about 260
+days. When a tag and its release are both older than `run_retention_days` (240) and
+no run is left, the run column shows `expired` and job results can no longer be
+checked. Published files must then all carry PyPI attestations that name one single
+run and the tag commit, and a registered exception stands on its recorded evidence.
+A missing run for a newer tag, an unregistered unpublished tag, or an expired run
+without attestations is still a defect.
+
 From `provenance_since`, every PyPI file needs at least one attestation, and every
 attestation is checked. The base64 in-toto publish statement must name exactly that
 file and its PyPI SHA256. Fulcio certificate claims must bind the repository (or a
