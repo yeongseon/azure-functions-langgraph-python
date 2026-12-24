@@ -3,12 +3,17 @@
 Reuses the existing service primitive probe's Ops, budget, emulator endpoint,
 SDK API version and outcome normalization. No real-Azure option. Counts SDK
 calls and serialized request/response body bytes, not wire requests or billing.
+
+The ``v1`` rows run the same rounds through ``AzureBlobCheckpointSaver`` and count
+its HTTP requests and body bytes at the transport (LIST bytes are response XML).
+V1 has no fencing, so it has no safety checks or authority cap here.
 Run from tools/ alongside blob_fencing_probe.py against disposable Azurite.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from dataclasses import asdict, dataclass
 import json
 import platform
@@ -16,6 +21,10 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from azure.core.pipeline.transport import AioHttpTransport, RequestsTransport
+from azure.storage.blob import ContainerClient
+from azure.storage.blob.aio import ContainerClient as AioContainerClient
+from benchmark_blob_checkpointer import classify
 from blob_fencing_probe import (
     API_VERSION,
     AZURITE_CONNECTION,
@@ -25,7 +34,10 @@ from blob_fencing_probe import (
     outcome,
 )
 
+from azure_functions_langgraph.checkpointers.azure_blob import AzureBlobCheckpointSaver
+
 CAP = 256 * 1024  # experimental bound, not a proposed production default
+WORKLOADS = ((4, 256), (32, 1024), (32, 8192))  # (rounds, bytes per entry)
 
 
 def require(condition: bool, failure: str) -> None:
@@ -207,6 +219,94 @@ async def workload(ops: Ops, flat: bool, history: int, size: int) -> dict[str, A
     }
 
 
+async def v1_workload(mode: str, history: int, size: int) -> dict[str, Any]:
+    """Run the same checkpoint / pending-write rounds through the current V1 saver."""
+    tally: Counter[str] = Counter()
+
+    def count(request: Any, response: Any) -> None:
+        kind = classify(request.method, request.url, request.headers)
+        tally["PUT" if kind == "PUT*" else kind] += 1
+        tally["write_bytes"] += int(request.headers.get("Content-Length") or 0)
+        length = response.headers.get("Content-Length")
+        if request.method == "GET":
+            tally["read_bytes"] += int(length) if length else len(response.body())
+
+    class Sync(RequestsTransport):  # type: ignore[misc]
+        def send(self, request: Any, **kwargs: Any) -> Any:
+            response = super().send(request, **kwargs)
+            count(request, response)
+            return response
+
+    class Aio(AioHttpTransport):  # type: ignore[misc]
+        async def send(self, request: Any, **kwargs: Any) -> Any:
+            response = await super().send(request, **kwargs)
+            if not response.headers.get("Content-Length"):
+                await response.load_body()
+            count(request, response)
+            return response
+
+    name = f"v1-{uuid4().hex[:12]}"
+    container = ContainerClient.from_connection_string(AZURITE_CONNECTION, name, transport=Sync())
+    container.create_container()
+    aio = AioContainerClient.from_connection_string(AZURITE_CONNECTION, name, transport=Aio())
+    try:
+        saver = AzureBlobCheckpointSaver(container_client=container, aio_container_client=aio)
+        tally.clear()
+        value = "x" * size
+        t0 = time.perf_counter()
+        for i in range(history):
+            ns = "" if i % 2 == 0 else "child"
+            config = {"configurable": {"thread_id": "t", "checkpoint_ns": ns}}
+            versions = {"data": f"{i + 1:032}.{0:016d}"}
+            checkpoint = {
+                "v": 1,
+                "id": f"1f000000-0000-6000-8000-{i:012d}",
+                "ts": "2026-01-01T00:00:00+00:00",
+                "channel_values": {"data": value},
+                "channel_versions": versions,
+                "versions_seen": {},
+                "updated_channels": None,
+            }
+            writes = [("data", value), ("__error__", value)]
+            metadata = {"source": "loop", "step": i, "parents": {}}
+            if mode == "sync":
+                saved = saver.put(config, checkpoint, metadata, versions)
+                saver.put_writes(saved, writes, f"task-{i}")
+            else:
+                saved = await saver.aput(config, checkpoint, metadata, versions)
+                await saver.aput_writes(saved, writes, f"task-{i}")
+        mutation_ms = round((time.perf_counter() - t0) * 1000, 1)
+        mutation = dict(tally)
+        tally.clear()
+        seen = writes_seen = 0
+        for ns in ("", "child"):
+            config = {"configurable": {"thread_id": "t", "checkpoint_ns": ns}}
+            if mode == "sync":
+                tuples = list(saver.list(config))
+            else:
+                tuples = [item async for item in saver.alist(config)]
+            seen += len(tuples)
+            writes_seen += sum(len(item.pending_writes or []) for item in tuples)
+        require((seen, writes_seen) == (history, 2 * history), "V1 lost checkpoints or writes")
+        return {
+            "mode": mode,
+            "layout": "v1",
+            "requested_history": history,
+            "completed_checkpoint_pending_pairs": history,
+            "payload_bytes_per_entry": size,
+            "mutation": {k: mutation.get(k, 0) for k in ("GET", "HEAD", "PUT", "LIST")},
+            "mutation_write_bytes": mutation.get("write_bytes", 0),
+            "mutation_read_bytes": mutation.get("read_bytes", 0),
+            "mutation_ms_one_local_sample": mutation_ms,
+            "full_read": {k: tally.get(k, 0) for k in ("GET", "HEAD", "PUT", "LIST")},
+            "full_read_bytes": tally.get("read_bytes", 0),
+        }
+    finally:
+        await aio.close()
+        container.delete_container()
+        container.close()
+
+
 async def main() -> None:
     report: dict[str, Any] = {
         "target": "azurite-only",
@@ -228,8 +328,10 @@ async def main() -> None:
                     report["checks"].append({"mode": mode, "layout": label, "passed": result})
                 except Exception as exc:
                     report["checks"].append({"mode": mode, "layout": label, "failure": str(exc)})
-                for history, size in ((4, 256), (32, 1024), (32, 8192)):
+                for history, size in WORKLOADS:
                     report["rows"].append(await workload(ops, flat, history, size))
+            for history, size in WORKLOADS:
+                report["rows"].append(await v1_workload(mode, history, size))
         finally:
             if created:
                 await ops.delete_container()

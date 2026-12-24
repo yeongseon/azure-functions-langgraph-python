@@ -70,22 +70,36 @@ operation); exclude init, renew, container and verification calls, and do not
 count SDK retries/transport requests. Full logical read is all entries, not a
 latest-checkpoint query. One local timing sample is printed per row; it is not
 a cloud latency, throughput, cost or statistically reliable speed measurement.
-The existing #860/#1037 V1 benchmark was not rerun here; its workload is
-different, and its counts must not be compared as an equivalent test.
+The #860/#1037 V1 benchmark uses a different workload, so the tool also runs the
+same rounds through `AzureBlobCheckpointSaver` (2026-12-24, Azurite 3.38.0,
+azure-storage-blob 12.31.1, azure-core 1.41.0, langgraph-checkpoint 4.4.2,
+base `503ab0a`). V1 counts are HTTP requests and body bytes at the transport;
+the candidate counts above are SDK calls, one request each at these sizes.
 
-**Provisional interpretation**: the whole state option has fewer calls and a
-simpler read path in small workloads, but rewrites accumulated data and hits the
-test cap quickly as payloads grow. At 32 x 1 KiB the flat layout transfers about
-91.5% fewer mutation write-body bytes at the expense of more PUTs and a full
-read fan-out. The flat candidate is a stronger preliminary option for growing
-histories, not a final selection. First check the smallest flat representation
+| Requested rounds / bytes per entry | V1 mutation GET / HEAD / PUT / LIST | V1 mutation write-body bytes | V1 full read GET / LIST |
+| --- | ---: | ---: | ---: |
+| 4 / 256 | 4 / 2 / 28 / 2 | 4,376 | 20 / 6 |
+| 32 / 1024 | 32 / 30 / 224 / 2 | 108,736 | 160 / 34 |
+| 32 / 8192 | 32 / 30 / 224 / 2 | 796,864 | 160 / 34 |
+
+Sync and async again match. The candidate entries are toy strings without
+serialized checkpoint metadata, so their byte counts favor the candidates.
+
+**Provisional interpretation**: the whole state option has the fewest calls, but
+rewrites accumulated data (3.5 to 30 times V1's write bytes at 32 rounds) and
+reaches the test cap after 10 rounds at 8 KiB. The flat layout needs fewer
+mutation requests and full-read requests than V1 in the 32-round rows, and
+writes 2.5 times V1's bytes at 1 KiB and 1.2 times at 8 KiB, because every
+publication rewrites the manifest. It is the stronger preliminary candidate,
+not a final selection. Its authority grew to 5,461 bytes for 32 rounds, so a
+256 KiB cap would stop a thread after roughly 1,500 rounds while retention and
+GC stay deferred; the ADR has to accept or change that limit. First check the smallest flat representation
 with realistic LangGraph serialization, latest/by-ID/list access, pending writes
 before checkpoint creation, partial failures, concurrent same-owner submissions,
 acquisition loss/ambiguous responses, hard total bytes and entry limits, and
 sync/async parity. The cap refusal above can occur between the two independent
 mutations; do not claim graph-run atomicity. Require a defensible bounded
-recovery policy, no blind replay, and compare V1 using its existing harness
-before choosing a production layout. If the bounded options cannot satisfy the
+recovery policy and no blind replay before choosing a production layout. If the bounded options cannot satisfy the
 core contract, defer strict fencing instead of automatically expanding this
 project into a general-purpose database. No production implementation, format,
 default, release, new workflow, or further Azure spend is approved by this result.
