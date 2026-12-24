@@ -119,7 +119,8 @@ def _stream(
 
 
 async def _next_frame(stream: Any) -> str:
-    return await anext(stream)
+    frame: str = await anext(stream)
+    return frame
 
 
 async def test_cancel_during_sync_pull_quiesces_before_close_and_release() -> None:

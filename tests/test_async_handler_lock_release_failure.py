@@ -161,7 +161,9 @@ async def test_raising_release_after_a_successful_run_returns_the_standard_500(
     assert ctx.ended_at_ns is not None
     # And the lock was neither re-acquired nor released again, and the traceback was logged
     assert (lock.acquires, lock.releases, graph.calls) == (1, ["owner-token"], 1)
-    logged = [r.exc_info[1] for r in caplog.records if r.exc_info is not None and r.exc_info[1]]
+    logged = [
+        r.exc_info[1] for r in caplog.records if isinstance(r.exc_info, tuple) and r.exc_info[1]
+    ]
     assert [type(e) for e in logged] == [RuntimeError]
 
 
@@ -191,7 +193,7 @@ async def test_a_failed_graph_keeps_its_own_error_when_the_release_also_raises(
     assert isinstance(observer.failed[0][1], ValueError)
     # And release was attempted exactly once, and both tracebacks reached the log
     assert (lock.acquires, lock.releases) == (1, ["owner-token"])
-    logged = {type(r.exc_info[1]) for r in caplog.records if r.exc_info is not None}
+    logged = {type(r.exc_info[1]) for r in caplog.records if isinstance(r.exc_info, tuple)}
     assert logged == {ValueError, RuntimeError}
 
 

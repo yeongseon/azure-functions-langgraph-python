@@ -221,8 +221,9 @@ def test_topology_deploys_only_its_candidate_payload_without_new_identity() -> N
 
 def test_topology_core_tools_matches_existing_install() -> None:
     def install(job: str) -> dict[str, Any]:
-        return next(
+        step: dict[str, Any] = next(
             s for s in _job(job)["steps"] if s.get("name") == "Install Azure Functions Core Tools"
         )
+        return step
 
     assert install("deploy_and_test_topology") == install("deploy_and_test")

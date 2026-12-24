@@ -93,7 +93,8 @@ def test_requested_v3_blocker_fails_aggregate_but_not_invoke_contract(
             shutil.copytree(tmp_path / "store" / name, output / name)
         assert report.manifest_report(output, selected, True, dependencies="minimum") is complete
         summary = json.loads((output / "parity-summary.json").read_text(encoding="utf-8"))
-        return next(case for case in summary["cases"] if case["id"] == "interrupt-resume")
+        cases: list[dict[str, Any]] = summary["cases"]
+        return next(case for case in cases if case["id"] == "interrupt-resume")
 
     # When only the invoke contract is selected, then absent v3 does not fail it.
     selected = row("official_langgraph_interrupt", complete=True)
