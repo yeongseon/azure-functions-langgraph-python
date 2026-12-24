@@ -183,14 +183,15 @@ jobs:
         # default pinned Hatch env). The repo pytest config enables --cov
         # with fail_under=95; enforce that gate on the canonical 3.11 cell and
         # run the other cells with --no-cov so a version-variant cell cannot
-        # fail the build on a spurious coverage dip.
+        # fail the build on a spurious coverage dip. The tests are independent, so
+        # they are spread over the runner's CPUs.
         env:
           IS_COVERAGE_CELL: ${{ matrix.python-version == '3.11' }}
         run: |
           if [ "$IS_COVERAGE_CELL" = "true" ]; then
-            pytest tests/
+            pytest tests/ -n auto --dist worksteal
           else
-            pytest tests/ --no-cov
+            pytest tests/ --no-cov -n auto --dist worksteal
           fi
 
       - name: Verify coverage output
