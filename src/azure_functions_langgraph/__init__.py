@@ -7,7 +7,7 @@ from importlib.machinery import PathFinder
 import importlib.util
 from typing import TYPE_CHECKING
 
-__version__ = "0.17.2"
+__version__ = "0.18.0"
 
 if TYPE_CHECKING:
     from azure_functions_langgraph.app import LangGraphApp, get_langgraph_metadata
