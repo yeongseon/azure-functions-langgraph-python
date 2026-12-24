@@ -45,12 +45,13 @@ func start
 
 `-N` disables curl's output buffering so you can watch frames land one at a time.
 The graph is a three-step pipeline. With `stream_mode: "updates"` you receive one
-`event: data` frame per step (the node's delta), then a terminal `event: end`:
+`event: data` frame per step (the node's delta), then a terminal `event: end`.
+The graph has a checkpointer, so the request must name a `thread_id`:
 
 ```bash
 curl -N -X POST "http://localhost:7071/api/graphs/true_streaming_agent/stream?code=<FUNCTION_KEY>" \
   -H "Content-Type: application/json" \
-  -d '{"input": {"messages": [{"role": "human", "content": "hello world"}], "tokens": []}, "stream_mode": "updates"}'
+  -d '{"input": {"messages": [{"role": "human", "content": "hello world"}], "tokens": []}, "stream_mode": "updates", "config": {"configurable": {"thread_id": "demo"}}}'
 ```
 
 ```text
