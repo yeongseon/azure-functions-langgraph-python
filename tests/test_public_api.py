@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
+import pytest
+
 
 def test_version_matches_distribution_metadata() -> None:
     from importlib.metadata import version
@@ -191,3 +196,23 @@ def test_observability_importable_from_package() -> None:
     assert isinstance(LoggingRunObserver(), RunObserver)
     # NoOpRunObserver satisfies the RunObserver protocol.
     assert isinstance(NoOpRunObserver(), RunObserver)
+
+
+@pytest.mark.parametrize("otel_installed", [True, False])
+def test_star_import_with_and_without_otel_extra(otel_installed: bool) -> None:
+    block = "" if otel_installed else "import sys; sys.modules['opentelemetry'] = None\n"
+    code = block + (
+        "from azure_functions_langgraph import *\n"
+        f"assert ('OTelRunObserver' in globals()) is {otel_installed}\n"
+        "assert 'LangGraphApp' in globals()\n"
+    )
+    if not otel_installed:
+        code += (
+            "try:\n"
+            "    from azure_functions_langgraph import OTelRunObserver\n"
+            "except ImportError as exc:\n"
+            "    assert 'azure-functions-langgraph[otel]' in str(exc)\n"
+            "else:\n"
+            "    raise AssertionError('expected ImportError')\n"
+        )
+    subprocess.run([sys.executable, "-c", code], check=True)
