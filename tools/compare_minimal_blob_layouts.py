@@ -28,6 +28,12 @@ from blob_fencing_probe import (
 CAP = 256 * 1024  # experimental bound, not a proposed production default
 
 
+def require(condition: bool, failure: str) -> None:
+    """Fail the run even under ``python -O``, which strips ``assert``."""
+    if not condition:
+        raise AssertionError(failure)
+
+
 def encode(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True).encode()
 
@@ -116,40 +122,42 @@ async def safety(ops: Ops, flat: bool) -> list[str]:
         "second",
     )
     await a.commit({"root:1:task:-1": "replacement"}, old, "third")
-    assert await a.logical() == {
+    expected = {
         "root:1:checkpoint": "initial",
         "root:1:task:0": "first",
         "root:1:task:-1": "replacement",
         "child:2:checkpoint": "child",
     }
+    require(await a.logical() == expected, "pending or namespace membership changed")
     checks = ["pending first-wins / mapped overwrite / namespace history"]
     root, etag = await a.read_root()
     late = await a.stage(root, {"root:3:checkpoint": "late"}, "late")
-    assert "root:3:checkpoint" not in await a.logical()
+    require("root:3:checkpoint" not in await a.logical(), "staged object became visible")
     checks.append("unpublished staging not logically visible")
     await ops.break_lease(old)
     successor = await ops.acquire(a.authority, seconds=60)
     _, error = await attempt(a.publish(late, old, etag))
-    assert outcome(error).startswith("412/"), f"old lease with unchanged ETag: {outcome(error)}"
+    require(outcome(error).startswith("412/"), f"old lease with unchanged ETag: {outcome(error)}")
     checks.append("old lease rejected immediately after successor grant, unchanged ETag")
-    assert "root:3:checkpoint" not in await a.logical()
+    require("root:3:checkpoint" not in await a.logical(), "rejected publication became visible")
     payload = await a.stage(root, {"root:4:checkpoint": "successor"}, "accepted")
     await a.publish(payload, successor, etag)
     _, error = await attempt(a.publish(late, successor, etag))
-    assert outcome(error).startswith("412/"), f"same-owner stale ETag: {outcome(error)}"
+    require(outcome(error).startswith("412/"), f"same-owner stale ETag: {outcome(error)}")
     checks.append("same-owner stale ETag rejected")
     now, _ = await a.read_root()
-    assert now["last"] == "accepted"
+    require(now["last"] == "accepted", "successor publication was not observed")
     checks.append("immediate lost-response observation, no blind retry")
     await a.commit({"root:5:checkpoint": "later"}, successor, "later")
     later, _ = await a.read_root()
-    assert later["last"] != "accepted"  # single receipt cannot prove an earlier ambiguous operation
+    # A single receipt cannot prove an earlier ambiguous operation.
+    require(later["last"] != "accepted", "later revision kept the earlier receipt")
     checks.append("later revision requires unknown outcome unless evidence retained")
     b = Layout(ops, f"independent-{uuid4().hex[:8]}", flat)
     b_lease = await b.init()
     await b.commit({"root:1:checkpoint": "other thread"}, b_lease, "other")
-    assert (await b.logical())["root:1:checkpoint"] == "other thread"
-    assert (await a.logical())["root:1:checkpoint"] == "initial"
+    require((await b.logical())["root:1:checkpoint"] == "other thread", "second thread lost data")
+    require((await a.logical())["root:1:checkpoint"] == "initial", "threads are not isolated")
     checks.append("distinct threads isolated")
     try:
         # Force a root which exceeds CAP without writing a huge staging payload.
