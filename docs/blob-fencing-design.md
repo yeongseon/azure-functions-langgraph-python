@@ -1,13 +1,148 @@
 # Unified Blob checkpoint fencing (proposed decision)
 
-> **Status: proposed; maintainer decision and service proof pending.** Prepared
+> **Status (2026-12-16): proposed; minimal-layout comparison underway, final ADR pending.** Prepared
 > on 2026-12-03 against `main` at `5443fcd`. This record addresses the design in
 > [storage-level fencing with a unified checkpoint format](https://github.com/yeongseon/azure-functions-langgraph-python/issues/989).
 > It does not implement a format, authorize migration, change defaults, or certify
 > Azure. The parent remains an umbrella until its children are accepted or
 > explicitly deferred. Review of this document is not approval to deploy it.
 
+## 2026-12-16 scope decision and first offline comparison
+
+The maintainer reopened the earlier manifest direction in #989 to select the
+smallest safe implementation. **Only offline comparison is active.** Existing
+V1, public APIs, current defaults and the opt-in Experimental Durable
+create/poll/cancel and single graph-running Activity are unchanged. Do not add
+Durable Entity, another orchestration runtime, a mandatory Durable dependency,
+or generalized persistence infrastructure. The detailed protocol below is a
+historical candidate/specification of safety constraints, not an instruction to
+implement every feature. Paged indexes, a durable operation journal, advanced
+retention/GC and migration are deferred unless evidence requires them; bounded
+capacity, original ownership, reader visibility and explicit unknown outcomes
+remain mandatory for the selected support scope. Any unsupported mutation must
+fail closed. Select only one canonical target in a later explicit ADR.
+
+The [December 14 real-service primitive probe](https://github.com/yeongseon/azure-functions-langgraph-python/issues/1098#issuecomment-7704395158)
+reported 60/60 sync/async checks passing on one real Azure Storage deployment,
+not on either checkpoint implementation. Reuse it; no new cloud work authorized.
+The following additional comparison reused `tools/blob_fencing_probe.py`'s
+`Ops`, budget, SDK and endpoint on a disposable **local Azurite 3.35.0**, REST
+2025-07-05, Python 3.12.16, azure-storage-blob 12.28.0, azure-core 1.41.0,
+aiohttp 3.14.5, base `32a4580`. It is a small synthetic layout probe, not
+LangGraph's BaseCheckpointSaver, migration, complete recovery implementation,
+Azure Storage proof, nor a production benchmark. The probe creates only random
+local containers, deletes them in a finally block, and has no Azure target.
+
+Reproduce with the existing probe requirements and existing local emulator
+instructions (port 10000); then run from the repository root:
+
+```sh
+python tools/compare_minimal_blob_layouts.py
+```
+
+The models put a checkpoint and a separate pending batch per round, with three
+equally sized JSON string entries per completed round (checkpoint, ordinary
+pending slot, mapped pending slot). The whole-state model replaces the leased
+state blob; the flat model stages create-only payloads and conditionally replaces
+one flat mapping on the leased authority. Both enforce the same experimental
+256 KiB **authority** cap (not a production choice or aggregate flat storage cap).
+The eight named observations passed in each of the two layouts and each of the
+two SDK modes (32/32, exit 0). They include immediate stale lease rejection after
+successor grant **before its first write** with the old ETag still current,
+same-owner stale ETag refusal, uncommitted data invisibility, modeled pending
+first-wins/mapped overwrite and namespace history, latest receipt observation,
+identifying the later-revision ambiguity, separate threads, and cap refusal.
+The toy last receipt is **not** a recovery API: it cannot prove an older commit
+after another accepted revision, and no automatic replay is implemented.
+
+| Requested rounds / bytes per entry | Layout | Completed pairs | Mutation SDK GET / PUT | Mutation write-body bytes | Largest authority bytes | Full logical read GET |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4 / 256 | Whole | 4 | 8 / 8 | 14,684 | 3,358 | 1 |
+| 4 / 256 | Flat | 4 | 8 / 20 | 6,244 | 694 | 13 |
+| 32 / 1024 | Whole | 32 | 64 / 64 | 3,247,886 | 100,435 | 1 |
+| 32 / 1024 | Flat | 32 | 64 / 160 | 274,960 | 5,461 | 97 |
+| 32 / 8192 | Whole | 10 (cap reached; 1 extra checkpoint committed) | 22 / 21 | 2,801,407 | 254,647 | 1 |
+| 32 / 8192 | Flat | 32 | 64 / 160 | 963,088 | 5,461 | 97 |
+
+Both sync and native async yielded the same counts/bytes. Counts are successful
+SDK calls in the mutation loop (GET includes the read preceding a refused
+operation); exclude init, renew, container and verification calls, and do not
+count SDK retries/transport requests. Full logical read is all entries, not a
+latest-checkpoint query. One local timing sample is printed per row; it is not
+a cloud latency, throughput, cost or statistically reliable speed measurement.
+The #860/#1037 V1 benchmark uses a different workload, so the tool also runs the
+same rounds through `AzureBlobCheckpointSaver` (2026-12-24, Azurite 3.38.0,
+azure-storage-blob 12.31.1, azure-core 1.41.0, langgraph-checkpoint 4.4.2,
+base `503ab0a`). V1 counts are HTTP requests and body bytes at the transport;
+the candidate counts above are SDK calls, one request each at these sizes.
+
+| Requested rounds / bytes per entry | V1 mutation GET / HEAD / PUT / LIST | V1 mutation write-body bytes | V1 full read GET / LIST |
+| --- | ---: | ---: | ---: |
+| 4 / 256 | 4 / 2 / 28 / 2 | 4,376 | 20 / 6 |
+| 32 / 1024 | 32 / 30 / 224 / 2 | 108,736 | 160 / 34 |
+| 32 / 8192 | 32 / 30 / 224 / 2 | 796,864 | 160 / 34 |
+
+Sync and async again match. The candidate entries are toy strings without
+serialized checkpoint metadata, so their byte counts favor the candidates.
+
+**Provisional interpretation**: the whole state option has the fewest calls, but
+rewrites accumulated data (3.5 to 30 times V1's write bytes at 32 rounds) and
+reaches the test cap after 10 rounds at 8 KiB. The flat layout needs fewer
+mutation requests and full-read requests than V1 in the 32-round rows, and
+writes 2.5 times V1's bytes at 1 KiB and 1.2 times at 8 KiB, because every
+publication rewrites the manifest. It is the stronger preliminary candidate,
+not a final selection. Its authority grew to 5,461 bytes for 32 synthetic rounds. A round is not a
+conversation turn, so these rows say nothing about how long a thread can be; see
+the model below. First check the smallest flat representation
+with realistic LangGraph serialization, latest/by-ID/list access, pending writes
+before checkpoint creation, partial failures, concurrent same-owner submissions,
+acquisition loss/ambiguous responses, hard total bytes and entry limits, and
+sync/async parity. The cap refusal above can occur between the two independent
+mutations; do not claim graph-run atomicity. Require a defensible bounded
+recovery policy and no blind replay before choosing a production layout. If the bounded options cannot satisfy the
+core contract, defer strict fencing instead of automatically expanding this
+project into a general-purpose database. No production implementation, format,
+default, release, new workflow, or further Azure spend is approved by this result.
+
+### Thread length under a manifest cap (model, not a measurement of a saver)
+
+The 256 KiB cap is an experiment constant, not an Azure Blob limit. It bounds
+only the flat manifest (one entry per checkpoint, changed channel and pending
+write slot), not the message text held in staged objects. Turns at the cap scale
+about linearly with the chosen cap and depend mostly on the graph, durability
+mode and key encoding, which are assumptions.
+
+The figures below come from recording `InMemorySaver` calls over 20 turns
+(2026-12-25, `langgraph` 1.3.6, `langgraph-checkpoint` 4.4.2, Python 3.11) with a
+toy agent/tool graph, then sizing a JSON manifest and extrapolating linearly.
+"Loops" are sequential agent-to-tool cycles per turn; "interrupt" adds one
+interrupt and resume to every turn.
+
+| Loops / interrupt | `durability` | V1-shaped keys | Longer, thread-scoped object names | Hypothetical short keys |
+| --- | --- | ---: | ---: | ---: |
+| 0 / no | `async` | 193 | 128 | 436 |
+| 1 / no | `async` | 94 | 63 | 218 |
+| 1 / yes | `async` | 69 | 46 | 163 |
+| 4 / no | `async` | 37 | 25 | 87 |
+| 4 / yes | `async` | 32 | 22 | 77 |
+| 1 / yes | `exit` | 260 | 172 | 582 |
+| 4 / yes | `exit` | 260 | 172 | 582 |
+
+An earlier estimate of 47 to 73 turns used a different toy graph (one or four
+**parallel** tool nodes, an interrupt on every turn, `async`, V1-shaped keys).
+It reproduces (47 and 72) but is one scenario, not a range for real
+conversations. `async` is LangGraph's default; `exit` writes far less but keeps
+no intermediate checkpoints if a run is cut short, so it is not a free remedy.
+No real model, application state or production traffic was sampled.
+
+Independently of the layout, a `messages` channel is serialized again each time
+it changes, so total stored bytes grow faster than linearly with thread length
+(about 10.8 MB of serialized values after 20 turns with four loops and 300-byte
+messages). The manifest cap does not bound that.
+
 ## Proposed decision and scope
+
+> Original manifest proposal: conditional on the revised ADR and bounded scope above.
 
 Develop the feasibility proof for **one canonical versioned format, one shared
 checkpoint engine, and one publication authority per physical storage scope and
