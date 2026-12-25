@@ -104,7 +104,7 @@ These are documented **exceptions**, not instances of independent review: they r
 exceptions in PR history rather than being recorded as if a review had occurred:
 
 - **Release Please** PRs: version/changelog-only; mechanical, not independently reviewed.
-- **Dependabot `pip` patch/minor**: auto-merged on green required CI per
+- **Dependabot `pip` patch/minor, development tooling only**: auto-merged on green required CI per
   [AGENTS.md "Merge Policy"](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/AGENTS.md#merge-policy); the full test matrix is the evidence.
 - **GitHub Actions SHA updates**: never auto-merged; require a human diff check confirming the
   pinned SHA matches its claimed tag (see AGENTS.md). This human check *is* the review evidence:
