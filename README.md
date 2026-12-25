@@ -8,7 +8,7 @@ builder and not a replacement for the LangGraph Platform.
 [![CI](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml/badge.svg)](https://github.com/yeongseon/azure-functions-langgraph-python/actions/workflows/ci-test.yml)
 [![Docs](https://img.shields.io/badge/docs-yeongseon.dev-blue)](https://yeongseon.dev/azure-functions-python/langgraph/)
 
-[한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+[한국어](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.ko.md) · [日本語](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.ja.md) · [简体中文](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/README.zh-CN.md)
 
 ## Why use it
 
@@ -16,7 +16,7 @@ builder and not a replacement for the LangGraph Platform.
   entrypoint, LangChain `create_agent`, Deep Agents) with `LangGraphApp` and get invoke, stream
   and state routes on the Azure Functions Python v2 model.
 - **Hosted results follow direct LangGraph calls.** Selected official scenarios are compared
-  against direct execution; see the [upstream compatibility matrix](docs/upstream-compatibility.md).
+  against direct execution; see the [upstream compatibility matrix](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/upstream-compatibility.md).
   Not every upstream API is exposed over HTTP.
 - **Opt in to what you need later:** checkpoint backends, thread locks, interrupt/resume over
   HTTP, server-owned runtime context, run observers.
@@ -24,9 +24,9 @@ builder and not a replacement for the LangGraph Platform.
 ## When not to use it
 
 - You need the full LangGraph Platform or Agent Server API. The optional Platform surface is
-  [partial and experimental](COMPATIBILITY.md).
+  [partial and experimental](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/COMPATIBILITY.md).
 - You expect per-user authorization out of the box. Function keys are app-level access, not user
-  or thread ownership; your application must authorize (see [security](docs/security.md)).
+  or thread ownership; your application must authorize (see [security](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/security.md)).
 - You need token-by-token streaming by default. Classic stream routes return **buffered SSE**;
   `StreamingLangGraphApp` is a separate, experimental transport.
 - You run several writers without shared lock and storage. Defaults are process-local.
@@ -34,15 +34,15 @@ builder and not a replacement for the LangGraph Platform.
 ## Installation
 
 Python 3.11–3.14 (3.15 is outside the declared range; see the
-[installation probe evidence](docs/python-315-probe.md)). Hosting support depends on the chosen
-plan and runtime; see [deployment](docs/deployment.md).
+[installation probe evidence](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/python-315-probe.md)). Hosting support depends on the chosen
+plan and runtime; see [deployment](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/deployment.md).
 
 ```bash
 pip install azure-functions-langgraph
 ```
 
 A git tag or GitHub Release alone does not mean a version is on PyPI; the tagged versions without
-files there are listed in [release status](docs/release-status.md).
+files there are listed in [release status](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/release-status.md).
 
 ## Quick Start
 
@@ -70,41 +70,41 @@ func_app = app.function_app
 Run `func start`, then POST `{"input":{"message":"hello"}}` to
 `http://localhost:7071/api/graphs/echo/invoke`; the result is
 `{"output":{"message":"hello"}}`. Deployed routes require a function key by
-default (see [native endpoint auth levels](docs/configuration.md#native-endpoint-auth-levels)).
-Follow the [5-minute tutorial](docs/tutorial-5-min.md) for complete
+default (see [native endpoint auth levels](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/configuration.md#native-endpoint-auth-levels)).
+Follow the [5-minute tutorial](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/tutorial-5-min.md) for complete
 project files, local setup and deployment. To start from a new Functions project
 of your own, the Quickstart's section
-[Start from a new Functions project](docs/getting-started.md#start-from-a-new-functions-project)
+[Start from a new Functions project](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/getting-started.md#start-from-a-new-functions-project)
 shows the scaffolding.
 
 ## Next: pick the feature you need
 
 | I want to... | Read |
 | --- | --- |
-| Pause and resume a graph over HTTP (`command.resume`) | [resuming interrupts](docs/usage.md#resuming-interrupts) |
-| Host a Functional API entrypoint or non-dictionary state | [native JSON inputs and outputs](docs/usage.md#native-json-inputs-and-outputs) |
-| Give nodes a server-owned `context` | [runtime context](docs/usage.md#server-owned-runtime-context) |
-| Host LangChain `create_agent` or Deep Agents | same registration; [adoption matrix](docs/upstream-compatibility.md#adoption-scenario-matrix) for what is verified |
-| Add routes to an existing Functions app (Experimental) | [existing-app composition](docs/usage.md#existing-app-composition-experimental) |
-| Check an official LangGraph scenario | [scenario matrix](docs/upstream-compatibility.md#representative-scenario-matrix) and the [official basic example](examples/official_langgraph_basic/) |
+| Pause and resume a graph over HTTP (`command.resume`) | [resuming interrupts](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/usage.md#resuming-interrupts) |
+| Host a Functional API entrypoint or non-dictionary state | [native JSON inputs and outputs](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/usage.md#native-json-inputs-and-outputs) |
+| Give nodes a server-owned `context` | [runtime context](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/usage.md#server-owned-runtime-context) |
+| Host LangChain `create_agent` or Deep Agents | same registration; [adoption matrix](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/upstream-compatibility.md#adoption-scenario-matrix) for what is verified |
+| Add routes to an existing Functions app (Experimental) | [existing-app composition](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/usage.md#existing-app-composition-experimental) |
+| Check an official LangGraph scenario | [scenario matrix](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/upstream-compatibility.md#representative-scenario-matrix) and the [official basic example](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/official_langgraph_basic/) |
 
 Check your installed adapter version: evidence recorded for a candidate build does not
 automatically apply to a published wheel.
 
 ## Deploy to Azure (default path)
 
-One path, start to finish: the [**5-minute tutorial**](docs/tutorial-5-min.md):
+One path, start to finish: the [**5-minute tutorial**](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/tutorial-5-min.md):
 local invoke, minimal Azure resources, publish, authenticated cloud invoke, cleanup.
 Stateless graphs need only the Storage Account Azure Functions itself requires.
 Premium, Blob/Table persistence, Platform compatibility, Managed Identity and
 distributed locks are **optional** next steps in the
-[advanced deployment guide](docs/deployment.md). Cloud steps are not claimed
+[advanced deployment guide](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/deployment.md). Cloud steps are not claimed
 as certified beyond the stability table below.
 
 ## Stability — rolling 0.x, per surface
 
 The package classifier is **Beta**; not every surface is production-ready. Changes follow
-[CONTRIBUTING.md](CONTRIBUTING.md#breaking-change-classification) on the rolling 0.x line.
+[CONTRIBUTING.md](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#breaking-change-classification) on the rolling 0.x line.
 
 | Surface | Tier | Contract |
 | --- | --- | --- |
@@ -114,48 +114,48 @@ The package classifier is **Beta**; not every surface is production-ready. Chang
 
 Function keys are not user or thread ownership, and default locks and Platform thread records are
 process-local; shared writers need explicit distributed storage and locking (see the
-[production guide](docs/production-guide.md#distributed-deployment) and
-[security boundaries](docs/security.md)). A Blob lease does not fence checkpoint writes once it is
+[production guide](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/production-guide.md#distributed-deployment) and
+[security boundaries](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/security.md)). A Blob lease does not fence checkpoint writes once it is
 lost; the opt-in `guard_checkpoint_writes` guard only reduces writes after the lock *detects* loss
-and is not fencing ([contract and limits](docs/production-guide.md#opt-in-guard-for-blob-checkpoint-writes-790)).
-The experimental Platform SDK has its own [adoption checklist](docs/adapter-reference.md#sdk-adoption-checklist).
+and is not fencing ([contract and limits](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/production-guide.md#opt-in-guard-for-blob-checkpoint-writes-790)).
+The experimental Platform SDK has its own [adoption checklist](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/adapter-reference.md#sdk-adoption-checklist).
 
 ## Recommended learning path
 
-Optional, after the [default path](docs/tutorial-5-min.md); each app is independent, not a
+Optional, after the [default path](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/tutorial-5-min.md); each app is independent, not a
 prerequisite for the next:
 
-1. [Azure OpenAI agent](examples/azure_openai_agent/) (chat, memory and tool-calling graphs)
-2. [Persistent production wiring](examples/production_persistent_agent/)
-3. [Official LangGraph guide graph with minimal changes](examples/official_langgraph_basic/)
+1. [Azure OpenAI agent](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/azure_openai_agent/) (chat, memory and tool-calling graphs)
+2. [Persistent production wiring](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/production_persistent_agent/)
+3. [Official LangGraph guide graph with minimal changes](https://github.com/yeongseon/azure-functions-langgraph-python/tree/main/examples/official_langgraph_basic/)
 
 For one observed keyless deployment and its measured limits, see the
-[Flex Consumption + Blob production reference](docs/production-reference.md). Examples run with
+[Flex Consumption + Blob production reference](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/production-reference.md). Examples run with
 deterministic fake models and need no cloud credentials.
 
 ## Documentation
 
-1. [Installation](docs/installation.md), [Quickstart](docs/getting-started.md), [5-minute tutorial](docs/tutorial-5-min.md)
-2. [Deployment](docs/deployment.md), [production guide](docs/production-guide.md), [security](SECURITY.md)
-3. Reference: [configuration](docs/configuration.md), [native HTTP usage](docs/usage.md),
-   [adapter reference](docs/adapter-reference.md), [architecture](docs/architecture.md),
-   [troubleshooting](docs/troubleshooting.md), [examples](examples/README.md)
+1. [Installation](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/installation.md), [Quickstart](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/getting-started.md), [5-minute tutorial](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/tutorial-5-min.md)
+2. [Deployment](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/deployment.md), [production guide](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/production-guide.md), [security](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/SECURITY.md)
+3. Reference: [configuration](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/configuration.md), [native HTTP usage](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/usage.md),
+   [adapter reference](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/adapter-reference.md), [architecture](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/architecture.md),
+   [troubleshooting](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/troubleshooting.md), [examples](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/examples/README.md)
 
-Maintainers: [Contributing](CONTRIBUTING.md), [product scope](PRD.md), [design](DESIGN.md),
-[release process](docs/release_process.md). AI tooling: [llms.txt](llms.txt),
-[llms-full.txt](llms-full.txt), [AGENTS.md](AGENTS.md).
+Maintainers: [Contributing](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md), [product scope](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/PRD.md), [design](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/DESIGN.md),
+[release process](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/docs/release_process.md). AI tooling: [llms.txt](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/llms.txt),
+[llms-full.txt](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/llms-full.txt), [AGENTS.md](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/AGENTS.md).
 
 ## Contributing
 
-See the [Contributing Guide](CONTRIBUTING.md) for setup, checks and the pull request workflow.
+See the [Contributing Guide](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md) for setup, checks and the pull request workflow.
 Starter work: [good first issue](https://github.com/yeongseon/azure-functions-langgraph-python/labels/good%20first%20issue)
 and [help wanted](https://github.com/yeongseon/azure-functions-langgraph-python/labels/help%20wanted)
-(either list can be empty). Before starting, read [Issue or direct PR?](CONTRIBUTING.md#issue-or-direct-pr)
-and [Contributor-reserved issues](CONTRIBUTING.md#contributor-reserved-issues).
+(either list can be empty). Before starting, read [Issue or direct PR?](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#issue-or-direct-pr)
+and [Contributor-reserved issues](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/CONTRIBUTING.md#contributor-reserved-issues).
 
 Part of the Azure Functions Python DX Toolkit. Integrated application recipes
 live in the [cookbook](https://github.com/yeongseon/azure-functions-cookbook-python);
 this package owns serving compiled graphs, not prompts, models or tool frameworks.
 
 Independent community project; not affiliated with Microsoft or LangChain.
-Azure, Azure Functions and LangGraph are their owners' trademarks. [MIT](LICENSE).
+Azure, Azure Functions and LangGraph are their owners' trademarks. [MIT](https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/LICENSE).

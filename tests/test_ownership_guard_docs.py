@@ -18,6 +18,7 @@ from azure_functions_langgraph.locks.guard import OWNERSHIP_GUARD_CONFIG_KEY
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "production-guide.md"
 DOCS = ROOT / "docs"
+_BLOB_MAIN = "https://github.com/yeongseon/azure-functions-langgraph-python/blob/main/"
 SECTION_HEADING = "Opt-in guard for Blob checkpoint writes (#790)"
 
 
@@ -98,7 +99,9 @@ def test_every_link_to_a_guard_anchor_resolves(doc: str) -> None:
     # Given: links in the docs that point at the guard sections.
     source = ROOT / doc
     targets = re.findall(
-        r"\(((?:[\w./-]+\.md)?)#(opt-in-[\w-]+)\)", source.read_text(encoding="utf-8")
+        r"\(((?:[\w./-]+\.md)?)#(opt-in-[\w-]+)\)",
+        # README links are absolute so they also work on PyPI; check them as repo paths.
+        source.read_text(encoding="utf-8").replace(_BLOB_MAIN, ""),
     )
 
     # Then: every such link names a heading that exists in its target document.
