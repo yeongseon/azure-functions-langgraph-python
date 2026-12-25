@@ -91,9 +91,9 @@ reaches the test cap after 10 rounds at 8 KiB. The flat layout needs fewer
 mutation requests and full-read requests than V1 in the 32-round rows, and
 writes 2.5 times V1's bytes at 1 KiB and 1.2 times at 8 KiB, because every
 publication rewrites the manifest. It is the stronger preliminary candidate,
-not a final selection. Its authority grew to 5,461 bytes for 32 rounds, so a
-256 KiB cap would stop a thread after roughly 1,500 rounds while retention and
-GC stay deferred; the ADR has to accept or change that limit. First check the smallest flat representation
+not a final selection. Its authority grew to 5,461 bytes for 32 synthetic rounds. A round is not a
+conversation turn, so these rows say nothing about how long a thread can be; see
+the model below. First check the smallest flat representation
 with realistic LangGraph serialization, latest/by-ID/list access, pending writes
 before checkpoint creation, partial failures, concurrent same-owner submissions,
 acquisition loss/ambiguous responses, hard total bytes and entry limits, and
@@ -103,6 +103,42 @@ recovery policy and no blind replay before choosing a production layout. If the 
 core contract, defer strict fencing instead of automatically expanding this
 project into a general-purpose database. No production implementation, format,
 default, release, new workflow, or further Azure spend is approved by this result.
+
+### Thread length under a manifest cap (model, not a measurement of a saver)
+
+The 256 KiB cap is an experiment constant, not an Azure Blob limit. It bounds
+only the flat manifest (one entry per checkpoint, changed channel and pending
+write slot), not the message text held in staged objects. Turns at the cap scale
+about linearly with the chosen cap and depend mostly on the graph, durability
+mode and key encoding, which are assumptions.
+
+The figures below come from recording `InMemorySaver` calls over 20 turns
+(2026-12-25, `langgraph` 1.3.6, `langgraph-checkpoint` 4.4.2, Python 3.11) with a
+toy agent/tool graph, then sizing a JSON manifest and extrapolating linearly.
+"Loops" are sequential agent-to-tool cycles per turn; "interrupt" adds one
+interrupt and resume to every turn.
+
+| Loops / interrupt | `durability` | V1-shaped keys | Longer, thread-scoped object names | Hypothetical short keys |
+| --- | --- | ---: | ---: | ---: |
+| 0 / no | `async` | 193 | 128 | 436 |
+| 1 / no | `async` | 94 | 63 | 218 |
+| 1 / yes | `async` | 69 | 46 | 163 |
+| 4 / no | `async` | 37 | 25 | 87 |
+| 4 / yes | `async` | 32 | 22 | 77 |
+| 1 / yes | `exit` | 260 | 172 | 582 |
+| 4 / yes | `exit` | 260 | 172 | 582 |
+
+An earlier estimate of 47 to 73 turns used a different toy graph (one or four
+**parallel** tool nodes, an interrupt on every turn, `async`, V1-shaped keys).
+It reproduces (47 and 72) but is one scenario, not a range for real
+conversations. `async` is LangGraph's default; `exit` writes far less but keeps
+no intermediate checkpoints if a run is cut short, so it is not a free remedy.
+No real model, application state or production traffic was sampled.
+
+Independently of the layout, a `messages` channel is serialized again each time
+it changes, so total stored bytes grow faster than linearly with thread length
+(about 10.8 MB of serialized values after 20 turns with four loops and 300-byte
+messages). The manifest cap does not bound that.
 
 ## Proposed decision and scope
 
